@@ -14,13 +14,15 @@ const SECRET_KEYS = [
   "ANTHROPIC_API_KEY",
   "DASHBOARD_TOKEN",
   "PGPASSWORD",
+  "TG_SESSION",
+  "TG_API_HASH",
 ];
 
 const PATTERNS: [RegExp, string][] = [
   [/\b\d{6,12}:[A-Za-z0-9_-]{30,}\b/g, "bot token"],
   [/sk-ant-[A-Za-z0-9_-]{10,}/g, "Anthropic kaliti"],
   [/postgres(?:ql)?:\/\/[^\s"'<>]+/gi, "baza manzili"],
-  [/\b(?:BOT_TOKEN|DATABASE_URL|CLAUDE_CODE_OAUTH_TOKEN|JARVIS_ANTHROPIC_API_KEY|ANTHROPIC_API_KEY|DASHBOARD_TOKEN|PGPASSWORD)\b/g, "maxfiy o'zgaruvchi nomi"],
+  [/\b(?:BOT_TOKEN|DATABASE_URL|CLAUDE_CODE_OAUTH_TOKEN|JARVIS_ANTHROPIC_API_KEY|ANTHROPIC_API_KEY|DASHBOARD_TOKEN|PGPASSWORD|TG_SESSION|TG_API_HASH)\b/g, "maxfiy o'zgaruvchi nomi"],
 ];
 
 function secretValues(): string[] {

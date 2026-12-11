@@ -20,6 +20,7 @@ import { migrateAuth, createLoginLink, revokeAllSessions } from "./auth.js";
 import { agentEnv } from "./security.js";
 import { recordUsage, logError } from "./usage.js";
 import { registerApi } from "./api.js";
+import { startUserbot, registerUserbotCommands } from "./userbot/userbot.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -68,6 +69,7 @@ registerJarvisOwner(bot);
 registerGroupCommands(bot);
 registerSettings(bot);
 registerReports(bot);
+registerUserbotCommands(bot);
 
 const AGENT_NAMES: Record<string, string> = {
   developer: "💻 Developer AI",
@@ -245,11 +247,18 @@ await bot.api.setMyCommands([
   { command: "settings", description: "Javob qoidalari va sozlamalar" },
   { command: "report", description: "Kunlik hisobot (hozir)" },
   { command: "groups", description: "Guruhlar va rejimlar" },
+  { command: "userbot", description: "Bot qo'shilmagan guruhlar (akkauntingiz orqali)" },
   { command: "summary", description: "Guruh xulosasi" },
   { command: "memory", description: "Umumiy xotira" },
   { command: "new", description: "Yangi suhbat" },
   { command: "stop", description: "To'xtatish" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));
+
+// Userbot (ixtiyoriy): xatosi bot ishiga ta'sir qilmasin
+startUserbot(bot).catch((e) => {
+  console.error("Userbot ishga tushmadi:", e);
+  void logError("userbot", e);
+});
 
 bot.start({
   // business update'lar default holatda kelmaydi — aniq so'raymiz

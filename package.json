@@ -8,7 +8,8 @@
     "build": "tsc",
     "build:web": "npm --prefix dashboard run build",
     "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "tg:login": "tsx scripts/tg-login.ts"
   },
   "license": "ISC",
   "dependencies": {
@@ -17,6 +18,7 @@
     "dotenv": "^18.0.10",
     "grammy": "^1.48.0",
     "pg": "^8.23.1",
+    "telegram": "^2.26.22",
     "ws": "^8.23.2",
     "zod": "^4.6.7"
   },

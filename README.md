@@ -93,6 +93,34 @@ Telegram Business guruhlarda ishlamaydi. Shuning uchun guruhga **ARES botini o'z
 
 Guruh xabarlari 14 kun saqlanadi, keyin avtomatik o'chiriladi. O'zingiz admin bo'lmagan guruhlarga bot qo'shishdan oldin guruh egasidan ruxsat so'rang.
 
+## 👤 Userbot: bot qo'shib bo'lmaydigan guruhlar
+
+Ba'zi guruhlarga bot qo'shib bo'lmaydi. Bunday guruhlarda ARES **sizning akkauntingiz** orqali ishlaydi:
+- Sizni **@ bilan belgilashsa** yoki **xabaringizga reply qilishsa**, ARES akkauntingizdan javob beradi.
+- Reply bo'lsa, ARES odam aynan **qaysi xabaringizga** javob yozayotganini o'qiydi va javobni shu xabar mazmuniga qarab yozadi.
+- Birinchi javob "Yusufbeni chaqirib ovora bo‘lmang 🙂 … ARESman." bilan boshlanadi.
+- Har bir holat haqida botda sizga xabar keladi: odam nima dedi, ARES nima javob berdi, "↗️ Xabarga o'tish" tugmasi.
+
+**Himoya:**
+- Bitta guruhda javoblar orasida kamida 30 soniya o'tadi, guruhga soatiga ko'pi bilan 6 ta, hammasi bo'lib soatiga 25 ta javob.
+- Javobdan oldin odamdek 3–8 soniya kechikish bor.
+- Siz shu guruhda oxirgi 3 daqiqada yozgan bo'lsangiz, ARES jim turadi.
+- Kill switch bunga ham ta'sir qiladi.
+- ARES boti bor guruhga userbot aralashmaydi.
+- Botlar yozgan va forward qilingan xabarlarga javob bermaydi.
+- Chiqish filtri bu yerda ham ishlaydi.
+
+`/userbot` buyrug'i holatni ko'rsatadi. Har bir guruh uchun rejim tanlaysiz: 💬 Javob / 🔔 Bildirish / ⏹ O'chiq.
+
+**Sozlash:**
+1. **my.telegram.org** → API development tools → `api_id` va `api_hash` oling.
+2. Kompyuterda, loyiha papkasida: `npm install`, keyin `npm run tg:login`. Telefon raqam, Telegram yuborgan kod va 2FA parol so'raladi. Oxirida sessiya qatori chiqadi.
+3. Railway Variables'ga `TG_API_ID`, `TG_API_HASH` va `TG_SESSION` ni qo'shing.
+
+> ⚠️ `TG_SESSION` akkauntingizga **to'liq** kirish kaliti. Uni hech kimga bermang va hech qayerga yozmang. Shu sessiyani bir vaqtda boshqa joyda (masalan, lokal `npm run dev`) ishlatmang.
+> ⚠️ Avtomatik xabarlar uchun Telegram akkauntni cheklashi mumkin. Avval 1–2 guruhda sinab ko'ring. Kerak bo'lmagan guruhlarni `/userbot` orqali 🔔 yoki ⏹ ga o'tkazing.
+> Akkauntni o'chirish yoki sessiyani bekor qilish: Telegram → Sozlamalar → Qurilmalar → tegishli sessiyani tugating.
+
 ## Telegram AI nima qiladi
 
 - Mijozlarga avtomatik javob beradi, faqat siz bergan **qoidalar** (`/rule`) va **tasdiqlangan ma'lumotlar** (`/fact`) asosida. Narx yoki va'dani o'zi o'ylab topmaydi.

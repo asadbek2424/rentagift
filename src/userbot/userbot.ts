@@ -1,0 +1,242 @@
+import { InlineKeyboard, type Bot } from "grammy";
+import { TelegramClient, Api } from "telegram";
+import { StringSession } from "telegram/sessions/index.js";
+import { NewMessage, type NewMessageEvent } from "telegram/events/index.js";
+import { sql } from "../db.js";
+import { emitEvent } from "../events.js";
+import { logError } from "../usage.js";
+import { groupDecide } from "../jarvis/groups.js";
+import { getMode, guardOutbound } from "../jarvis/handlers.js";
+import { withIntro } from "../jarvis/style.js";
+
+/**
+ * USERBOT — botni qo'shib bo'lmaydigan guruhlar uchun.
+ * ARES sizning akkauntingiz orqali (MTProto) guruhlarni kuzatadi va sizni @mention qilishsa
+ * yoki xabaringizga reply qilishsa — o'sha xabaringizni hisobga olib, SIZNING akkauntingizdan javob beradi.
+ *
+ * ⚠️ TG_SESSION — akkauntingizga TO'LIQ kirish kaliti. Hech kimga bermang, faqat Railway Variables'da saqlang.
+ * ⚠️ Avtomatik xabarlar uchun Telegram akkauntni cheklashi mumkin — shuning uchun qat'iy limitlar bor.
+ *
+ * Kerakli o'zgaruvchilar: TG_API_ID, TG_API_HASH (my.telegram.org), TG_SESSION (npm run tg:login).
+ */
+
+const OWNER_ID = Number(process.env.OWNER_ID);
+const COOLDOWN_SEC = Number(process.env.USERBOT_COOLDOWN_SEC ?? 30); // bir guruhda javoblar orasidagi minimal vaqt
+const PER_CHAT_HOUR = Number(process.env.USERBOT_MAX_PER_CHAT_HOUR ?? 6);
+const GLOBAL_HOUR = Number(process.env.USERBOT_MAX_PER_HOUR ?? 25);
+const OWNER_ACTIVE_MIN = 3; // siz shu guruhda oxirgi 3 daqiqada yozgan bo'lsangiz — ARES jim
+
+type Mode = "reply" | "notify" | "off";
+const MODE_LABEL: Record<Mode, string> = { reply: "💬 Javob beradi", notify: "🔔 Faqat bildiradi", off: "⏹ O'chiq" };
+
+let client: TelegramClient | null = null;
+let meUsername = "";
+const lastReplyAt = new Map<string, number>();
+
+const esc = (s: string) => s.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]!);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function migrateUserbot() {
+  await sql(`
+    CREATE TABLE IF NOT EXISTS userbot_chats (
+      chat_id  TEXT PRIMARY KEY,
+      title    TEXT,
+      username TEXT,
+      mode     TEXT NOT NULL DEFAULT 'reply',
+      seen_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS userbot_replies (
+      id         SERIAL PRIMARY KEY,
+      chat_id    TEXT NOT NULL,
+      user_id    TEXT,
+      text       TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS userbot_replies_idx ON userbot_replies (chat_id, created_at);
+  `);
+}
+
+export const userbotConfigured = () =>
+  Boolean(process.env.TG_API_ID && process.env.TG_API_HASH && process.env.TG_SESSION);
+
+function link(chat: any, msgId: number): string | null {
+  if (chat?.username) return `https://t.me/${chat.username}/${msgId}`;
+  if (chat instanceof Api.Channel) return `https://t.me/c/${chat.id.toString()}/${msgId}`;
+  return null; // oddiy (eski) guruhlarda xabar havolasi yo'q
+}
+
+const nameOf = (u: any) =>
+  u ? [u.firstName, u.lastName].filter(Boolean).join(" ") || u.title || u.username || "Noma'lum" : "Noma'lum";
+
+export async function startUserbot(bot: Bot) {
+  if (!userbotConfigured()) {
+    console.log("👤 Userbot o'chiq (TG_API_ID / TG_API_HASH / TG_SESSION yo'q)");
+    return;
+  }
+  await migrateUserbot();
+  client = new TelegramClient(
+    new StringSession(process.env.TG_SESSION!),
+    Number(process.env.TG_API_ID),
+    process.env.TG_API_HASH!,
+    { connectionRetries: 5 }
+  );
+  client.setLogLevel("error" as any);
+  await client.connect();
+  if (!(await client.checkAuthorization())) {
+    console.error("👤 Userbot: TG_SESSION yaroqsiz — npm run tg:login bilan qayta oling");
+    await bot.api.sendMessage(OWNER_ID, "⚠️ Userbot: TG_SESSION yaroqsiz. Kompyuterda `npm run tg:login` bilan yangisini oling.").catch(() => {});
+    return;
+  }
+  const me = (await client.getMe()) as Api.User;
+  if (Number(me.id) !== OWNER_ID) {
+    console.error("👤 Userbot: sessiya OWNER_ID ga tegishli emas — ishlamaydi");
+    await client.disconnect();
+    return;
+  }
+  meUsername = me.username ?? "";
+  console.log(`👤 Userbot ulandi: @${meUsername || me.id}`);
+
+  client.addEventHandler((e: NewMessageEvent) => {
+    void onMessage(bot, e).catch((err) => {
+      console.error("Userbot:", err);
+      void logError("userbot", err);
+    });
+  }, new NewMessage({ incoming: true }));
+}
+
+async function onMessage(bot: Bot, e: NewMessageEvent) {
+  const m = e.message;
+  // Faqat guruhlar, faqat sizni belgilagan yoki xabaringizga reply qilingan xabarlar
+  if (!m.isGroup || !m.mentioned || m.out) return;
+  if (Date.now() / 1000 - m.date > 120) return; // qayta ulanishdan keyingi eski xabarlar
+  if (m.fwdFrom) return;
+
+  const sender = await m.getSender();
+  if (!sender || (sender instanceof Api.User && sender.bot)) return;
+  const chat: any = await m.getChat();
+  const chatId = String(m.chatId);
+  const title = chat?.title ?? "Guruh";
+  const fromName = nameOf(sender);
+  const senderId = String((sender as any).id);
+
+  // ARES boti shu guruhda bo'lsa — u javob beradi, ikki marta javob bo'lmasin
+  const botIdForm = chatId.startsWith("-") ? chatId : `-100${chatId}`;
+  if ((await sql(`SELECT 1 FROM groups WHERE chat_id::text IN ($1,$2)`, [chatId, botIdForm])).length) return;
+
+  await sql(
+    `INSERT INTO userbot_chats (chat_id, title, username) VALUES ($1,$2,$3)
+     ON CONFLICT (chat_id) DO UPDATE SET title=$2, username=$3, seen_at=now()`,
+    [chatId, title, chat?.username ?? null]
+  );
+  const [{ mode }] = await sql(`SELECT mode FROM userbot_chats WHERE chat_id=$1`, [chatId]);
+  if (mode === "off") return;
+
+  const text = m.text ?? "";
+  void emitEvent("message_in", "telegram", "core", `👤 ${title}: ${fromName}: ${text}`);
+
+  // Siz reply qilgan xabaringiz — javob shu kontekstda yoziladi
+  let ownerMessage: string | null = null;
+  if (m.isReply) {
+    const r = await m.getReplyMessage();
+    if (r?.out && r.text) ownerMessage = r.text;
+  }
+
+  // Kontekst: oxirgi 20 xabar
+  const recent = await client!.getMessages(m.peerId, { limit: 20 });
+  const ownerActive = recent.some((x) => x.out && Date.now() / 1000 - x.date < OWNER_ACTIVE_MIN * 60);
+  const context = recent
+    .slice()
+    .reverse()
+    .map((x) => `${x.out ? "Yusufbek (egasi)" : nameOf((x as any).sender)}: ${(x.text ?? "").slice(0, 400)}`)
+    .join("\n");
+
+  // Javob berish mumkinmi (limitlar va xavfsizlik)
+  const reasons: string[] = [];
+  if (mode !== "reply") reasons.push("rejim: faqat bildirish");
+  if ((await getMode()) === "off") reasons.push("avto-javob o'chiq");
+  if (ownerActive) reasons.push("siz shu guruhda hozir faolsiz");
+  const last = lastReplyAt.get(chatId) ?? 0;
+  if (Date.now() - last < COOLDOWN_SEC * 1000) reasons.push("juda tez-tez");
+  const [{ perChat, total }] = await sql(
+    `SELECT count(*) FILTER (WHERE chat_id=$1)::int AS "perChat", count(*)::int AS total
+       FROM userbot_replies WHERE created_at > now() - interval '1 hour'`,
+    [chatId]
+  );
+  if (perChat >= PER_CHAT_HOUR) reasons.push(`shu guruhda soatlik limit (${PER_CHAT_HOUR})`);
+  if (total >= GLOBAL_HOUR) reasons.push(`umumiy soatlik limit (${GLOBAL_HOUR})`);
+
+  const [{ introduced }] = await sql(
+    `SELECT EXISTS (SELECT 1 FROM userbot_replies WHERE chat_id=$1 AND user_id=$2 AND created_at > now() - interval '6 hours') AS introduced`,
+    [chatId, senderId]
+  );
+
+  const d = await groupDecide(title, context, ownerMessage ? "reply" : "mention", fromName, text, introduced, ownerMessage);
+  if (d.category === "spam") return;
+
+  let sent: string | null = null;
+  if (!reasons.length) {
+    const reply = introduced ? d.reply : withIntro(d.reply);
+    if (reply && (await guardOutbound(bot, reply, title))) {
+      lastReplyAt.set(chatId, Date.now());
+      await sleep(3000 + Math.random() * 5000); // odamdek kechikish
+      await m.reply({ message: reply });
+      await sql(`INSERT INTO userbot_replies (chat_id, user_id, text) VALUES ($1,$2,$3)`, [chatId, senderId, reply]);
+      void emitEvent("reply", "core", "telegram", `👤 ${title}: ${fromName}ga javob (akkauntingizdan)`);
+      sent = reply;
+    }
+  }
+
+  const url = link(chat, m.id);
+  const kb = url ? new InlineKeyboard().url("↗️ Xabarga o'tish", url) : undefined;
+  await bot.api.sendMessage(
+    OWNER_ID,
+    `👤 <b>${esc(title)}</b> · ${ownerMessage ? "xabaringizga javob yozishdi" : "sizni belgilashdi"}\n\n` +
+      (ownerMessage ? `🗨 Sizning xabaringiz: <i>${esc(ownerMessage.slice(0, 300))}</i>\n` : "") +
+      `👤 <b>${esc(fromName)}</b>: <i>${esc(text.slice(0, 800))}</i>\n\n📝 ${esc(d.owner_summary)}` +
+      (sent
+        ? `\n\n🤖 ARES akkauntingizdan javob berdi:\n${esc(sent)}`
+        : `\n\n⏸ Javob berilmadi: ${esc(reasons.join(", ") || "javob kerak emas")}` + (d.reply ? `\n💡 Taklif: ${esc(d.reply)}` : "")),
+    { parse_mode: "HTML", reply_markup: kb }
+  );
+}
+
+// ---------------- Egasi uchun: /userbot ----------------
+
+export function registerUserbotCommands(bot: Bot) {
+  bot.command("userbot", async (ctx) => {
+    if (!userbotConfigured())
+      return ctx.reply(
+        "👤 Userbot sozlanmagan.\n\n1) my.telegram.org → API development tools → api_id va api_hash\n" +
+          "2) Kompyuterda loyiha papkasida: npm run tg:login\n3) Railway Variables: TG_API_ID, TG_API_HASH, TG_SESSION"
+      );
+    const ok = client?.connected;
+    const rows = await sql(`SELECT chat_id, title, mode FROM userbot_chats ORDER BY seen_at DESC LIMIT 20`);
+    const [{ n }] = await sql(`SELECT count(*)::int AS n FROM userbot_replies WHERE created_at > now() - interval '24 hours'`);
+    await ctx.reply(
+      `👤 Userbot: ${ok ? `✅ ulangan (@${meUsername})` : "❌ ulanmagan"}\n24 soatda javoblar: ${n}\n` +
+        `Limitlar: guruhda ${COOLDOWN_SEC}s oraliq, soatiga ${PER_CHAT_HOUR} ta, jami soatiga ${GLOBAL_HOUR} ta.\n` +
+        (rows.length ? "\nGuruhlar (sizni belgilashgan joylar):" : "\nHali hech bir guruhda belgilashmagan.")
+    );
+    for (const r of rows) {
+      const kb = new InlineKeyboard()
+        .text(r.mode === "reply" ? "• 💬 Javob" : "💬 Javob", `ub:${r.chat_id}:reply`)
+        .text(r.mode === "notify" ? "• 🔔 Bildirish" : "🔔 Bildirish", `ub:${r.chat_id}:notify`)
+        .text(r.mode === "off" ? "• ⏹ O'chiq" : "⏹ O'chiq", `ub:${r.chat_id}:off`);
+      await ctx.reply(`👥 ${r.title}\nRejim: ${MODE_LABEL[r.mode as Mode]}`, { reply_markup: kb });
+    }
+  });
+
+  bot.callbackQuery(/^ub:(-?\d+):(reply|notify|off)$/, async (ctx) => {
+    const [, id, mode] = ctx.match!;
+    await sql(`UPDATE userbot_chats SET mode=$2 WHERE chat_id=$1`, [id, mode]);
+    await ctx.answerCallbackQuery({ text: MODE_LABEL[mode as Mode] });
+    await ctx
+      .editMessageText(`${ctx.callbackQuery.message?.text?.split("\n")[0]}\nRejim: ${MODE_LABEL[mode as Mode]}`, {
+        reply_markup: ctx.callbackQuery.message?.reply_markup,
+      })
+      .catch(() => {});
+  });
+}
+
+/** Faqat testlar uchun. */
+export const _internal = { onMessage, setClient: (c: any) => (client = c) };
