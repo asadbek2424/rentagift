@@ -1,6 +1,6 @@
 import "dotenv/config";
 import "./security-init.js";
-import { Bot } from "grammy";
+import { Bot, InlineKeyboard } from "grammy";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import fs from "node:fs";
 import path from "node:path";
@@ -96,12 +96,17 @@ bot.command("dashboard", async (ctx) => {
     return ctx.reply("🔒 Barcha qurilmalar dashboard'dan chiqarildi. Yangi kirish: /dashboard");
   }
   const url = dashboardUrl(await createLoginLink());
-  await ctx.reply(
-    url
-      ? `🌌 ARES Universe — kirish havolasi:\n${url}\n\n⏱ 5 daqiqa amal qiladi va faqat BIR MARTA ishlaydi.\nKirgandan keyin brauzer 30 kun eslab qoladi.\nHamma qurilmalardan chiqarish: /dashboard reset`
-      : "Railway'da Settings → Networking → Generate Domain qiling yoki PUBLIC_URL o'rnating.",
-    { link_preview_options: { is_disabled: true } }
+  if (!url) return ctx.reply("Railway'da Settings → Networking → Generate Domain qiling yoki PUBLIC_URL o'rnating.");
+  const sent = await ctx.reply(
+    "🌌 <b>ARES Universe</b>\n\n⏱ Tugma 5 daqiqa ishlaydi va faqat <b>bir marta</b> ochiladi.\nKirgandan keyin brauzer 30 kun eslab qoladi.\n\nHamma qurilmalardan chiqarish: /dashboard reset",
+    { parse_mode: "HTML", reply_markup: new InlineKeyboard().url("🚀 Dashboard'ni ochish", url) }
   );
+  // 5 daqiqadan keyin tugma o'chadi (havola baribir yaroqsiz bo'ladi)
+  setTimeout(() => {
+    void bot.api
+      .editMessageText(ctx.chat.id, sent.message_id, "🌌 ARES Universe\n\n⌛ Bu havola eskirdi. Yangisi: /dashboard")
+      .catch(() => {});
+  }, 5 * 60_000);
 });
 
 bot.command("new", async (ctx) => {
