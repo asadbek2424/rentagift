@@ -5,7 +5,7 @@ import { emitEvent } from "../events.js";
 import { askStructured, jarvisEnabled } from "./brain.js";
 import { getMode, getRules, guardOutbound } from "./handlers.js";
 import { logError } from "../usage.js";
-import { ARES_STYLE, INTRO_HINT } from "./style.js";
+import { ARES_STYLE, NO_INTRO_RULE, withIntro } from "./style.js";
 
 /**
  * ARES guruhlarda (bot guruhga qo'shiladi; Business ulanish guruhlarda ishlamaydi).
@@ -159,11 +159,10 @@ async function groupDecide(
 Sen "${title}" guruhidasan. ${from} ${TRIGGER_LABEL[trigger]} — ${OWNER_NAME} hozir javob bera olmaydi, shuning uchun sen DARHOL javob qaytarasan.
 ${
   introduced
-    ? `Bu odamga yaqinda o'zingni tanishtirgansan — qayta tanishtirma, to'g'ridan-to'g'ri masalaga javob ber.`
-    : `Javob boshida ${OWNER_NAME} o'rniga vaqtincha sen gaplashayotganingni qisqa va tabiiy bildir, keyin masalaga o't.\n${INTRO_HINT}`
+    ? `Bu odamga yaqinda o'zingni tanishtirgansan — qayta tanishtirma, to'g'ridan-to'g'ri masalaga javob ber. reply har doim kerak (faqat spamga null).`
+    : NO_INTRO_RULE
 }
 Savol bo'lsa — qoidalar va tasdiqlangan ma'lumotlar asosida javob ber; bilmasang to'qima, "${OWNER_NAME}ga yetkazaman" de.
-reply deyarli har doim kerak (oddiy chaqiruvga ham — "nima masala?" kabi). Faqat spamga reply=null.
 ${GUARD}
 
 ${OWNER_NAME}NING QOIDALARI:
@@ -301,6 +300,8 @@ async function handleTrigger(
     }
 
     let replied: string | null = null;
+    // Birinchi marta: tanishtiruv matni (kod qo'shadi, har doim bir xil)
+    if (!introduced) d.reply = withIntro(d.reply); // spam yuqorida qaytib ketgan
     // Kill switch: avto-javob o'chiq bo'lsa guruhga ham yozmaymiz (sizga bildirish davom etadi)
     if (mode === "reply" && d.reply && (await getMode()) === "on" && (await guardOutbound(bot, d.reply, chat.title))) {
       await ctx.reply(d.reply, { reply_parameters: { message_id: ctx.message!.message_id } });

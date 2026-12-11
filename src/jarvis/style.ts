@@ -25,6 +25,29 @@ MUHIM QOIDALAR:
 
 MAQSAD: suhbatdosh botga emas, tirik odam bilan gaplashayotgandek qulay his qilsin.`;
 
-/** Birinchi marta gaplashganda o'zini qanday tanishtirish — namuna, so'zma-so'z takrorlamaslik kerak. */
-export const INTRO_HINT = `Namuna (so'zma-so'z ko'chirma, o'z so'zlaring bilan, vaziyatga mos yoz):
-"${OWNER}ni chaqirib ovora bo'lmang 🙂 Hozircha men bilan gaplashasiz — ARESman. Xo'sh, nima masala?"`;
+/**
+ * Tanishtiruv — AI emas, KOD qo'shadi, shuning uchun har doim aynan shu matn.
+ * O'zgartirish: Railway'da ARES_INTRO o'zgaruvchisi.
+ */
+export const INTRO_FULL =
+  process.env.ARES_INTRO ?? "Yusufbekni chaqirib ovora bo‘lmang 🙂 Hozircha men bilan gaplashasiz. ARESman. Xo‘sh, nima masala?";
+
+/** Odam allaqachon savol bergan bo'lsa — oxiridagi "Xo'sh, nima masala?" kabi savolsiz variant. */
+export const INTRO_SHORT = (() => {
+  const parts = INTRO_FULL.match(/[^.!?]+[.!?]+\S*\s*/g) ?? [INTRO_FULL];
+  return parts.length > 1 && parts[parts.length - 1].trim().endsWith("?") ? parts.slice(0, -1).join("").trim() : INTRO_FULL;
+})();
+
+/**
+ * Birinchi javobni yig'ish: aniq savolga javob bo'lsa — qisqa tanishtiruv + javob,
+ * faqat salom/chaqiruv bo'lsa — to'liq tanishtiruv.
+ */
+export function withIntro(reply: string | null): string {
+  const r = (reply ?? "").trim();
+  return r ? `${INTRO_SHORT}\n\n${r}` : INTRO_FULL;
+}
+
+/** AI'ga: tanishtirma, tizim o'zi qo'shadi. */
+export const NO_INTRO_RULE = `O'zingni TANISHTIRMA va salomlashma — tanishtiruv matnini tizim o'zi javob boshiga qo'shadi.
+Agar xabarda aniq savol yoki so'rov bo'lmasa (faqat salom, chaqiruv, "@..." yoki "bormisiz") — reply=null qil.
+Aniq savol bo'lsa — reply'ga faqat savolning javobini yoz.`;

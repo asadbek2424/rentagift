@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { recordUsage, type UsageSource } from "../usage.js";
-import { ARES_STYLE, INTRO_HINT } from "./style.js";
+import { ARES_STYLE, NO_INTRO_RULE } from "./style.js";
 
 /**
  * Telegram AI miyasi: kelgan xabarni tahlil qilib qaror qaytaradi.
@@ -95,7 +95,7 @@ Sen ${OWNER_NAME}ning shaxsiy Telegram chatida, unga yozgan odamga javob yozyaps
 ${
   introduced
     ? "Bu odamga o'zingni allaqachon tanishtirgansan — qayta tanishtirma, salomni ham takrorlama."
-    : `Bu odam bilan birinchi gaplashyapsan: javob boshida ${OWNER_NAME} hozir band ekani va sen uning AI yordamchisi ARES ekaningni qisqa, tabiiy ayt, keyin darhol masalaga o't.\n${INTRO_HINT}`
+    : `Bu odam bilan birinchi gaplashyapsan. ${NO_INTRO_RULE}`
 }`;
 
   return `${who}

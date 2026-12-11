@@ -36,7 +36,8 @@ Rejimni almashtirish: `/jarvis draft` yoki `/jarvis auto`.
 Uslub `src/jarvis/style.ts` faylida yozilgan:
 - Oddiy odamdek, samimiy gaplashadi. Qisqa yozadi va suhbatdoshning uslubiga moslashadi.
 - Har xabarga reklama qo'shmaydi, bir xil jumlalarni takrorlamaydi, emojini me'yorida ishlatadi.
-- O'zini hech qachon Yusuf deb tanishtirmaydi. Zarur bo'lganda o'zining AI yordamchi ARES ekanini aytadi.
+- O'zini hech qachon Yusuf deb tanishtirmaydi.
+- Birinchi javobda **aynan** shu matn chiqadi. Uni AI emas, kod qo'shadi, shuning uchun hech qachon o'zgarmaydi: *"Yusufbekni chaqirib ovora bo‘lmang 🙂 Hozircha men bilan gaplashasiz. ARESman. Xo‘sh, nima masala?"* Agar odam darhol savol bergan bo'lsa, "Xo‘sh, nima masala?" qismi tushib qoladi va o'rniga savolning javobi yoziladi. Matnni o'zgartirish uchun Railway'da `ARES_INTRO` o'zgaruvchisini qo'shing.
 - Narx yoki va'dani o'zi o'ylab topmaydi. Muhim va shaxsiy masalalarni sizga yo'naltiradi.
 
 ## 🧠 Telegram Intelligence

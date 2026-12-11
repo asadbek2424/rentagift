@@ -3,6 +3,7 @@ import { sql, kvGet, kvSet } from "../db.js";
 import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type HistoryItem, type ReplyMode } from "./brain.js";
 import { emitEvent, queueStats } from "../events.js";
 import { getSettings } from "./settings.js";
+import { withIntro } from "./style.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
 
@@ -118,7 +119,7 @@ export async function sendDraftById(bot: Bot, id: number, text?: string): Promis
   const edited = text !== undefined && text.trim() !== draft.text;
   await sql(`UPDATE drafts SET status=$2 WHERE id=$1`, [id, edited ? "edited" : "sent"]);
   await sql(`UPDATE escalations SET status='done' WHERE id=$1`, [draft.esc_id]);
-  await sql(`UPDATE contacts SET language=$2 WHERE chat_id=$1`, [draft.chat_id, draft.language]);
+  await sql(`UPDATE contacts SET language=$2, introduced=true WHERE chat_id=$1`, [draft.chat_id, draft.language]);
   await logMsg(Number(draft.chat_id), edited ? "owner" : "ai", body, draft.category);
   void emitEvent("reply", "core", "telegram", `${name}ga javob (tasdiqlangan)`, Number(draft.chat_id));
   return { ok: true, name };
@@ -332,6 +333,9 @@ async function processChat(bot: Bot, chatId: number) {
       contactName: p.name,
       profile: { kind: contact?.kind ?? "unknown", notes: contact?.notes ?? null, customRule: contact?.custom_rule ?? null },
     });
+
+    // Birinchi suhbat: tanishtiruv matni — kod qo'shadi, har doim aynan bir xil
+    if (!contact?.introduced && d.category !== "spam") d.reply = withIntro(d.reply);
 
     // Contact Intelligence: odam haqidagi xulosani yangilash
     if (d.contact_note) await sql(`UPDATE contacts SET notes=$2 WHERE chat_id=$1`, [chatId, d.contact_note.slice(0, 400)]);
