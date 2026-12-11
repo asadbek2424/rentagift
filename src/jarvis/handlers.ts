@@ -118,7 +118,10 @@ export async function sendDraftById(bot: Bot, id: number, text?: string): Promis
     return { ok: false, error: "🛡 Bloklandi: matnda maxfiy ma'lumot bor" };
   }
   try {
-    await bot.api.sendMessage(Number(draft.chat_id), body, { business_connection_id: conn.id });
+    await bot.api.sendMessage(Number(draft.chat_id), body, {
+      business_connection_id: conn.id,
+      ...(draft.reply_to ? { reply_parameters: { message_id: Number(draft.reply_to), allow_sending_without_reply: true } } : {}),
+    });
   } catch (e: any) {
     return { ok: false, error: `Yuborilmadi: ${e?.description ?? e?.message ?? e}`.slice(0, 190) };
   }
@@ -139,7 +142,8 @@ export async function rejectDraftById(id: number): Promise<DraftResult> {
 }
 
 // ---------- Debounce: ketma-ket xabarlarni yig'ish ----------
-type Pending = { timer: NodeJS.Timeout; texts: string[]; firstMsgId: number; name: string; username?: string };
+/** replyTo — suhbatdoshning oxirgi xabari (Telegram message_id): ARES javobi shu xabarga reply bo'ladi */
+type Pending = { timer: NodeJS.Timeout; texts: string[]; firstMsgId: number; name: string; username?: string; replyTo: number };
 const pending = new Map<number, Pending>();
 
 // Siz qo'lda javob yozayotgan chat
@@ -268,10 +272,12 @@ export function registerJarvisBusiness(bot: Bot) {
     if (p) {
       clearTimeout(p.timer);
       p.texts.push(text);
+      p.replyTo = m.message_id;
       p.timer = setTimeout(() => processChat(bot, chatId), delay);
     } else {
       pending.set(chatId, {
         texts: [text],
+        replyTo: m.message_id,
         firstMsgId: msgId,
         name,
         username,
@@ -399,7 +405,7 @@ async function processChat(bot: Bot, chatId: number) {
     if (mode === "draft") {
       if (d.reply) {
         await supersedeDrafts(chatId);
-        await sendDraftCard(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, d.reply, d.language, extra);
+        await sendDraftCard(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, d.reply, d.language, extra, p.replyTo);
       } else {
         await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, null, extra);
       }
@@ -412,7 +418,11 @@ async function processChat(bot: Bot, chatId: number) {
     if (d.reply && conn.canReply && (await guardOutbound(bot, d.reply, p.name))) {
       await bot.api.sendChatAction(chatId, "typing", { business_connection_id: conn.id }).catch(() => {});
       await new Promise((r) => setTimeout(r, Math.min(4000, 800 + d.reply!.length * 20)));
-      await bot.api.sendMessage(chatId, d.reply, { business_connection_id: conn.id });
+      await bot.api.sendMessage(chatId, d.reply, {
+        business_connection_id: conn.id,
+        // Javob — suhbatdoshning oxirgi xabariga reply (xabar o'chirilgan bo'lsa ham yuboriladi)
+        reply_parameters: { message_id: p.replyTo, allow_sending_without_reply: true },
+      });
       await logMsg(chatId, "ai", d.reply, d.category);
       void emitEvent("reply", "core", "telegram", `${p.name}ga javob: ${d.reply}`, chatId);
       await sql(`UPDATE contacts SET introduced=true, language=$2 WHERE chat_id=$1`, [chatId, d.language]);
@@ -439,15 +449,16 @@ async function sendDraftCard(
   summary: string,
   reply: string,
   language: string,
-  extra?: Extra
+  extra?: Extra,
+  replyTo?: number
 ) {
   const [esc_] = await sql(
     `INSERT INTO escalations (chat_id, category, summary) VALUES ($1,$2,$3) RETURNING id`,
     [chatId, category, summary]
   );
   const [draft] = await sql(
-    `INSERT INTO drafts (chat_id, text, category, language, esc_id) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
-    [chatId, reply, category, language, esc_.id]
+    `INSERT INTO drafts (chat_id, text, category, language, esc_id, reply_to) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+    [chatId, reply, category, language, esc_.id, replyTo ?? null]
   );
   void emitEvent("notify", "telegram", "core", `📝 ${name}: qoralama tayyor`, chatId);
 

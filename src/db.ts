@@ -87,6 +87,8 @@ export async function migrate() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS drafts_chat_idx ON drafts (chat_id, status);
+    -- Qoralama qaysi xabarga reply bo'lib ketadi
+    ALTER TABLE drafts ADD COLUMN IF NOT EXISTS reply_to BIGINT;
 
     -- Contact Intelligence: kim u (tanish/mijoz), ARES xulosasi, shu odam uchun alohida qoida
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'unknown';
