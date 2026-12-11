@@ -31,6 +31,14 @@ Rejimni almashtirish: `/jarvis draft` yoki `/jarvis auto`.
 
 **Faqat siz uchun:** bot faqat `OWNER_ID` ga bo'ysunadi. Business ulanish ham faqat sizning akkauntingizdan qabul qilinadi: boshqa birov botni o'z akkauntiga ulasa, bot unga e'tibor bermaydi.
 
+## 🗣 ARES muloqot uslubi
+
+Uslub `src/jarvis/style.ts` faylida yozilgan:
+- Oddiy odamdek, samimiy gaplashadi. Qisqa yozadi va suhbatdoshning uslubiga moslashadi.
+- Har xabarga reklama qo'shmaydi, bir xil jumlalarni takrorlamaydi, emojini me'yorida ishlatadi.
+- O'zini hech qachon Yusuf deb tanishtirmaydi. Zarur bo'lganda o'zining AI yordamchi ARES ekanini aytadi.
+- Narx yoki va'dani o'zi o'ylab topmaydi. Muhim va shaxsiy masalalarni sizga yo'naltiradi.
+
 ## 🧠 Telegram Intelligence
 
 | Funksiya | Holat | Qanday ishlaydi |
@@ -75,7 +83,7 @@ Telegram Business guruhlarda ishlamaydi. Shuning uchun guruhga **ARES botini o'z
 | Muhim ma'lumot (sana, uchrashuv, deadline) | Shared Memory'ga saqlaydi |
 | Spam | Aniqlab, sizga bildiradi |
 
-**Rejimlar** (`/groups`): 🔔 **Bildirish** (standart, guruhga hech narsa yozmaydi) · 💬 **Javob ham** (guruhga ARES bot nomidan qisqa javob yozadi) · ⏹ **O'chiq**.
+**Rejimlar** (`/groups`): 💬 **Javob ham** (standart: sizni belgilashsa ARES darhol javob beradi, masalan "Yusufbekni chaqirib ovora bo'lmang 🙂 Hozircha men bilan gaplashasiz — ARESman. Xo'sh, nima masala?") · 🔔 **Bildirish** (guruhga yozmaydi, faqat sizga xabar beradi) · ⏹ **O'chiq**.
 `/summary` bilan istalgan payt guruh xulosasini olasiz.
 
 **Sozlash:**
