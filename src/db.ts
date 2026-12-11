@@ -107,6 +107,8 @@ export async function migrate() {
 
     -- Kontakt rejimi: NULL — umumiy sozlama, 'auto' — oq ro'yxat, 'draft' — tasdiq bilan, 'never' — qora ro'yxat
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS reply_mode TEXT;
+    -- Siz bu chatga oxirgi marta qachon yozgansiz (suhbat davom etyaptimi)
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_last_at TIMESTAMPTZ;
 
     -- AI sarfi (token va taxminiy $)
     CREATE TABLE IF NOT EXISTS ai_usage (

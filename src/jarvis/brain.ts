@@ -89,8 +89,15 @@ const SCHEMA = {
   required: ["category", "language", "reply", "notify_owner", "owner_summary", "translation", "tasks", "contact_note"],
 } as const;
 
-function systemPrompt(mode: ReplyMode, rules: string[], facts: string[], introduced: boolean, profile?: ContactProfile) {
-  const who = `${ARES_STYLE}
+function systemPrompt(mode: ReplyMode, rules: string[], facts: string[], introduced: boolean, profile?: ContactProfile, ownerConversation = false) {
+  const convo = ownerConversation
+    ? `\n\nBU ${OWNER_NAME.toUpperCase()}NING O'Z SUHBATI: u bu odam bilan o'zi gaplashgan (yozishmada "${OWNER_NAME}:" qatorlari). U hozir javob bermayapti — sen suhbatni tabiiy davom ettir.
+- Yozishmani diqqat bilan o'qi: mavzu, ohang, kelishilgan narsalar. Odam ${OWNER_NAME}ning oxirgi gapiga nima deb javob berganini tushun va shunga mos yoz.
+- Do'stona, qisqa, ${OWNER_NAME}ning ohangiga yaqin yoz. "${OWNER_NAME} hozir yo'q" kabi gaplarni AYTMA.
+- ${OWNER_NAME}ning nomidan yangi va'da, uchrashuv, pul yoki qaror haqida kelishma — bunday savolga "buni ${OWNER_NAME} o'zi aytadi" de va notify_owner=true qil.
+- Xabaring oxiriga tizim 🤖 belgisini o'zi qo'shadi — o'zing qo'shma.`
+    : "";
+  const who = `${ARES_STYLE}${convo}
 
 Sen ${OWNER_NAME}ning shaxsiy Telegram chatida, unga yozgan odamga javob yozyapsan.${
     mode === "draft" ? ` Javobing avval ${OWNER_NAME}ga ko'rsatiladi, u tasdiqlasa yuboriladi — lekin baribir ARES sifatida yoz.` : ""
@@ -154,6 +161,8 @@ function userPrompt(o: DecideOpts) {
 
 type DecideOpts = {
   mode: ReplyMode;
+  /** Bu suhbatda egasining o'zi ham yozgan — ARES uning suhbatini davom ettiradi */
+  ownerConversation?: boolean;
   attachments?: Attachment[];
   profile?: ContactProfile;
   incoming: string;
@@ -165,7 +174,7 @@ type DecideOpts = {
 };
 
 export async function decide(o: DecideOpts): Promise<Decision> {
-  const system = systemPrompt(o.mode, o.rules, o.facts, o.introduced, o.profile);
+  const system = systemPrompt(o.mode, o.rules, o.facts, o.introduced, o.profile, o.ownerConversation);
   const user = userPrompt(o) + attachmentsPrompt(o.attachments ?? []);
   const images: ImageBlock[] = (o.attachments ?? [])
     .filter((a) => a.image)

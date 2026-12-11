@@ -54,3 +54,14 @@ export function withIntro(reply: string | null): string {
 export const NO_INTRO_RULE = `O'zingni TANISHTIRMA va salomlashma — tanishtiruv matnini tizim o'zi javob boshiga qo'shadi.
 Agar xabarda aniq savol yoki so'rov bo'lmasa (faqat salom, chaqiruv, "@..." yoki "bormisiz") — reply=null qil.
 Aniq savol bo'lsa — reply'ga faqat savolning javobini yoz.`;
+
+/**
+ * ARES yozgan xabar belgisi (akkauntingizdan ketadigan xabarlar oxirida).
+ * O'zgartirish: ARES_MARK (masalan "· ARES"); o'chirish: ARES_MARK= (bo'sh).
+ */
+export const ARES_MARK = process.env.ARES_MARK ?? "🤖";
+
+export function withMark(text: string): string {
+  const t = text.trimEnd().replace(/\s*🤖\s*$/u, "");
+  return ARES_MARK ? `${t} ${ARES_MARK}` : t;
+}

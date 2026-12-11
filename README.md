@@ -140,7 +140,8 @@ Ba'zi guruhlarga bot qo'shib bo'lmaydi. Bunday guruhlarda ARES **sizning akkaunt
 - Odam qaysi tilda yozsa (o'zbek, rus, ingliz), o'sha tilda javob beradi.
 - Spamni aniqlaydi va unga javob bermaydi.
 - Muhim, tushunarsiz va shaxsiy xabarlarni sizga yetkazadi. Xabar ostida tugmalar bo'ladi: **✍️ Javob yozish · ⏸ 1 soat jim · ✅ Hal qilindi**.
-- Siz chatga o'zingiz yozsangiz, ARES o'sha chatda 30 daqiqa jim turadi.
+- **Sizning suhbatingiz:** siz kimgadir yozgan bo'lsangiz va u javob qaytarsa, ARES **1,5 daqiqa** kutadi. Shu orada o'zingiz yozsangiz, ARES aralashmaydi. Yozmasangiz, ARES butun yozishmani, sizning xabarlaringizni ham o'qiydi va mavzuni tabiiy davom ettiradi. Bunda "chaqirib ovora bo'lmang" degan tanishtiruv chiqmaydi.
+- Akkauntingizdan ketadigan har bir ARES xabari oxirida **🤖** belgisi turadi (`ARES_MARK`). Shu bilan suhbatdosh uni bot yozganini biladi. Siz tahrirlab yuborgan qoralamaga bu belgi qo'yilmaydi.
 - Ketma-ket yozilgan xabarlarni yig'ib, ularga bitta javob beradi.
 - Birinchi javobda o'zini "AI yordamchi" deb tanishtiradi.
 - Himoya:

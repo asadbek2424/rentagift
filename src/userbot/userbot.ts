@@ -7,7 +7,7 @@ import { emitEvent } from "../events.js";
 import { logError } from "../usage.js";
 import { groupDecide } from "../jarvis/groups.js";
 import { getMode, guardOutbound } from "../jarvis/handlers.js";
-import { withIntro } from "../jarvis/style.js";
+import { withIntro, withMark } from "../jarvis/style.js";
 
 /**
  * USERBOT — botni qo'shib bo'lmaydigan guruhlar uchun.
@@ -186,7 +186,8 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
 
   let sent: string | null = null;
   if (!reasons.length) {
-    const reply = introduced ? d.reply : withIntro(d.reply);
+    const raw = introduced ? d.reply : withIntro(d.reply);
+    const reply = raw ? withMark(raw) : raw; // akkauntingizdan ketadi — 🤖 belgisi bilan
     if (reply && (await guardOutbound(bot, reply, title))) {
       lastReplyAt.set(chatId, Date.now());
       await sleep(3000 + Math.random() * 5000); // odamdek kechikish

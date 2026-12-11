@@ -3,7 +3,7 @@ import { sql, kvGet, kvSet } from "../db.js";
 import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type HistoryItem, type ReplyMode } from "./brain.js";
 import { emitEvent, queueStats } from "../events.js";
 import { getSettings } from "./settings.js";
-import { withIntro } from "./style.js";
+import { withIntro, withMark } from "./style.js";
 import { describeMessage, fileTag, recentFiles, saveFile, toAttachment } from "./files.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
@@ -29,7 +29,11 @@ export async function guardOutbound(bot: Bot, text: string, where: string): Prom
  */
 
 const OWNER_ID = Number(process.env.OWNER_ID);
-const PAUSE_MIN = Number(process.env.JARVIS_OWNER_PAUSE_MIN ?? 30); // siz yozsangiz, ARES shu chatda jim turadi
+const PAUSE_MIN = Number(process.env.JARVIS_OWNER_PAUSE_MIN ?? 30); // "⏸ jim" tugmasi uchun
+// Siz shu chatda suhbatlashayotgan bo'lsangiz (oxirgi 60 daqiqa): ARES javob berishdan oldin shuncha kutadi —
+// shu orada o'zingiz yozsangiz, aralashmaydi
+const OWNER_GRACE_MIN = Number(process.env.JARVIS_OWNER_GRACE_MIN ?? 1.5);
+const OWNER_CONVO_MIN = 60;
 const DEBOUNCE_MS = Number(process.env.JARVIS_DEBOUNCE_MS ?? 5000); // ketma-ket xabarlarni yig'ib bitta javob
 const MAX_REPLIES_PER_HOUR = Number(process.env.JARVIS_MAX_REPLIES_PER_HOUR ?? 15);
 // Avto rejimda bir kunda jami nechta javob (Pro limitni tejash). Oshsa — qoralama rejimiga o'tadi.
@@ -104,7 +108,8 @@ export async function sendDraftById(bot: Bot, id: number, text?: string): Promis
   if (!draft || (draft.status !== "pending" && draft.status !== "editing"))
     return { ok: false, error: "Bu qoralama eskirgan yoki allaqachon ishlatilgan" };
   const name = draft.name ?? String(draft.chat_id);
-  const body = (text ?? draft.text).trim();
+  // Tahrirlanmagan qoralama — ARES yozgan, 🤖 belgisi bilan; siz tahrirlagan — sizning matningiz, belgisiz
+  const body = text !== undefined && text.trim() !== draft.text ? text.trim() : withMark(draft.text);
   if (!body) return { ok: false, error: "Matn bo'sh" };
   const conn = await getConn();
   if (!conn?.enabled) return { ok: false, error: "Business ulanish yo'q" };
@@ -212,12 +217,18 @@ export function registerJarvisBusiness(bot: Bot) {
 
     // Siz o'zingiz yozdingiz → ARES bu chatda jim turadi
     if (m.from?.id === OWNER_ID) {
+      // Siz o'zingiz yozdingiz: kutilayotgan ARES javobi bekor bo'ladi (siz javob berdingiz)
       if (text) await logMsg(chatId, "owner", text);
       await supersedeDrafts(chatId);
+      const p = pending.get(chatId);
+      if (p) {
+        clearTimeout(p.timer);
+        pending.delete(chatId);
+      }
       await sql(
-        `INSERT INTO contacts (chat_id, paused_until) VALUES ($1, now() + ($2 || ' minutes')::interval)
-         ON CONFLICT (chat_id) DO UPDATE SET paused_until = EXCLUDED.paused_until`,
-        [chatId, String(PAUSE_MIN)]
+        `INSERT INTO contacts (chat_id, owner_last_at) VALUES ($1, now())
+         ON CONFLICT (chat_id) DO UPDATE SET owner_last_at = now()`,
+        [chatId]
       );
       return;
     }
@@ -247,19 +258,24 @@ export function registerJarvisBusiness(bot: Bot) {
     if ((await getMode()) === "off" || !jarvisEnabled) return;
     if (contact.paused_until && new Date(contact.paused_until) > new Date()) return;
 
-    // Debounce
+    // Siz shu chatda yaqinda yozgan bo'lsangiz — bu sizning suhbatingiz: ARES OWNER_GRACE_MIN kutadi
+    const ownerChatting =
+      contact.owner_last_at && Date.now() - new Date(contact.owner_last_at).getTime() < OWNER_CONVO_MIN * 60_000;
+    const delay = ownerChatting ? OWNER_GRACE_MIN * 60_000 : DEBOUNCE_MS;
+
+    // Debounce (ketma-ket xabarlar bitta javobga)
     const p = pending.get(chatId);
     if (p) {
       clearTimeout(p.timer);
       p.texts.push(text);
-      p.timer = setTimeout(() => processChat(bot, chatId), DEBOUNCE_MS);
+      p.timer = setTimeout(() => processChat(bot, chatId), delay);
     } else {
       pending.set(chatId, {
         texts: [text],
         firstMsgId: msgId,
         name,
         username,
-        timer: setTimeout(() => processChat(bot, chatId), DEBOUNCE_MS),
+        timer: setTimeout(() => processChat(bot, chatId), delay),
       });
     }
   });
@@ -294,7 +310,12 @@ async function processChat(bot: Bot, chatId: number) {
       )
     ).reverse() as HistoryItem[];
 
-    const [contact] = await sql(`SELECT introduced, kind, notes, custom_rule, reply_mode FROM contacts WHERE chat_id=$1`, [chatId]);
+    const [contact] = await sql(
+      `SELECT introduced, kind, notes, custom_rule, reply_mode, owner_last_at,
+              EXISTS (SELECT 1 FROM messages WHERE chat_id=$1 AND direction='owner') AS owner_talked
+         FROM contacts WHERE chat_id=$1`,
+      [chatId]
+    );
     // Qora ro'yxat: hech qachon javob bermaymiz va AI'ga yubormaymiz (xabar bazada qoladi)
     if (contact?.reply_mode === "never") return;
     const { rules, facts } = await getRules();
@@ -339,13 +360,15 @@ async function processChat(bot: Bot, chatId: number) {
       history,
       rules,
       facts,
-      introduced: Boolean(contact?.introduced),
+      introduced: Boolean(contact?.introduced || contact?.owner_talked),
+      ownerConversation: Boolean(contact?.owner_talked),
       contactName: p.name,
       profile: { kind: contact?.kind ?? "unknown", notes: contact?.notes ?? null, customRule: contact?.custom_rule ?? null },
     });
 
-    // Birinchi suhbat: tanishtiruv matni — kod qo'shadi, har doim aynan bir xil
-    if (!contact?.introduced && d.category !== "spam") d.reply = withIntro(d.reply);
+    // Tanishtiruv faqat sizga birinchi bo'lib yozgan (siz hali gaplashmagan) odamlarga.
+    // Siz o'zingiz gaplashgan suhbatda ARES shunchaki mavzuni davom ettiradi (oxirida 🤖 belgisi).
+    if (!contact?.introduced && !contact?.owner_talked && d.category !== "spam") d.reply = withIntro(d.reply);
 
     // Contact Intelligence: odam haqidagi xulosani yangilash
     if (d.contact_note) await sql(`UPDATE contacts SET notes=$2 WHERE chat_id=$1`, [chatId, d.contact_note.slice(0, 400)]);
@@ -385,6 +408,7 @@ async function processChat(bot: Bot, chatId: number) {
 
     // ---- AVTO rejim (faqat API key bilan) ----
     let sent: string | null = null;
+    if (d.reply) d.reply = withMark(d.reply);
     if (d.reply && conn.canReply && (await guardOutbound(bot, d.reply, p.name))) {
       await bot.api.sendChatAction(chatId, "typing", { business_connection_id: conn.id }).catch(() => {});
       await new Promise((r) => setTimeout(r, Math.min(4000, 800 + d.reply!.length * 20)));
@@ -658,7 +682,7 @@ export async function tryOwnerManualReply(ctx: Context): Promise<boolean> {
     await sql(`UPDATE escalations SET status='done' WHERE id=(SELECT esc_id FROM drafts WHERE id=$1)`, [target.draftId]);
   }
   void emitEvent("reply", "core", "telegram", `Siz ${target.name}ga javob yozdingiz`, target.chatId);
-  await pauseChat(target.chatId, PAUSE_MIN);
+  await sql(`UPDATE contacts SET owner_last_at=now() WHERE chat_id=$1`, [target.chatId]);
   await ctx.reply(`✅ ${target.name}ga yuborildi.`);
   return true;
 }
