@@ -31,7 +31,15 @@ export type Decision = {
   reply: string | null;
   notify_owner: boolean;
   owner_summary: string;
+  /** Xabar o'zbekcha bo'lmasa — egasi uchun o'zbekcha tarjima */
+  translation: string | null;
+  /** Xabardan chiqqan vazifa/uchrashuv/muddatlar */
+  tasks: { text: string; due: string | null }[];
+  /** Shu odam haqida yangilangan qisqa xulosa (Contact Intelligence) */
+  contact_note: string;
 };
+
+export type ContactProfile = { kind: string; notes: string | null; customRule: string | null };
 
 export type HistoryItem = { direction: "in" | "ai" | "owner"; text: string };
 
@@ -51,11 +59,31 @@ const SCHEMA = {
       description: `${OWNER_NAME}ga alohida e'tibor kerakmi (important, unclear, personal yoki aniq buyurtma)`,
     },
     owner_summary: { type: "string", description: `${OWNER_NAME} uchun o'zbekcha 1-2 gaplik qisqacha mazmun` },
+    translation: {
+      type: ["string", "null"],
+      description: "Xabar o'zbek tilida bo'lmasa — uning o'zbekcha tarjimasi. O'zbekcha bo'lsa null",
+    },
+    tasks: {
+      type: "array",
+      description: `Xabardan ${OWNER_NAME} uchun chiqqan aniq vazifa, uchrashuv yoki muddat. Bo'lmasa bo'sh massiv`,
+      items: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "Vazifa o'zbekcha, qisqa" },
+          due: { type: ["string", "null"], description: "Muddat ISO 8601 (+05:00 Toshkent) yoki null" },
+        },
+        required: ["text", "due"],
+      },
+    },
+    contact_note: {
+      type: "string",
+      description: "Shu odam haqida yangilangan qisqa xulosa (max 250 belgi): kim, nima xohlaydi, muhim tafsilotlar. Oldingi xulosani ham hisobga ol",
+    },
   },
-  required: ["category", "language", "reply", "notify_owner", "owner_summary"],
+  required: ["category", "language", "reply", "notify_owner", "owner_summary", "translation", "tasks", "contact_note"],
 } as const;
 
-function systemPrompt(mode: ReplyMode, rules: string[], facts: string[], introduced: boolean) {
+function systemPrompt(mode: ReplyMode, rules: string[], facts: string[], introduced: boolean, profile?: ContactProfile) {
   const who =
     mode === "draft"
       ? `Sen ${OWNER_NAME}ga yordam beradigan yordamchisan. Unga yozgan odamlarga ${OWNER_NAME}ning O'ZI nomidan, birinchi shaxsda javob QORALAMASINI tayyorlaysan.
@@ -83,7 +111,13 @@ QOIDALAR (${OWNER_NAME} belgilagan):
 ${rules.length ? rules.map((r) => `- ${r}`).join("\n") : "- (hali qoida yo'q)"}
 
 TASDIQLANGAN MA'LUMOTLAR (xizmatlar, narxlar, portfolio va h.k.):
-${facts.length ? facts.map((f) => `- ${f}`).join("\n") : "- (hali ma'lumot yo'q — narx so'ralsa, aniq taklif uchun loyiha tafsilotlarini so'ra)"}`;
+${facts.length ? facts.map((f) => `- ${f}`).join("\n") : "- (hali ma'lumot yo'q — narx so'ralsa, aniq taklif uchun loyiha tafsilotlarini so'ra)"}
+
+BU ODAM HAQIDA:
+- Turi: ${profile?.kind === "friend" ? "tanish/do'st — iliq, norasmiy yoz" : profile?.kind === "client" ? "mijoz — professional yoz" : "noma'lum"}
+- Xulosa: ${profile?.notes ?? "(hali yo'q)"}${profile?.customRule ? `\n- ${OWNER_NAME}ning shu odam uchun alohida qoidasi (ustun turadi): ${profile.customRule}` : ""}
+
+Hozirgi vaqt (Toshkent): ${new Date().toLocaleString("sv-SE", { timeZone: "Asia/Tashkent" })}`;
 }
 
 function userPrompt(o: DecideOpts) {
@@ -98,6 +132,7 @@ function userPrompt(o: DecideOpts) {
 
 type DecideOpts = {
   mode: ReplyMode;
+  profile?: ContactProfile;
   incoming: string;
   history: HistoryItem[];
   rules: string[];
@@ -107,33 +142,32 @@ type DecideOpts = {
 };
 
 export async function decide(o: DecideOpts): Promise<Decision> {
-  const system = systemPrompt(o.mode, o.rules, o.facts, o.introduced);
+  const system = systemPrompt(o.mode, o.rules, o.facts, o.introduced, o.profile);
   const user = userPrompt(o);
 
   // API key bo'lsa — API, bo'lmasa — Pro obuna (ikkala rejimda ham)
-  if (client) return viaApi(system, user);
-  if (!hasSubscription) throw new Error("CLAUDE_CODE_OAUTH_TOKEN ham, API key ham yo'q");
-  return viaSubscription(system, user);
+  const d = await askStructured<Decision>(system, user, SCHEMA);
+  return { ...d, tasks: Array.isArray(d.tasks) ? d.tasks : [], translation: d.translation ?? null, contact_note: d.contact_note ?? "" };
 }
 
-async function viaApi(system: string, user: string): Promise<Decision> {
+async function viaApi<T>(system: string, user: string, schema: object = SCHEMA): Promise<T> {
   const res = await client!.messages.create({
     model: API_MODEL,
-    max_tokens: 800,
+    max_tokens: 1200,
     system: system + "\n\nHar doim decide tool'ini chaqir.",
-    tools: [{ name: "decide", description: "Kelgan xabar bo'yicha qaror.", input_schema: SCHEMA as any }],
+    tools: [{ name: "decide", description: "Natijani qaytarish.", input_schema: schema as any }],
     tool_choice: { type: "tool", name: "decide" },
     messages: [{ role: "user", content: user }],
   });
   const block = res.content.find((b) => b.type === "tool_use");
-  if (!block || block.type !== "tool_use") throw new Error("AI qaror qaytarmadi");
-  return block.input as Decision;
+  if (!block || block.type !== "tool_use") throw new Error("AI natija qaytarmadi");
+  return block.input as T;
 }
 
 /** Pro obuna orqali (Agent SDK). Hech qanday tool yo'q — faqat matn tahlili. */
-async function viaSubscription(system: string, user: string): Promise<Decision> {
+async function viaSubscription<T>(system: string, user: string, schema: object = SCHEMA): Promise<T> {
   const env: Record<string, string | undefined> = { ...process.env, ANTHROPIC_API_KEY: undefined };
-  let out: Decision | null = null;
+  let out: T | null = null;
   let error = "";
   for await (const msg of query({
     prompt: user,
@@ -145,22 +179,29 @@ async function viaSubscription(system: string, user: string): Promise<Decision> 
       maxTurns: 3,
       persistSession: false,
       env,
-      outputFormat: { type: "json_schema", schema: SCHEMA as any },
+      outputFormat: { type: "json_schema", schema: schema as any },
     },
   })) {
     if (msg.type === "result") {
       if (msg.subtype === "success") {
-        out = (msg.structured_output as Decision) ?? tryParse(msg.result);
+        out = (msg.structured_output as T) ?? (tryParse(msg.result) as T | null);
       } else {
         error = msg.subtype;
       }
     }
   }
-  if (!out) throw new Error(`Qoralama tayyorlanmadi${error ? ` (${error})` : ""}`);
+  if (!out) throw new Error(`AI javob bermadi${error ? ` (${error})` : ""}`);
   return out;
 }
 
-function tryParse(text: string): Decision | null {
+/** Istalgan JSON-sxema bo'yicha javob olish (API key bo'lsa API, bo'lmasa Pro obuna). */
+export async function askStructured<T>(system: string, user: string, schema: object): Promise<T> {
+  if (client) return viaApi<T>(system, user, schema);
+  if (!hasSubscription) throw new Error("CLAUDE_CODE_OAUTH_TOKEN ham, API key ham yo'q");
+  return viaSubscription<T>(system, user, schema);
+}
+
+function tryParse(text: string): unknown | null {
   const m = text.match(/\{[\s\S]*\}/);
   if (!m) return null;
   try {

@@ -2,6 +2,7 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { sql, kvGet, kvSet } from "../db.js";
 import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type HistoryItem, type ReplyMode } from "./brain.js";
 import { emitEvent } from "../events.js";
+import { getSettings } from "./settings.js";
 
 /**
  * ARES — shaxsiy Telegram chatlaringizdagi avto-javobchi (Telegram Business orqali).
@@ -78,6 +79,50 @@ const pending = new Map<number, Pending>();
 
 // Siz qo'lda javob yozayotgan chat
 let replyTarget: { chatId: number; name: string; draftId?: number } | null = null;
+// Siz alohida qoida yozayotgan odam
+let ruleTarget: { chatId: number; name: string } | null = null;
+
+type Extra = { translation?: string | null; tasks?: string[] };
+
+function extraHtml(x?: Extra) {
+  if (!x) return "";
+  return (
+    (x.translation ? `\n🌐 <b>Tarjima:</b> ${esc(x.translation.slice(0, 1200))}\n` : "") +
+    (x.tasks?.length ? `\n📌 <b>Vazifa:</b>\n${x.tasks.map((t) => `• ${esc(t)}`).join("\n")}\n` : "")
+  );
+}
+
+const contactRow = (kb: InlineKeyboard, chatId: number) =>
+  kb.row().text("👤 Tanish", `j:kind:${chatId}:friend`).text("🛒 Mijoz", `j:kind:${chatId}:client`).text("📏 Qoida", `j:rule:${chatId}`);
+
+const fmtDue = (d: Date) => d.toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/** Vazifalarni saqlash; muddati bo'lsa — 30 daqiqa oldin eslatma. */
+async function saveTasks(chatId: number, who: string, source: "chat" | "group", tasks: { text: string; due: string | null }[]) {
+  const out: string[] = [];
+  for (const t of tasks.slice(0, 5)) {
+    const due = t.due ? new Date(t.due) : null;
+    const valid = due && !isNaN(due.getTime()) && due.getTime() > Date.now();
+    await sql(`INSERT INTO tasks (source, chat_id, who, text, due_at) VALUES ($1,$2,$3,$4,$5)`, [
+      source,
+      chatId,
+      who,
+      t.text,
+      valid ? due!.toISOString() : null,
+    ]);
+    if (valid) {
+      const at = new Date(Math.max(Date.now() + 60_000, due!.getTime() - 30 * 60_000));
+      await sql(`INSERT INTO reminders (id, text, at) VALUES ($1,$2,$3)`, [
+        Math.random().toString(36).slice(2, 8),
+        `📌 ${who}: ${t.text} (${fmtDue(due!)})`,
+        at.toISOString(),
+      ]);
+      out.push(`${t.text} — ${fmtDue(due!)} ⏰`);
+    } else out.push(t.text);
+  }
+  if (out.length) void emitEvent("reminder", "telegram", "secretary", `${who}: ${out.length} ta vazifa`);
+  return out;
+}
 
 // ---------- Business update'lar (OWNER middleware'dan OLDIN ro'yxatdan o'tadi) ----------
 export function registerJarvisBusiness(bot: Bot) {
@@ -185,10 +230,17 @@ async function processChat(bot: Bot, chatId: number) {
       )
     ).reverse() as HistoryItem[];
 
-    const [contact] = await sql(`SELECT introduced FROM contacts WHERE chat_id=$1`, [chatId]);
+    const [contact] = await sql(`SELECT introduced, kind, notes, custom_rule FROM contacts WHERE chat_id=$1`, [chatId]);
     const { rules, facts } = await getRules();
+    const settings = await getSettings();
 
-    let mode = await getReplyMode();
+    // Tanishlarga alohida qoida
+    if (contact?.kind === "friend" && settings.friends === "off") {
+      await notifyOwner(bot, chatId, p.name, p.username, "personal", incoming, "Tanishingiz yozdi (ARES javob bermaydi).", null);
+      return;
+    }
+
+    let mode = contact?.kind === "friend" ? (settings.friends as ReplyMode) : await getReplyMode();
     if (mode === "auto") {
       const [{ today }] = await sql(
         `SELECT count(*)::int AS today FROM messages WHERE direction='ai'
@@ -212,7 +264,19 @@ async function processChat(bot: Bot, chatId: number) {
       facts,
       introduced: Boolean(contact?.introduced),
       contactName: p.name,
+      profile: { kind: contact?.kind ?? "unknown", notes: contact?.notes ?? null, customRule: contact?.custom_rule ?? null },
     });
+
+    // Contact Intelligence: odam haqidagi xulosani yangilash
+    if (d.contact_note) await sql(`UPDATE contacts SET notes=$2 WHERE chat_id=$1`, [chatId, d.contact_note.slice(0, 400)]);
+
+    // Muhim/tushunarsiz xabar — avto rejimda ham sizning tasdig'ingiz bilan
+    if (mode === "auto" && settings.importantConfirm && (d.category === "important" || d.category === "unclear")) mode = "draft";
+
+    const extra: Extra = {
+      translation: settings.translate && d.language !== "uz" ? d.translation : null,
+      tasks: settings.tasks && d.category !== "spam" ? await saveTasks(chatId, p.name, "chat", d.tasks) : [],
+    };
 
     await sql(`UPDATE messages SET category=$2 WHERE chat_id=$1 AND id >= $3 AND direction='in'`, [
       chatId,
@@ -230,9 +294,9 @@ async function processChat(bot: Bot, chatId: number) {
     if (mode === "draft") {
       if (d.reply) {
         await supersedeDrafts(chatId);
-        await sendDraftCard(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, d.reply, d.language);
+        await sendDraftCard(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, d.reply, d.language, extra);
       } else {
-        await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, null);
+        await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, null, extra);
       }
       return;
     }
@@ -249,8 +313,8 @@ async function processChat(bot: Bot, chatId: number) {
       sent = d.reply;
     }
 
-    if (d.notify_owner || d.category === "important" || d.category === "unclear") {
-      await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, sent);
+    if (d.notify_owner || d.category === "important" || d.category === "unclear" || extra.tasks?.length) {
+      await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, sent, extra);
     }
   } catch (e: any) {
     console.error("ARES xatosi:", e);
@@ -267,7 +331,8 @@ async function sendDraftCard(
   incoming: string,
   summary: string,
   reply: string,
-  language: string
+  language: string,
+  extra?: Extra
 ) {
   const [esc_] = await sql(
     `INSERT INTO escalations (chat_id, category, summary) VALUES ($1,$2,$3) RETURNING id`,
@@ -285,13 +350,15 @@ async function sendDraftCard(
     .row()
     .text("✖️ Kerak emas", `j:skip:${draft.id}`)
     .text("🚫 Spam", `j:spam:${chatId}`);
+  contactRow(kb, chatId);
 
   const who = `${esc(name)}${username ? ` (@${esc(username)})` : ""}`;
   await bot.api.sendMessage(
     OWNER_ID,
     `📩 <b>${who}</b> · ${ICON[category]}\n\n` +
-      `💬 <i>${esc(incoming.slice(0, 1200))}</i>\n\n` +
-      `📝 ${esc(summary)}\n\n` +
+      `💬 <i>${esc(incoming.slice(0, 1200))}</i>\n` +
+      extraHtml(extra) +
+      `\n📝 ${esc(summary)}\n\n` +
       `🤖 <b>Javob qoralamasi:</b>\n${esc(reply.slice(0, 2000))}`,
     { parse_mode: "HTML", reply_markup: kb }
   );
@@ -305,7 +372,8 @@ async function notifyOwner(
   category: Category,
   incoming: string,
   summary: string,
-  aiReply: string | null
+  aiReply: string | null,
+  extra?: Extra
 ) {
   const [row] = await sql(
     `INSERT INTO escalations (chat_id, category, summary, status) VALUES ($1,$2,$3,$4) RETURNING id`,
@@ -321,12 +389,14 @@ async function notifyOwner(
           .text("⏸ 1 soat jim", `j:pause:${chatId}`)
           .row()
           .text("✅ Hal qilindi", `j:done:${row.id}`);
+  if (category !== "spam") contactRow(kb, chatId);
 
   const who = `${esc(name)}${username ? ` (@${esc(username)})` : ""}`;
   const body =
     `📩 <b>${who}</b> · ${ICON[category]}\n\n` +
-    `💬 <i>${esc(incoming.slice(0, 1200))}</i>\n\n` +
-    `📝 ${esc(summary)}` +
+    `💬 <i>${esc(incoming.slice(0, 1200))}</i>\n` +
+    extraHtml(extra) +
+    `\n📝 ${esc(summary)}` +
     (aiReply ? `\n\n🤖 ARES javobi:\n${esc(aiReply.slice(0, 800))}` : "");
 
   await bot.api.sendMessage(OWNER_ID, body, { parse_mode: "HTML", reply_markup: kb });
@@ -413,9 +483,28 @@ export function registerJarvisOwner(bot: Bot) {
 
   bot.callbackQuery("noop", (ctx) => ctx.answerCallbackQuery());
 
+  // Contact Intelligence: odamni tanish/mijoz deb belgilash va unga alohida qoida
+  bot.callbackQuery(/^j:kind:(-?\d+):(friend|client)$/, async (ctx) => {
+    const [, id, kind] = ctx.match!;
+    await sql(`UPDATE contacts SET kind=$2 WHERE chat_id=$1`, [Number(id), kind]);
+    await ctx.answerCallbackQuery({ text: kind === "friend" ? "👤 Tanish deb belgilandi" : "🛒 Mijoz deb belgilandi" });
+  });
+  bot.callbackQuery(/^j:rule:(-?\d+)$/, async (ctx) => {
+    const id = Number(ctx.match![1]);
+    const [c] = await sql(`SELECT name, custom_rule FROM contacts WHERE chat_id=$1`, [id]);
+    ruleTarget = { chatId: id, name: c?.name ?? String(id) };
+    await ctx.answerCallbackQuery();
+    await ctx.reply(
+      `📏 ${c?.name ?? id} uchun alohida qoida yozing (masalan: "har doim ruscha yoz", "chegirma bermagin", "faqat salomlash").\n` +
+        (c?.custom_rule ? `Hozirgi: ${c.custom_rule}\n` : "") +
+        `O'chirish uchun: - (chiziqcha). Bekor: /cancel`
+    );
+  });
+
   bot.command("cancel", async (ctx) => {
     if (replyTarget?.draftId) await sql(`UPDATE drafts SET status='pending' WHERE id=$1`, [replyTarget.draftId]);
     replyTarget = null;
+    ruleTarget = null;
     await ctx.reply("Bekor qilindi.");
   });
 
@@ -477,6 +566,14 @@ export function registerJarvisOwner(bot: Bot) {
 
 /** Siz "✍️ Javob yozish" ni bosgan bo'lsangiz — keyingi matningiz o'sha odamga ketadi. */
 export async function tryOwnerManualReply(ctx: Context): Promise<boolean> {
+  if (ruleTarget && ctx.message?.text && !ctx.message.text.startsWith("/")) {
+    const t = ruleTarget;
+    ruleTarget = null;
+    const rule = ctx.message.text.trim() === "-" ? null : ctx.message.text.trim();
+    await sql(`UPDATE contacts SET custom_rule=$2 WHERE chat_id=$1`, [t.chatId, rule]);
+    await ctx.reply(rule ? `📏 ${t.name} uchun qoida saqlandi.` : `📏 ${t.name} uchun qoida o'chirildi.`);
+    return true;
+  }
   if (!replyTarget || !ctx.message?.text || ctx.message.text.startsWith("/")) return false;
   const conn = await getConn();
   const target = replyTarget;

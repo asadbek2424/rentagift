@@ -10,6 +10,9 @@ import { remindersServer, startReminderLoop } from "./tools/reminders.js";
 import { jarvisServer } from "./tools/jarvis.js";
 import { makeCanUseTool, registerApprovalHandlers } from "./permissions.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply } from "./jarvis/handlers.js";
+import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
+import { registerSettings } from "./jarvis/settings.js";
+import { registerReports } from "./jarvis/reports.js";
 import { emitEvent, startEventsCleanup, type AgentId, AGENT_IDS } from "./events.js";
 import { startServer, dashboardToken, dashboardUrl, rotateDashboardToken } from "./server.js";
 
@@ -43,8 +46,9 @@ const saveSession = (id: string | null) => kvSet("agent_session", id);
 // ---------- Bot ----------
 const bot = new Bot(BOT_TOKEN);
 
-// 1) ARES: begona odamlardan keladigan business xabarlar (owner filtridan oldin!)
+// 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
+registerGroups(bot);
 
 // 2) Qolgan hamma narsa — faqat egasi uchun
 bot.use(async (ctx, next) => {
@@ -54,6 +58,9 @@ bot.use(async (ctx, next) => {
 
 registerApprovalHandlers(bot, OWNER_ID);
 registerJarvisOwner(bot);
+registerGroupCommands(bot);
+registerSettings(bot);
+registerReports(bot);
 
 const AGENT_NAMES: Record<string, string> = {
   developer: "💻 Developer AI",
@@ -68,7 +75,7 @@ bot.command("start", (ctx) =>
   ctx.reply(
     "🧠 ARES tayyor.\n\nTopshiriq yozing — kerakli agentga taqsimlayman.\n\n" +
       "/new — yangi suhbat\n/memory — umumiy xotira\n/stop — joriy ishni to'xtatish\n" +
-      "/jarvis — Telegram avto-javobchi holati va sozlamalari\n/dashboard — 3D ARES Universe"
+      "/jarvis — Telegram avto-javobchi holati\n/settings — javob qoidalari\n/report — kunlik hisobot\n/groups — guruhlar\n/summary — guruh xulosasi\n/dashboard — 3D ARES Universe"
   )
 );
 
@@ -218,6 +225,10 @@ await bot.api.setMyCommands([
   { command: "rule", description: "Qoida qo'shish" },
   { command: "fact", description: "Tasdiqlangan ma'lumot qo'shish" },
   { command: "dashboard", description: "3D ARES Universe havolasi" },
+  { command: "settings", description: "Javob qoidalari va sozlamalar" },
+  { command: "report", description: "Kunlik hisobot (hozir)" },
+  { command: "groups", description: "Guruhlar va rejimlar" },
+  { command: "summary", description: "Guruh xulosasi" },
   { command: "memory", description: "Umumiy xotira" },
   { command: "new", description: "Yangi suhbat" },
   { command: "stop", description: "To'xtatish" },
@@ -228,6 +239,7 @@ bot.start({
   allowed_updates: [
     "message",
     "callback_query",
+    "my_chat_member",
     "business_connection",
     "business_message",
     "edited_business_message",

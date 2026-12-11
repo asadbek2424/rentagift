@@ -47,6 +47,103 @@ export const jarvisServer = createSdkMcpServer({
         return text(rows.reverse().map((r) => `[${r.direction}] ${r.text}`).join("\n") || "Bo'sh.");
       }
     ),
+    // ---------- COMMAND CENTER ----------
+    tool(
+      "telegram_people",
+      "Oxirgi N kunda shaxsiy chatlarda kim yozdi: ism, turi (friend/client/unknown), toifalar, xabarlar soni, oxirgi xabar, ARES xulosasi, javob kutilyaptimi. 'Bugun menga kim yozdi', 'muhim odamlarni ko'rsat' kabi savollar uchun.",
+      { days: z.number().min(0.1).max(30).optional(), category: z.enum(["customer", "personal", "important", "unclear", "spam"]).optional() },
+      async ({ days, category }) => {
+        const rows = await sql(
+          `SELECT c.chat_id, c.name, c.username, c.kind, c.notes, c.custom_rule, c.is_spam,
+                  count(m.id)::int AS msgs,
+                  array_remove(array_agg(DISTINCT m.category), NULL) AS categories,
+                  (SELECT text FROM messages WHERE chat_id=c.chat_id AND direction='in' ORDER BY id DESC LIMIT 1) AS last_text,
+                  max(m.created_at) AS last_at,
+                  EXISTS (SELECT 1 FROM escalations e WHERE e.chat_id=c.chat_id AND e.status='open') AS waiting
+             FROM contacts c JOIN messages m ON m.chat_id=c.chat_id AND m.direction='in'
+                  AND m.created_at > now() - ($1 || ' days')::interval
+            WHERE ($2::text IS NULL OR m.category=$2)
+            GROUP BY c.chat_id ORDER BY last_at DESC LIMIT 50`,
+          [String(days ?? 1), category ?? null]
+        );
+        return text(rows.length ? JSON.stringify(rows, null, 1) : "Bu davrda hech kim yozmagan.");
+      }
+    ),
+    tool(
+      "contact_profile",
+      "Bitta odam haqida hammasi: ism yoki username bo'yicha qidiradi. Turi, ARES xulosasi, alohida qoida, oxirgi 25 xabar, vazifalar.",
+      { query: z.string().describe("Ism, @username yoki chat_id") },
+      async ({ query }) => {
+        const q = query.replace(/^@/, "");
+        const [c] = await sql(
+          `SELECT * FROM contacts WHERE chat_id::text=$1 OR lower(username)=lower($1) OR name ILIKE '%'||$1||'%'
+            ORDER BY last_seen DESC LIMIT 1`,
+          [q]
+        );
+        if (!c) return text("Topilmadi.");
+        const msgs = await sql(`SELECT direction, text, category, created_at FROM messages WHERE chat_id=$1 ORDER BY id DESC LIMIT 25`, [c.chat_id]);
+        const tasks = await sql(`SELECT id, text, due_at, status FROM tasks WHERE chat_id=$1 ORDER BY id DESC LIMIT 10`, [c.chat_id]);
+        return text(JSON.stringify({ contact: c, messages: msgs.reverse(), tasks }, null, 1));
+      }
+    ),
+    tool(
+      "contact_update",
+      "Odamni tanish (friend) yoki mijoz (client) deb belgilash va/yoki unga alohida javob qoidasi berish. Faqat foydalanuvchi so'rasa.",
+      {
+        chat_id: z.number().int(),
+        kind: z.enum(["friend", "client", "unknown"]).optional(),
+        custom_rule: z.string().nullable().optional().describe("null — qoidani o'chirish"),
+      },
+      async ({ chat_id, kind, custom_rule }) => {
+        if (kind) await sql(`UPDATE contacts SET kind=$2 WHERE chat_id=$1`, [chat_id, kind]);
+        if (custom_rule !== undefined) await sql(`UPDATE contacts SET custom_rule=$2 WHERE chat_id=$1`, [chat_id, custom_rule]);
+        return text("Yangilandi.");
+      }
+    ),
+    tool(
+      "groups_overview",
+      "ARES bor guruhlar: nomi, rejimi, oxirgi N kundagi xabarlar soni, sizni belgilashlar soni.",
+      { days: z.number().min(0.1).max(30).optional() },
+      async ({ days }) => {
+        const rows = await sql(
+          `SELECT g.chat_id, g.title, g.mode, count(m.id)::int AS messages, count(DISTINCT m.from_id)::int AS people
+             FROM groups g LEFT JOIN group_messages m ON m.chat_id=g.chat_id AND m.created_at > now() - ($1 || ' days')::interval
+            GROUP BY g.chat_id ORDER BY messages DESC`,
+          [String(days ?? 1)]
+        );
+        return text(rows.length ? JSON.stringify(rows, null, 1) : "ARES hech bir guruhda yo'q.");
+      }
+    ),
+    tool(
+      "group_messages",
+      "Guruhdagi xabarlarni o'qish (tahlil, xulosa, savollarni topish uchun). chat_id — groups_overview'dan.",
+      { chat_id: z.number().int(), hours: z.number().min(1).max(336).optional(), limit: z.number().int().max(300).optional() },
+      async ({ chat_id, hours, limit }) => {
+        const rows = await sql(
+          `SELECT from_name, text, is_owner, created_at FROM group_messages
+            WHERE chat_id=$1 AND created_at > now() - ($2 || ' hours')::interval ORDER BY id DESC LIMIT $3`,
+          [chat_id, String(hours ?? 24), limit ?? 150]
+        );
+        return text(rows.reverse().map((r) => `[${r.is_owner ? "SIZ" : r.from_name}] ${String(r.text).slice(0, 400)}`).join("\n") || "Xabar yo'q.");
+      }
+    ),
+    tool(
+      "tasks_list",
+      "Xabarlardan ajratilgan vazifalar ro'yxati.",
+      { status: z.enum(["open", "done", "all"]).optional() },
+      async ({ status }) => {
+        const rows = await sql(
+          `SELECT id, who, text, due_at, status, source FROM tasks WHERE ($1='all' OR status=$1) ORDER BY due_at NULLS LAST, id DESC LIMIT 50`,
+          [status ?? "open"]
+        );
+        return text(rows.length ? JSON.stringify(rows, null, 1) : "Vazifa yo'q.");
+      }
+    ),
+    tool("task_done", "Vazifani bajarildi deb belgilash.", { id: z.number().int() }, async ({ id }) => {
+      await sql(`UPDATE tasks SET status='done' WHERE id=$1`, [id]);
+      return text("✅");
+    }),
+
     tool(
       "jarvis_stats",
       "Oxirgi N kun statistikasi: nechta odam yozdi, toifalar bo'yicha.",

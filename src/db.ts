@@ -88,6 +88,44 @@ export async function migrate() {
     );
     CREATE INDEX IF NOT EXISTS drafts_chat_idx ON drafts (chat_id, status);
 
+    -- Contact Intelligence: kim u (tanish/mijoz), ARES xulosasi, shu odam uchun alohida qoida
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'unknown';
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS notes TEXT;
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS custom_rule TEXT;
+
+    -- Xabarlardan ajratilgan vazifalar
+    CREATE TABLE IF NOT EXISTS tasks (
+      id         SERIAL PRIMARY KEY,
+      source     TEXT NOT NULL,          -- 'chat' | 'group' | 'agent'
+      chat_id    BIGINT,
+      who        TEXT,
+      text       TEXT NOT NULL,
+      due_at     TIMESTAMPTZ,
+      status     TEXT NOT NULL DEFAULT 'open',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    -- Guruhlar: ARES boti qo'shilgan guruhlar va ularning rejimi
+    CREATE TABLE IF NOT EXISTS groups (
+      chat_id     BIGINT PRIMARY KEY,
+      title       TEXT,
+      username    TEXT,
+      mode        TEXT NOT NULL DEFAULT 'notify',   -- notify | reply | off
+      last_digest INT NOT NULL DEFAULT 0,           -- oxirgi xulosadagi group_messages.id
+      added_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS group_messages (
+      id         SERIAL PRIMARY KEY,
+      chat_id    BIGINT NOT NULL,
+      msg_id     BIGINT NOT NULL,
+      from_id    BIGINT,
+      from_name  TEXT,
+      text       TEXT NOT NULL,
+      is_owner   BOOLEAN NOT NULL DEFAULT false,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS group_messages_chat_idx ON group_messages (chat_id, id);
+
     -- ARES hodisalari (3D dashboard va Live Activity)
     CREATE TABLE IF NOT EXISTS events (
       id         SERIAL PRIMARY KEY,
