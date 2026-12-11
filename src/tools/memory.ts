@@ -1,0 +1,93 @@
+import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
+import { sql } from "../db.js";
+
+/** Shared Memory — barcha agentlar uchun umumiy xotira (Postgres: memory jadvali). */
+
+const CATEGORIES = ["project", "decision", "instruction", "history", "fact"] as const;
+const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+export async function memorySummary(limit = 30): Promise<string> {
+  const rows = await sql(
+    `SELECT id, category, title FROM memory ORDER BY updated_at DESC LIMIT $1`,
+    [limit]
+  );
+  if (!rows.length) return "(xotira hozircha bo'sh)";
+  return rows.map((m) => `- [${m.category}] ${m.title} (id:${m.id})`).join("\n");
+}
+
+export const memoryServer = createSdkMcpServer({
+  name: "memory",
+  version: "1.0.0",
+  tools: [
+    tool(
+      "memory_save",
+      "Umumiy xotiraga yozuv saqlash yoki yangilash (loyihalar, qarorlar, ko'rsatmalar, ish tarixi). id berilsa — o'sha yozuv yangilanadi.",
+      {
+        category: z.enum(CATEGORIES),
+        title: z.string().describe("Qisqa sarlavha, masalan 'GiftRent — deploy'"),
+        content: z.string(),
+        tags: z.array(z.string()).optional(),
+        id: z.string().optional(),
+      },
+      async (a) => {
+        if (a.id) {
+          const r = await sql(
+            `UPDATE memory SET category=$2, title=$3, content=$4, tags=COALESCE($5, tags), updated_at=now()
+             WHERE id=$1 RETURNING id`,
+            [a.id, a.category, a.title, a.content, a.tags ?? null]
+          );
+          if (r.length) return text(`Yangilandi: ${a.id}`);
+        }
+        const id = newId();
+        await sql(
+          `INSERT INTO memory (id, category, title, content, tags) VALUES ($1,$2,$3,$4,$5)`,
+          [id, a.category, a.title, a.content, a.tags ?? []]
+        );
+        return text(`Saqlandi: ${id}`);
+      }
+    ),
+
+    tool(
+      "memory_search",
+      "Umumiy xotiradan kalit so'zlar bo'yicha qidirish. Bo'sh query — oxirgi yozuvlar.",
+      {
+        query: z.string(),
+        category: z.enum(CATEGORIES).optional(),
+        limit: z.number().int().min(1).max(50).optional(),
+      },
+      async ({ query, category, limit }) => {
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean).map((w) => `%${w}%`);
+        const rows = await sql(
+          `SELECT id, category, title, left(content, 400) AS content,
+                  (SELECT count(*) FROM unnest($1::text[]) w
+                    WHERE lower(title || ' ' || content || ' ' || array_to_string(tags,' ')) LIKE w) AS score
+             FROM memory
+            WHERE ($2::text IS NULL OR category = $2)
+            ORDER BY score DESC, updated_at DESC
+            LIMIT $3`,
+          [words, category ?? null, limit ?? 10]
+        );
+        const hits = words.length ? rows.filter((r) => Number(r.score) > 0) : rows;
+        if (!hits.length) return text("Hech narsa topilmadi.");
+        return text(hits.map((m) => `[${m.id}] (${m.category}) ${m.title}\n${m.content}`).join("\n\n"));
+      }
+    ),
+
+    tool("memory_read", "Bitta yozuvni id bo'yicha to'liq o'qish.", { id: z.string() }, async ({ id }) => {
+      const r = await sql(`SELECT * FROM memory WHERE id=$1`, [id]);
+      return text(r.length ? JSON.stringify(r[0], null, 2) : "Topilmadi.");
+    }),
+
+    tool(
+      "memory_delete",
+      "Xotiradan yozuvni o'chirish (faqat foydalanuvchi so'rasa).",
+      { id: z.string() },
+      async ({ id }) => {
+        const r = await sql(`DELETE FROM memory WHERE id=$1 RETURNING id`, [id]);
+        return text(r.length ? "O'chirildi." : "Topilmadi.");
+      }
+    ),
+  ],
+});

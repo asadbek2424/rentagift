@@ -1,0 +1,335 @@
+import { InlineKeyboard, type Bot, type Context } from "grammy";
+import { sql, kvGet, kvSet } from "../db.js";
+import { decide, jarvisEnabled, type Category, type HistoryItem } from "./brain.js";
+import { emitEvent } from "../events.js";
+
+/**
+ * ARES — shaxsiy Telegram chatlaringizdagi avto-javobchi (Telegram Business orqali).
+ * Telegram → Sozlamalar → Telegram Business → Chatbotlar → shu botni ulang (Premium kerak).
+ */
+
+const OWNER_ID = Number(process.env.OWNER_ID);
+const PAUSE_MIN = Number(process.env.JARVIS_OWNER_PAUSE_MIN ?? 30); // siz yozsangiz, ARES shu chatda jim turadi
+const DEBOUNCE_MS = Number(process.env.JARVIS_DEBOUNCE_MS ?? 5000); // ketma-ket xabarlarni yig'ib bitta javob
+const MAX_REPLIES_PER_HOUR = Number(process.env.JARVIS_MAX_REPLIES_PER_HOUR ?? 15);
+
+type Conn = { id: string; enabled: boolean; canReply: boolean };
+type Mode = "on" | "off";
+
+const ICON: Record<Category, string> = {
+  customer: "🛒 mijoz",
+  personal: "👤 shaxsiy",
+  important: "⚠️ muhim",
+  unclear: "❓ tushunarsiz",
+  spam: "🚫 spam",
+};
+
+// ---------- Yordamchilar ----------
+export const getMode = () => kvGet<Mode>("jarvis_mode", "on");
+const getConn = () => kvGet<Conn | null>("business_connection", null);
+
+export async function getRules() {
+  const rows = await sql(`SELECT id, kind, content FROM jarvis_rules ORDER BY id`);
+  return {
+    rows,
+    rules: rows.filter((r) => r.kind === "rule").map((r) => r.content as string),
+    facts: rows.filter((r) => r.kind === "fact").map((r) => r.content as string),
+  };
+}
+
+const logMsg = (chatId: number, direction: "in" | "ai" | "owner", text: string, category?: string) =>
+  sql(`INSERT INTO messages (chat_id, direction, text, category) VALUES ($1,$2,$3,$4) RETURNING id`, [
+    chatId,
+    direction,
+    text,
+    category ?? null,
+  ]).then((r) => r[0].id as number);
+
+const pauseChat = (chatId: number, minutes: number) =>
+  sql(`UPDATE contacts SET paused_until = now() + ($2 || ' minutes')::interval WHERE chat_id=$1`, [
+    chatId,
+    String(minutes),
+  ]);
+
+const esc = (s: string) => s.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]!);
+
+// ---------- Debounce: ketma-ket xabarlarni yig'ish ----------
+type Pending = { timer: NodeJS.Timeout; texts: string[]; firstMsgId: number; name: string; username?: string };
+const pending = new Map<number, Pending>();
+
+// Siz qo'lda javob yozayotgan chat
+let replyTarget: { chatId: number; name: string } | null = null;
+
+// ---------- Business update'lar (OWNER middleware'dan OLDIN ro'yxatdan o'tadi) ----------
+export function registerJarvisBusiness(bot: Bot) {
+  bot.on("business_connection", async (ctx) => {
+    const bc = ctx.businessConnection;
+    if (bc.user.id !== OWNER_ID) return; // boshqa birov o'z akkauntini ulasa — e'tibor bermaymiz
+    const conn: Conn = { id: bc.id, enabled: bc.is_enabled, canReply: Boolean(bc.rights?.can_reply) };
+    await kvSet("business_connection", conn);
+    await bot.api.sendMessage(
+      OWNER_ID,
+      conn.enabled
+        ? `🔗 ARES akkauntingizga ulandi.${conn.canReply ? "" : "\n⚠️ 'Xabarlarga javob berish' ruxsatini yoqing."}`
+        : "🔌 ARES akkauntingizdan uzildi."
+    );
+  });
+
+  bot.on("business_message", async (ctx) => {
+    const m = ctx.businessMessage;
+    const conn = await getConn();
+    if (!conn || conn.id !== m.business_connection_id || !conn.enabled) return;
+
+    const chatId = m.chat.id;
+    const text = m.text ?? m.caption ?? "";
+
+    // Siz o'zingiz yozdingiz → ARES bu chatda jim turadi
+    if (m.from?.id === OWNER_ID) {
+      if (text) await logMsg(chatId, "owner", text);
+      await sql(
+        `INSERT INTO contacts (chat_id, paused_until) VALUES ($1, now() + ($2 || ' minutes')::interval)
+         ON CONFLICT (chat_id) DO UPDATE SET paused_until = EXCLUDED.paused_until`,
+        [chatId, String(PAUSE_MIN)]
+      );
+      return;
+    }
+
+    const name = [m.from?.first_name, m.from?.last_name].filter(Boolean).join(" ") || "Noma'lum";
+    const username = m.from?.username;
+    const [contact] = await sql(
+      `INSERT INTO contacts (chat_id, name, username) VALUES ($1,$2,$3)
+       ON CONFLICT (chat_id) DO UPDATE SET name=$2, username=$3, last_seen=now()
+       RETURNING *`,
+      [chatId, name, username ?? null]
+    );
+
+    if (contact.is_spam) return;
+
+    // Matnsiz xabar (ovoz, rasm, fayl) — sizga yetkazamiz
+    if (!text) {
+      await logMsg(chatId, "in", "[media xabar]");
+      if ((await getMode()) === "on") await notifyOwner(bot, chatId, name, username, "unclear", "[ovozli xabar / media]", "Matnsiz xabar yubordi — o'zingiz ko'ring.", null);
+      return;
+    }
+
+    const msgId = await logMsg(chatId, "in", text);
+    void emitEvent("message_in", "telegram", "core", `${name}: ${text}`);
+
+    if ((await getMode()) === "off" || !jarvisEnabled) return;
+    if (contact.paused_until && new Date(contact.paused_until) > new Date()) return;
+
+    // Debounce
+    const p = pending.get(chatId);
+    if (p) {
+      clearTimeout(p.timer);
+      p.texts.push(text);
+      p.timer = setTimeout(() => processChat(bot, chatId), DEBOUNCE_MS);
+    } else {
+      pending.set(chatId, {
+        texts: [text],
+        firstMsgId: msgId,
+        name,
+        username,
+        timer: setTimeout(() => processChat(bot, chatId), DEBOUNCE_MS),
+      });
+    }
+  });
+}
+
+async function processChat(bot: Bot, chatId: number) {
+  const p = pending.get(chatId);
+  pending.delete(chatId);
+  if (!p) return;
+
+  try {
+    const conn = await getConn();
+    if (!conn?.enabled) return;
+
+    // Limit: bir chatga soatiga N ta javob (xarajat va suiiste'moldan himoya)
+    const [{ n }] = await sql(
+      `SELECT count(*)::int AS n FROM messages WHERE chat_id=$1 AND direction='ai' AND created_at > now() - interval '1 hour'`,
+      [chatId]
+    );
+    const incoming = p.texts.join("\n");
+    if (n >= MAX_REPLIES_PER_HOUR) {
+      await pauseChat(chatId, 60);
+      await notifyOwner(bot, chatId, p.name, p.username, "unclear", incoming, "Juda ko'p xabar — ARES bu chatda 1 soatga to'xtadi.", null);
+      return;
+    }
+
+    const history = (
+      await sql(
+        `SELECT direction, text FROM messages WHERE chat_id=$1 AND id < $2 ORDER BY id DESC LIMIT 12`,
+        [chatId, p.firstMsgId]
+      )
+    ).reverse() as HistoryItem[];
+
+    const [contact] = await sql(`SELECT introduced FROM contacts WHERE chat_id=$1`, [chatId]);
+    const { rules, facts } = await getRules();
+
+    const d = await decide({
+      incoming,
+      history,
+      rules,
+      facts,
+      introduced: Boolean(contact?.introduced),
+      contactName: p.name,
+    });
+
+    await sql(`UPDATE messages SET category=$2 WHERE chat_id=$1 AND id >= $3 AND direction='in'`, [
+      chatId,
+      d.category,
+      p.firstMsgId,
+    ]);
+
+    if (d.category === "spam") {
+      await sql(`UPDATE contacts SET is_spam=true WHERE chat_id=$1`, [chatId]);
+      await notifyOwner(bot, chatId, p.name, p.username, "spam", incoming, d.owner_summary, null);
+      return;
+    }
+
+    let sent: string | null = null;
+    if (d.reply && conn.canReply) {
+      await bot.api.sendChatAction(chatId, "typing", { business_connection_id: conn.id }).catch(() => {});
+      await new Promise((r) => setTimeout(r, Math.min(4000, 800 + d.reply!.length * 20)));
+      await bot.api.sendMessage(chatId, d.reply, { business_connection_id: conn.id });
+      await logMsg(chatId, "ai", d.reply, d.category);
+      void emitEvent("reply", "core", "telegram", `${p.name}ga javob: ${d.reply}`);
+      await sql(`UPDATE contacts SET introduced=true, language=$2 WHERE chat_id=$1`, [chatId, d.language]);
+      sent = d.reply;
+    }
+
+    if (d.notify_owner || d.category === "important" || d.category === "unclear") {
+      await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, sent);
+    }
+  } catch (e: any) {
+    console.error("ARES xatosi:", e);
+    await bot.api.sendMessage(OWNER_ID, `⚠️ ARES xatosi (${p.name}): ${e?.message ?? e}`).catch(() => {});
+  }
+}
+
+async function notifyOwner(
+  bot: Bot,
+  chatId: number,
+  name: string,
+  username: string | undefined,
+  category: Category,
+  incoming: string,
+  summary: string,
+  aiReply: string | null
+) {
+  const [row] = await sql(
+    `INSERT INTO escalations (chat_id, category, summary, status) VALUES ($1,$2,$3,$4) RETURNING id`,
+    [chatId, category, summary, category === "spam" ? "done" : "open"]
+  );
+  void emitEvent(category === "spam" ? "spam" : "notify", "telegram", "core", `${ICON[category]} ${name}: ${summary}`);
+
+  const kb =
+    category === "spam"
+      ? new InlineKeyboard().text("↩️ Spam emas", `j:unspam:${chatId}`)
+      : new InlineKeyboard()
+          .text("✍️ Javob yozish", `j:reply:${chatId}`)
+          .text("⏸ 1 soat jim", `j:pause:${chatId}`)
+          .row()
+          .text("✅ Hal qilindi", `j:done:${row.id}`);
+
+  const who = `${esc(name)}${username ? ` (@${esc(username)})` : ""}`;
+  const body =
+    `📩 <b>${who}</b> · ${ICON[category]}\n\n` +
+    `💬 <i>${esc(incoming.slice(0, 1200))}</i>\n\n` +
+    `📝 ${esc(summary)}` +
+    (aiReply ? `\n\n🤖 ARES javobi:\n${esc(aiReply.slice(0, 800))}` : "");
+
+  await bot.api.sendMessage(OWNER_ID, body, { parse_mode: "HTML", reply_markup: kb });
+}
+
+// ---------- Egasi uchun buyruqlar va tugmalar (OWNER middleware'dan KEYIN) ----------
+export function registerJarvisOwner(bot: Bot) {
+  bot.callbackQuery(/^j:(reply|pause|done|unspam):(-?\d+)$/, async (ctx) => {
+    const [, action, idStr] = ctx.match!;
+    const id = Number(idStr);
+    if (action === "reply") {
+      const [c] = await sql(`SELECT name FROM contacts WHERE chat_id=$1`, [id]);
+      replyTarget = { chatId: id, name: c?.name ?? String(id) };
+      await ctx.reply(`✍️ ${replyTarget.name} uchun javobingizni yozing. Bekor qilish: /cancel`);
+    } else if (action === "pause") {
+      await pauseChat(id, 60);
+      await ctx.reply("⏸ ARES bu chatda 1 soat jim turadi.");
+    } else if (action === "done") {
+      await sql(`UPDATE escalations SET status='done' WHERE id=$1`, [id]);
+      await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
+    } else if (action === "unspam") {
+      await sql(`UPDATE contacts SET is_spam=false WHERE chat_id=$1`, [id]);
+      await ctx.reply("↩️ Spam ro'yxatidan chiqarildi.");
+    }
+    await ctx.answerCallbackQuery();
+  });
+
+  bot.command("cancel", async (ctx) => {
+    replyTarget = null;
+    await ctx.reply("Bekor qilindi.");
+  });
+
+  bot.command("jarvis", async (ctx) => {
+    const arg = ctx.match.trim();
+    if (arg === "on" || arg === "off") await kvSet("jarvis_mode", arg);
+    const [mode, conn, { rows }] = await Promise.all([getMode(), getConn(), getRules()]);
+    const [{ open }] = await sql(`SELECT count(*)::int AS open FROM escalations WHERE status='open'`);
+    await ctx.reply(
+      `🤖 ARES: ${mode === "on" ? "🟢 AI Active" : "🔴 o'chiq"}\n` +
+        `🔗 Business ulanish: ${conn?.enabled ? (conn.canReply ? "✅" : "⚠️ javob ruxsati yo'q") : "❌ ulanmagan"}\n` +
+        `🔑 API key: ${jarvisEnabled ? "✅" : "❌ JARVIS_ANTHROPIC_API_KEY yo'q"}\n` +
+        `📚 Qoidalar/ma'lumotlar: ${rows.length}\n📥 Ochiq xabarlar: ${open}\n\n` +
+        `/jarvis on · /jarvis off\n/rule <matn> · /fact <matn> · /rules · /delrule <id>\n/inbox`
+    );
+  });
+
+  bot.command(["rule", "fact"], async (ctx) => {
+    const content = ctx.match.trim();
+    const kind = ctx.message!.text.startsWith("/fact") ? "fact" : "rule";
+    if (!content) return ctx.reply(`Misol: /${kind} ${kind === "fact" ? "Landing sayt narxi: 300$ dan, muddat 5-7 kun" : "Rus tilida yozganlarga ham o'zbekcha emas, ruscha javob ber"}`);
+    const [r] = await sql(`INSERT INTO jarvis_rules (kind, content) VALUES ($1,$2) RETURNING id`, [kind, content]);
+    await ctx.reply(`✅ ${kind === "fact" ? "Ma'lumot" : "Qoida"} qo'shildi (#${r.id})`);
+  });
+
+  bot.command("rules", async (ctx) => {
+    const { rows } = await getRules();
+    if (!rows.length) return ctx.reply("Hali qoida yo'q. /rule yoki /fact bilan qo'shing.");
+    await ctx.reply(rows.map((r) => `#${r.id} ${r.kind === "fact" ? "📚" : "📏"} ${r.content}`).join("\n"));
+  });
+
+  bot.command("delrule", async (ctx) => {
+    await sql(`DELETE FROM jarvis_rules WHERE id=$1`, [Number(ctx.match)]);
+    await ctx.reply("O'chirildi.");
+  });
+
+  bot.command("inbox", async (ctx) => {
+    const rows = await sql(
+      `SELECT e.id, e.category, e.summary, c.name, c.username FROM escalations e
+         LEFT JOIN contacts c ON c.chat_id = e.chat_id
+        WHERE e.status='open' ORDER BY e.id DESC LIMIT 15`
+    );
+    if (!rows.length) return ctx.reply("📥 Ochiq xabar yo'q.");
+    await ctx.reply(
+      rows.map((r) => `#${r.id} ${ICON[r.category as Category]} ${r.name ?? ""}${r.username ? ` @${r.username}` : ""}\n   ${r.summary}`).join("\n\n")
+    );
+  });
+}
+
+/** Siz "✍️ Javob yozish" ni bosgan bo'lsangiz — keyingi matningiz o'sha odamga ketadi. */
+export async function tryOwnerManualReply(ctx: Context): Promise<boolean> {
+  if (!replyTarget || !ctx.message?.text || ctx.message.text.startsWith("/")) return false;
+  const conn = await getConn();
+  const target = replyTarget;
+  replyTarget = null;
+  if (!conn?.enabled) {
+    await ctx.reply("❌ Business ulanish yo'q.");
+    return true;
+  }
+  await ctx.api.sendMessage(target.chatId, ctx.message.text, { business_connection_id: conn.id });
+  await logMsg(target.chatId, "owner", ctx.message.text);
+  void emitEvent("reply", "core", "telegram", `Siz ${target.name}ga javob yozdingiz`);
+  await pauseChat(target.chatId, PAUSE_MIN);
+  await ctx.reply(`✅ ${target.name}ga yuborildi.`);
+  return true;
+}

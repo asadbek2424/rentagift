@@ -1,0 +1,236 @@
+import "dotenv/config";
+import { Bot } from "grammy";
+import { query } from "@anthropic-ai/claude-agent-sdk";
+import fs from "node:fs";
+import path from "node:path";
+import { migrate, kvGet, kvSet, pool } from "./db.js";
+import { agents, ORCHESTRATOR_PROMPT } from "./agents.js";
+import { memoryServer, memorySummary } from "./tools/memory.js";
+import { remindersServer, startReminderLoop } from "./tools/reminders.js";
+import { jarvisServer } from "./tools/jarvis.js";
+import { makeCanUseTool, registerApprovalHandlers } from "./permissions.js";
+import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply } from "./jarvis/handlers.js";
+import { emitEvent, startEventsCleanup, type AgentId, AGENT_IDS } from "./events.js";
+import { startServer, dashboardToken, dashboardUrl, rotateDashboardToken } from "./server.js";
+
+// ---------- Sozlamalar ----------
+const BOT_TOKEN = must("BOT_TOKEN");
+const OWNER_ID = Number(must("OWNER_ID"));
+const DATA_DIR = process.env.DATA_DIR ?? path.resolve("data");
+const WORKSPACE = path.join(DATA_DIR, "workspace");
+fs.mkdirSync(WORKSPACE, { recursive: true });
+
+function must(name: string): string {
+  const v = process.env[name];
+  if (!v) throw new Error(`${name} o'rnatilmagan`);
+  return v;
+}
+
+// Shaxsiy agent obuna (CLAUDE_CODE_OAUTH_TOKEN) bilan ishlashi uchun API key'ni unga bermaymiz
+const agentEnv: Record<string, string | undefined> = { ...process.env, ANTHROPIC_API_KEY: undefined };
+if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
+  console.warn("⚠️  CLAUDE_CODE_OAUTH_TOKEN yo'q — shaxsiy agent ishlamaydi (claude setup-token).");
+}
+
+await migrate();
+console.log("🗄  Baza tayyor");
+startServer();
+startEventsCleanup();
+
+const getSession = () => kvGet<string | null>("agent_session", null);
+const saveSession = (id: string | null) => kvSet("agent_session", id);
+
+// ---------- Bot ----------
+const bot = new Bot(BOT_TOKEN);
+
+// 1) ARES: begona odamlardan keladigan business xabarlar (owner filtridan oldin!)
+registerJarvisBusiness(bot);
+
+// 2) Qolgan hamma narsa — faqat egasi uchun
+bot.use(async (ctx, next) => {
+  if (ctx.from?.id !== OWNER_ID) return;
+  await next();
+});
+
+registerApprovalHandlers(bot, OWNER_ID);
+registerJarvisOwner(bot);
+
+const AGENT_NAMES: Record<string, string> = {
+  developer: "💻 Developer AI",
+  research: "🔍 Research AI",
+  computer: "🖥 Computer AI",
+  business: "💼 Business AI",
+  secretary: "📅 Secretary AI",
+  security: "🛡 Security AI",
+};
+
+bot.command("start", (ctx) =>
+  ctx.reply(
+    "🧠 ARES tayyor.\n\nTopshiriq yozing — kerakli agentga taqsimlayman.\n\n" +
+      "/new — yangi suhbat\n/memory — umumiy xotira\n/stop — joriy ishni to'xtatish\n" +
+      "/jarvis — Telegram avto-javobchi holati va sozlamalari\n/dashboard — 3D ARES Universe"
+  )
+);
+
+bot.command("dashboard", async (ctx) => {
+  const token = ctx.match.trim() === "reset" ? await rotateDashboardToken() : await dashboardToken();
+  const url = dashboardUrl(token);
+  await ctx.reply(
+    url
+      ? `🌌 ARES Universe:\n${url}\n\nHavolani hech kimga bermang. Yangi havola (eskisi o'chadi): /dashboard reset`
+      : `Railway'da Settings → Networking → Generate Domain qiling yoki PUBLIC_URL o'rnating.\nToken: ${token}`,
+    { link_preview_options: { is_disabled: true } }
+  );
+});
+
+bot.command("new", async (ctx) => {
+  await saveSession(null);
+  await ctx.reply("🆕 Yangi suhbat (umumiy xotira saqlanib qoladi).");
+});
+
+bot.command("memory", async (ctx) => ctx.reply("🗂 Shared Memory:\n\n" + (await memorySummary())));
+
+let current: AbortController | null = null;
+bot.command("stop", async (ctx) => {
+  current?.abort();
+  await ctx.reply(current ? "⏹ To'xtatildi." : "Hozir ish yo'q.");
+});
+
+// Navbat: bir vaqtda bitta topshiriq
+let chain = Promise.resolve();
+
+bot.on("message:text", async (ctx) => {
+  if (await tryOwnerManualReply(ctx)) return; // "✍️ Javob yozish" rejimi
+  const text = ctx.message.text;
+  chain = chain.then(() => handle(ctx.chat.id, text)).catch(console.error);
+});
+
+async function handle(chatId: number, prompt: string) {
+  const typing = setInterval(() => bot.api.sendChatAction(chatId, "typing").catch(() => {}), 4000);
+  current = new AbortController();
+  const announced = new Set<string>();
+  const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
+  void emitEvent("task", "core", "core", prompt);
+
+  try {
+    let finalText = "";
+    const q = query({
+      prompt,
+      options: {
+        cwd: WORKSPACE,
+        env: agentEnv,
+        resume: (await getSession()) ?? undefined,
+        abortController: current,
+        systemPrompt:
+          ORCHESTRATOR_PROMPT +
+          `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).` +
+          `\nXotiradagi so'nggi yozuvlar:\n${await memorySummary(20)}`,
+        agents,
+        mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer },
+        allowedTools: [
+          "Agent",
+          "Read",
+          "Glob",
+          "Grep",
+          "WebSearch",
+          "WebFetch",
+          "mcp__memory__*",
+          "mcp__reminders__*",
+          "mcp__jarvis__*",
+        ],
+        canUseTool: makeCanUseTool(bot, chatId, WORKSPACE),
+        settingSources: [],
+        maxTurns: 60,
+      },
+    });
+
+    for await (const msg of q) {
+      if (msg.type === "assistant") {
+        // Bu xabar qaysi agentdan: subagent ichida bo'lsa parent_tool_use_id orqali topamiz
+        const actor: AgentId = (msg.parent_tool_use_id && subByToolUse.get(msg.parent_tool_use_id)) || "core";
+        for (const block of msg.message.content) {
+          if (block.type !== "tool_use") continue;
+          if (block.name === "Agent") {
+            const input = (block.input ?? {}) as { subagent_type?: string; description?: string };
+            const sub = String(input.subagent_type ?? "");
+            if (sub && !announced.has(block.id)) {
+              announced.add(block.id);
+              if ((AGENT_IDS as readonly string[]).includes(sub)) {
+                subByToolUse.set(block.id, sub as AgentId);
+                void emitEvent("delegate", actor, sub as AgentId, input.description ?? "topshiriq");
+              }
+              await bot.api.sendMessage(chatId, `${AGENT_NAMES[sub] ?? sub} ishlamoqda…`).catch(() => {});
+            }
+          } else if (block.name === "mcp__memory__memory_save") {
+            void emitEvent("memory", actor, "memory", String((block.input as any)?.title ?? "yozuv"));
+          }
+        }
+      }
+      if (msg.type === "user" && Array.isArray(msg.message.content)) {
+        for (const block of msg.message.content as any[]) {
+          const sub = block?.type === "tool_result" ? subByToolUse.get(block.tool_use_id) : undefined;
+          if (sub) void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi");
+        }
+      }
+      if (msg.type === "result") {
+        await saveSession(msg.session_id);
+        finalText =
+          msg.subtype === "success" ? msg.result : `⚠️ Xatolik: ${msg.subtype}. /new bilan qayta urinib ko'ring.`;
+      }
+    }
+
+    void emitEvent("result", "core", "core", finalText || "(bo'sh javob)");
+    await sendLong(chatId, finalText || "(bo'sh javob)");
+  } catch (err: any) {
+    console.error(err);
+    // Railway restartidan keyin eski sessiya topilmasa — yangisini boshlaymiz
+    if (String(err?.message ?? err).toLowerCase().includes("session")) await saveSession(null);
+    await bot.api.sendMessage(chatId, `⚠️ ${err?.message ?? err}`).catch(() => {});
+  } finally {
+    clearInterval(typing);
+    current = null;
+  }
+}
+
+async function sendLong(chatId: number, text: string) {
+  for (let i = 0; i < text.length; i += 4000) {
+    await bot.api.sendMessage(chatId, text.slice(i, i + 4000));
+  }
+}
+
+startReminderLoop((m) => bot.api.sendMessage(OWNER_ID, m));
+bot.catch((e) => console.error("Bot xatosi:", e));
+
+// Railway qayta ishga tushirganda toza to'xtash
+const shutdown = async () => {
+  await bot.stop();
+  await pool.end();
+  process.exit(0);
+};
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);
+
+await bot.api.setMyCommands([
+  { command: "start", description: "Boshlash" },
+  { command: "jarvis", description: "ARES holati / on / off" },
+  { command: "inbox", description: "Ochiq muhim xabarlar" },
+  { command: "rules", description: "ARES qoidalari" },
+  { command: "rule", description: "Qoida qo'shish" },
+  { command: "fact", description: "Tasdiqlangan ma'lumot qo'shish" },
+  { command: "dashboard", description: "3D ARES Universe havolasi" },
+  { command: "memory", description: "Umumiy xotira" },
+  { command: "new", description: "Yangi suhbat" },
+  { command: "stop", description: "To'xtatish" },
+]).catch((e) => console.warn("setMyCommands:", e.message));
+
+bot.start({
+  // business update'lar default holatda kelmaydi — aniq so'raymiz
+  allowed_updates: [
+    "message",
+    "callback_query",
+    "business_connection",
+    "business_message",
+    "edited_business_message",
+  ],
+  onStart: (me) => console.log(`🧠 @${me.username} ishga tushdi`),
+});
