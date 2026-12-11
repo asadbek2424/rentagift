@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Universe } from "./scene/Universe";
 import { AgentPanel } from "./ui/AgentPanel";
 import { ActivityFeed, Header, Legend, LockScreen } from "./ui/Hud";
+import { ConversationModal, Drawer } from "./ui/Control";
 import { useStore } from "./lib/store";
 import { useAres } from "./lib/useAres";
 import { setState } from "./lib/store";
@@ -11,7 +12,7 @@ import "./styles.css";
 function App() {
   useAres();
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setState({ selected: null });
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setState({ selected: null, drawer: null });
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -29,6 +30,8 @@ function App() {
           <ActivityFeed />
           <Legend />
           <AgentPanel />
+          <Drawer />
+          <ConversationModal />
         </div>
       )}
     </>

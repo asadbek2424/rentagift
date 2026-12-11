@@ -18,6 +18,8 @@ import { emitEvent, startEventsCleanup, type AgentId, AGENT_IDS } from "./events
 import { startServer, dashboardUrl } from "./server.js";
 import { migrateAuth, createLoginLink, revokeAllSessions } from "./auth.js";
 import { agentEnv } from "./security.js";
+import { recordUsage, logError } from "./usage.js";
+import { registerApi } from "./api.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -49,6 +51,7 @@ const saveSession = (id: string | null) => kvSet("agent_session", id);
 
 // ---------- Bot ----------
 const bot = new Bot(BOT_TOKEN);
+registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun)
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
@@ -186,6 +189,13 @@ async function handle(chatId: number, prompt: string) {
         }
       }
       if (msg.type === "result") {
+        void recordUsage({
+          source: "agent",
+          via: "pro",
+          input: (msg as any).usage?.input_tokens,
+          output: (msg as any).usage?.output_tokens,
+          costUsd: (msg as any).total_cost_usd ?? null,
+        });
         await saveSession(msg.session_id);
         finalText =
           msg.subtype === "success" ? msg.result : `⚠️ Xatolik: ${msg.subtype}. /new bilan qayta urinib ko'ring.`;
@@ -196,6 +206,7 @@ async function handle(chatId: number, prompt: string) {
     await sendLong(chatId, finalText || "(bo'sh javob)");
   } catch (err: any) {
     console.error(err);
+    void logError("agent", err);
     // Railway restartidan keyin eski sessiya topilmasa — yangisini boshlaymiz
     if (String(err?.message ?? err).toLowerCase().includes("session")) await saveSession(null);
     await bot.api.sendMessage(chatId, `⚠️ ${err?.message ?? err}`).catch(() => {});

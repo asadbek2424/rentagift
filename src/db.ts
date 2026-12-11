@@ -105,6 +105,30 @@ export async function migrate() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
 
+    -- Kontakt rejimi: NULL — umumiy sozlama, 'auto' — oq ro'yxat, 'draft' — tasdiq bilan, 'never' — qora ro'yxat
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS reply_mode TEXT;
+
+    -- AI sarfi (token va taxminiy $)
+    CREATE TABLE IF NOT EXISTS ai_usage (
+      id            SERIAL PRIMARY KEY,
+      source        TEXT NOT NULL,      -- telegram | group | digest | report | agent
+      via           TEXT NOT NULL,      -- api | pro
+      model         TEXT,
+      input_tokens  INT NOT NULL DEFAULT 0,
+      output_tokens INT NOT NULL DEFAULT 0,
+      cost_usd      NUMERIC(12,6),
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS ai_usage_created_idx ON ai_usage (created_at);
+
+    -- Xatolar logi (secretlarsiz)
+    CREATE TABLE IF NOT EXISTS error_log (
+      id         SERIAL PRIMARY KEY,
+      source     TEXT NOT NULL,
+      message    TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
     -- Guruhlar: ARES boti qo'shilgan guruhlar va ularning rejimi
     CREATE TABLE IF NOT EXISTS groups (
       chat_id     BIGINT PRIMARY KEY,
@@ -136,6 +160,7 @@ export async function migrate() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS events_created_idx ON events (created_at DESC);
+    ALTER TABLE events ADD COLUMN IF NOT EXISTS chat_id BIGINT;
 
     -- ARES: senga yetkazilgan muhim/tushunarsiz xabarlar
     CREATE TABLE IF NOT EXISTS escalations (

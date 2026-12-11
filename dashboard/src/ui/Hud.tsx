@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { AGENTS, AGENT_MAP } from "../lib/agents";
 import { setState, useStore } from "../lib/store";
 import { KIND_LABEL, clock } from "./format";
+import { ControlBar } from "./Control";
 
 const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO — soxta ma'lumot", locked: "KIRISH KERAK" } as const;
 
@@ -29,6 +30,7 @@ export function Header() {
           <i />
           {LINK_LABEL[link]}
         </span>
+        <ControlBar />
       </div>
       <div className="stats">
         <Stat label="Bugun keldi" value={tg?.received} />
@@ -73,7 +75,8 @@ export function ActivityFeed() {
                 animate={{ opacity: 1, x: 0, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.35 }}
-                onClick={() => setState({ selected: e.from })}
+                onClick={() => (e.chatId ? setState({ convo: e.chatId }) : setState({ selected: e.from }))}
+                title={e.chatId ? "To'liq suhbatni ochish" : e.text}
               >
                 <span className="dot" style={{ background: a.color, boxShadow: `0 0 8px ${a.color}` }} />
                 <div>

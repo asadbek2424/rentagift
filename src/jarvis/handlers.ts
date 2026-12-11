@@ -4,6 +4,7 @@ import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type 
 import { emitEvent } from "../events.js";
 import { getSettings } from "./settings.js";
 import { checkOutbound } from "../security.js";
+import { logError } from "../usage.js";
 
 /** Begonaga ketadigan matnni tekshiradi. Xavfli bo'lsa — yubormaydi va egasini ogohlantiradi. */
 export async function guardOutbound(bot: Bot, text: string, where: string): Promise<boolean> {
@@ -87,6 +88,47 @@ async function supersedeDrafts(chatId: number) {
     [chatId]
   );
   await sql(`UPDATE drafts SET status='superseded' WHERE chat_id=$1 AND status='pending'`, [chatId]);
+}
+
+// ---------- Qoralama amallari (Telegram tugmalari va dashboard uchun umumiy) ----------
+export type DraftResult = { ok: true; name: string } | { ok: false; error: string };
+
+/** Qoralamani yuborish. text berilsa — tahrirlangan variant yuboriladi. */
+export async function sendDraftById(bot: Bot, id: number, text?: string): Promise<DraftResult> {
+  const [draft] = await sql(
+    `SELECT d.*, c.name FROM drafts d LEFT JOIN contacts c ON c.chat_id=d.chat_id WHERE d.id=$1`,
+    [id]
+  );
+  if (!draft || (draft.status !== "pending" && draft.status !== "editing"))
+    return { ok: false, error: "Bu qoralama eskirgan yoki allaqachon ishlatilgan" };
+  const name = draft.name ?? String(draft.chat_id);
+  const body = (text ?? draft.text).trim();
+  if (!body) return { ok: false, error: "Matn bo'sh" };
+  const conn = await getConn();
+  if (!conn?.enabled) return { ok: false, error: "Business ulanish yo'q" };
+  if (!(await guardOutbound(bot, body, name))) {
+    await sql(`UPDATE drafts SET status='rejected' WHERE id=$1`, [id]);
+    return { ok: false, error: "🛡 Bloklandi: matnda maxfiy ma'lumot bor" };
+  }
+  try {
+    await bot.api.sendMessage(Number(draft.chat_id), body, { business_connection_id: conn.id });
+  } catch (e: any) {
+    return { ok: false, error: `Yuborilmadi: ${e?.description ?? e?.message ?? e}`.slice(0, 190) };
+  }
+  const edited = text !== undefined && text.trim() !== draft.text;
+  await sql(`UPDATE drafts SET status=$2 WHERE id=$1`, [id, edited ? "edited" : "sent"]);
+  await sql(`UPDATE escalations SET status='done' WHERE id=$1`, [draft.esc_id]);
+  await sql(`UPDATE contacts SET language=$2 WHERE chat_id=$1`, [draft.chat_id, draft.language]);
+  await logMsg(Number(draft.chat_id), edited ? "owner" : "ai", body, draft.category);
+  void emitEvent("reply", "core", "telegram", `${name}ga javob (tasdiqlangan)`, Number(draft.chat_id));
+  return { ok: true, name };
+}
+
+export async function rejectDraftById(id: number): Promise<DraftResult> {
+  const [d] = await sql(`UPDATE drafts SET status='rejected' WHERE id=$1 AND status IN ('pending','editing') RETURNING esc_id, chat_id`, [id]);
+  if (!d) return { ok: false, error: "Topilmadi yoki allaqachon ishlatilgan" };
+  await sql(`UPDATE escalations SET status='done' WHERE id=$1`, [d.esc_id]);
+  return { ok: true, name: String(d.chat_id) };
 }
 
 // ---------- Debounce: ketma-ket xabarlarni yig'ish ----------
@@ -194,7 +236,7 @@ export function registerJarvisBusiness(bot: Bot) {
     }
 
     const msgId = await logMsg(chatId, "in", text);
-    void emitEvent("message_in", "telegram", "core", `${name}: ${text}`);
+    void emitEvent("message_in", "telegram", "core", `${name}: ${text}`, chatId);
 
     if ((await getMode()) === "off" || !jarvisEnabled) return;
     if (contact.paused_until && new Date(contact.paused_until) > new Date()) return;
@@ -246,17 +288,25 @@ async function processChat(bot: Bot, chatId: number) {
       )
     ).reverse() as HistoryItem[];
 
-    const [contact] = await sql(`SELECT introduced, kind, notes, custom_rule FROM contacts WHERE chat_id=$1`, [chatId]);
+    const [contact] = await sql(`SELECT introduced, kind, notes, custom_rule, reply_mode FROM contacts WHERE chat_id=$1`, [chatId]);
+    // Qora ro'yxat: hech qachon javob bermaymiz va AI'ga yubormaymiz (xabar bazada qoladi)
+    if (contact?.reply_mode === "never") return;
     const { rules, facts } = await getRules();
     const settings = await getSettings();
 
     // Tanishlarga alohida qoida
-    if (contact?.kind === "friend" && settings.friends === "off") {
+    if (!contact?.reply_mode && contact?.kind === "friend" && settings.friends === "off") {
       await notifyOwner(bot, chatId, p.name, p.username, "personal", incoming, "Tanishingiz yozdi (ARES javob bermaydi).", null);
       return;
     }
 
-    let mode = contact?.kind === "friend" ? (settings.friends as ReplyMode) : await getReplyMode();
+    // Ustuvorlik: kontaktning o'z rejimi > tanishlar sozlamasi > umumiy rejim
+    let mode: ReplyMode =
+      contact?.reply_mode === "auto" || contact?.reply_mode === "draft"
+        ? contact.reply_mode
+        : contact?.kind === "friend"
+          ? (settings.friends as ReplyMode)
+          : await getReplyMode();
     if (mode === "auto") {
       const [{ today }] = await sql(
         `SELECT count(*)::int AS today FROM messages WHERE direction='ai'
@@ -324,7 +374,7 @@ async function processChat(bot: Bot, chatId: number) {
       await new Promise((r) => setTimeout(r, Math.min(4000, 800 + d.reply!.length * 20)));
       await bot.api.sendMessage(chatId, d.reply, { business_connection_id: conn.id });
       await logMsg(chatId, "ai", d.reply, d.category);
-      void emitEvent("reply", "core", "telegram", `${p.name}ga javob: ${d.reply}`);
+      void emitEvent("reply", "core", "telegram", `${p.name}ga javob: ${d.reply}`, chatId);
       await sql(`UPDATE contacts SET introduced=true, language=$2 WHERE chat_id=$1`, [chatId, d.language]);
       sent = d.reply;
     }
@@ -334,6 +384,7 @@ async function processChat(bot: Bot, chatId: number) {
     }
   } catch (e: any) {
     console.error("ARES xatosi:", e);
+    void logError("telegram", e);
     await bot.api.sendMessage(OWNER_ID, `⚠️ ARES xatosi (${p.name}): ${e?.message ?? e}`).catch(() => {});
   }
 }
@@ -358,7 +409,7 @@ async function sendDraftCard(
     `INSERT INTO drafts (chat_id, text, category, language, esc_id) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
     [chatId, reply, category, language, esc_.id]
   );
-  void emitEvent("notify", "telegram", "core", `📝 ${name}: qoralama tayyor`);
+  void emitEvent("notify", "telegram", "core", `📝 ${name}: qoralama tayyor`, chatId);
 
   const kb = new InlineKeyboard()
     .text("✅ Yuborish", `j:send:${draft.id}`)
@@ -395,7 +446,7 @@ async function notifyOwner(
     `INSERT INTO escalations (chat_id, category, summary, status) VALUES ($1,$2,$3,$4) RETURNING id`,
     [chatId, category, summary, category === "spam" ? "done" : "open"]
   );
-  void emitEvent(category === "spam" ? "spam" : "notify", "telegram", "core", `${ICON[category]} ${name}: ${summary}`);
+  void emitEvent(category === "spam" ? "spam" : "notify", "telegram", "core", `${ICON[category]} ${name}: ${summary}`, chatId);
 
   const kb =
     category === "spam"
@@ -437,8 +488,7 @@ export function registerJarvisOwner(bot: Bot) {
       const name = draft.name ?? String(draft.chat_id);
 
       if (action === "skip") {
-        await sql(`UPDATE drafts SET status='rejected' WHERE id=$1`, [id]);
-        await sql(`UPDATE escalations SET status='done' WHERE id=$1`, [draft.esc_id]);
+        await rejectDraftById(id);
         await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
         return ctx.answerCallbackQuery({ text: "Yuborilmadi" });
       }
@@ -454,25 +504,8 @@ export function registerJarvisOwner(bot: Bot) {
       }
 
       // send
-      const conn = await getConn();
-      if (!conn?.enabled) return ctx.answerCallbackQuery({ text: "❌ Business ulanish yo'q", show_alert: true });
-      if (!(await guardOutbound(bot, draft.text, name))) {
-        await sql(`UPDATE drafts SET status='rejected' WHERE id=$1`, [id]);
-        return ctx.answerCallbackQuery({ text: "🛡 Bloklandi: qoralamada maxfiy ma'lumot bor", show_alert: true });
-      }
-      try {
-        await ctx.api.sendMessage(Number(draft.chat_id), draft.text, { business_connection_id: conn.id });
-      } catch (e: any) {
-        return ctx.answerCallbackQuery({
-          text: `Yuborilmadi: ${e?.description ?? e?.message ?? e}`.slice(0, 190),
-          show_alert: true,
-        });
-      }
-      await sql(`UPDATE drafts SET status='sent' WHERE id=$1`, [id]);
-      await sql(`UPDATE escalations SET status='done' WHERE id=$1`, [draft.esc_id]);
-      await sql(`UPDATE contacts SET language=$2 WHERE chat_id=$1`, [draft.chat_id, draft.language]);
-      await logMsg(Number(draft.chat_id), "ai", draft.text, draft.category);
-      void emitEvent("reply", "core", "telegram", `${name}ga javob (tasdiqlangan)`);
+      const r = await sendDraftById(bot, id);
+      if (!r.ok) return ctx.answerCallbackQuery({ text: r.error, show_alert: true });
       await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard().text("✅ Yuborildi", "noop") }).catch(() => {});
       return ctx.answerCallbackQuery({ text: "✅ Yuborildi" });
     }
@@ -608,7 +641,7 @@ export async function tryOwnerManualReply(ctx: Context): Promise<boolean> {
     await sql(`UPDATE drafts SET status='edited' WHERE id=$1`, [target.draftId]);
     await sql(`UPDATE escalations SET status='done' WHERE id=(SELECT esc_id FROM drafts WHERE id=$1)`, [target.draftId]);
   }
-  void emitEvent("reply", "core", "telegram", `Siz ${target.name}ga javob yozdingiz`);
+  void emitEvent("reply", "core", "telegram", `Siz ${target.name}ga javob yozdingiz`, target.chatId);
   await pauseChat(target.chatId, PAUSE_MIN);
   await ctx.reply(`✅ ${target.name}ga yuborildi.`);
   return true;

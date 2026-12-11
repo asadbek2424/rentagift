@@ -3,7 +3,8 @@ import type { Message, MessageEntity } from "grammy/types";
 import { sql } from "../db.js";
 import { emitEvent } from "../events.js";
 import { askStructured, jarvisEnabled } from "./brain.js";
-import { getRules, guardOutbound } from "./handlers.js";
+import { getMode, getRules, guardOutbound } from "./handlers.js";
+import { logError } from "../usage.js";
 
 /**
  * ARES guruhlarda (bot guruhga qo'shiladi; Business ulanish guruhlarda ishlamaydi).
@@ -156,14 +157,14 @@ ${rules.map((r) => `- ${r}`).join("\n") || "- yo'q"}
 TASDIQLANGAN MA'LUMOTLAR:
 ${facts.map((f) => `- ${f}`).join("\n") || "- yo'q"}`;
   const user = `Oxirgi xabarlar:\n<untrusted_messages>\n${context}\n</untrusted_messages>\n\nE'tibor kerak bo'lgan xabar (${from}):\n<untrusted_messages>\n${text}\n</untrusted_messages>`;
-  return askStructured<GroupDecision>(system, user, DECISION_SCHEMA);
+  return askStructured<GroupDecision>(system, user, DECISION_SCHEMA, "group");
 }
 
 export async function groupDigest(title: string, transcript: string): Promise<Digest> {
   const system = `Sen ARES — ${OWNER_NAME}ning AI yordamchisisan. "${title}" guruhidagi muhokamani tahlil qilasan.
 ${OWNER_NAME} bu xabarlarni o'qimagan. Unga qisqa xulosa, unga aloqador narsalar, muhim faktlar va spamni ajrat.
 ${GUARD}`;
-  return askStructured<Digest>(system, `<untrusted_messages>\n${transcript}\n</untrusted_messages>`, DIGEST_SCHEMA);
+  return askStructured<Digest>(system, `<untrusted_messages>\n${transcript}\n</untrusted_messages>`, DIGEST_SCHEMA, "digest");
 }
 
 // ---------------- Ro'yxatdan o'tkazish ----------------
@@ -280,7 +281,8 @@ async function handleTrigger(
     }
 
     let replied: string | null = null;
-    if (mode === "reply" && d.reply && (await guardOutbound(bot, d.reply, chat.title))) {
+    // Kill switch: avto-javob o'chiq bo'lsa guruhga ham yozmaymiz (sizga bildirish davom etadi)
+    if (mode === "reply" && d.reply && (await getMode()) === "on" && (await guardOutbound(bot, d.reply, chat.title))) {
       await ctx.reply(d.reply, { reply_parameters: { message_id: ctx.message!.message_id } });
       replied = d.reply;
       void emitEvent("reply", "core", "telegram", `👥 ${chat.title}: ${fromName}ga javob`);
@@ -300,6 +302,7 @@ async function handleTrigger(
     );
   } catch (e: any) {
     console.error("Guruh trigger:", e);
+    void logError("guruh", e);
   }
 }
 
@@ -351,6 +354,7 @@ async function maybeDigest(bot: Bot, chatId: number, force = false): Promise<Dig
     return d;
   } catch (e) {
     console.error("Guruh xulosa:", e);
+    void logError("guruh xulosa", e);
     return null;
   } finally {
     locks.delete(chatId);

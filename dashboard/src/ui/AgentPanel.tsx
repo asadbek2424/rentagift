@@ -81,7 +81,7 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
 const MODULE_LABEL = { ok: "Connected", pending: "Pending", off: "Off" } as const;
 
 export function AgentPanel() {
-  const selected = useStore((s) => s.selected);
+  const selected = useStore((s) => (s.drawer ? null : s.selected));
   const snapshot = useStore((s) => s.snapshot);
   const events = useStore((s) => s.events);
   const activity = useStore((s) => (s.selected ? s.activity[s.selected] : undefined));

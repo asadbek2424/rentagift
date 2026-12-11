@@ -104,6 +104,16 @@ Botga `/dashboard` yozing. Bot **5 daqiqa amal qiladigan, bir marta ishlaydigan*
 Havolani ochganingizda brauzer 30 kunlik sessiya cookie'sini oladi (httpOnly, Secure, SameSite=Strict).
 Hamma qurilmalardan chiqarish: `/dashboard reset`.
 
+## 🎛 Boshqaruv paneli
+
+Dashboard'ning yuqori qismida:
+- **Avto-javob: YONIQ/O'CHIQ** — kill switch. O'chiq bo'lsa ARES hech kimga javob yubormaydi, guruhlarga ham.
+- **📥 Navbat** — tasdiq kutayotgan javoblar (Yuborish / Tahrirlab yuborish / Rad etish) va sizning javobingizni kutayotgan xabarlar.
+- **👥 Kontaktlar** — har bir odam uchun rejim: umumiy / ⚡ avto (oq ro'yxat) / 📝 tasdiq bilan / ⛔ hech qachon (qora ro'yxat).
+- **📊 Holat** — bugungi va oylik token sarfi, taxminiy $, oxirgi xatolar, uptime, Telegram ulanishi.
+
+Live Activity'dagi xabarni bossangiz, o'sha odam bilan butun suhbat ochiladi.
+
 ## 🛡 Xavfsizlik
 
 - **Dashboard:** barcha `/api/*` so'rovlari va `/ws` faqat sessiya bilan ochiladi. POST so'rovlari va WebSocket uchun Origin tekshiriladi. Kirish havolasiga rate limit qo'yilgan: 15 daqiqada 5 ta xato urinish. CSP, HSTS va X-Frame-Options headerlari bor.

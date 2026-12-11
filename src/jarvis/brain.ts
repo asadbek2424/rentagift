@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import { recordUsage, type UsageSource } from "../usage.js";
 
 /**
  * Telegram AI miyasi: kelgan xabarni tahlil qilib qaror qaytaradi.
@@ -152,7 +153,7 @@ export async function decide(o: DecideOpts): Promise<Decision> {
   return { ...d, tasks: Array.isArray(d.tasks) ? d.tasks : [], translation: d.translation ?? null, contact_note: d.contact_note ?? "" };
 }
 
-async function viaApi<T>(system: string, user: string, schema: object = SCHEMA): Promise<T> {
+async function viaApi<T>(system: string, user: string, schema: object, source: UsageSource): Promise<T> {
   const res = await client!.messages.create({
     model: API_MODEL,
     max_tokens: 1200,
@@ -161,13 +162,14 @@ async function viaApi<T>(system: string, user: string, schema: object = SCHEMA):
     tool_choice: { type: "tool", name: "decide" },
     messages: [{ role: "user", content: user }],
   });
+  void recordUsage({ source, via: "api", model: API_MODEL, input: res.usage?.input_tokens, output: res.usage?.output_tokens });
   const block = res.content.find((b) => b.type === "tool_use");
   if (!block || block.type !== "tool_use") throw new Error("AI natija qaytarmadi");
   return block.input as T;
 }
 
 /** Pro obuna orqali (Agent SDK). Hech qanday tool yo'q — faqat matn tahlili. */
-async function viaSubscription<T>(system: string, user: string, schema: object = SCHEMA): Promise<T> {
+async function viaSubscription<T>(system: string, user: string, schema: object, source: UsageSource): Promise<T> {
   const env: Record<string, string | undefined> = { ...process.env, ANTHROPIC_API_KEY: undefined };
   let out: T | null = null;
   let error = "";
@@ -185,6 +187,14 @@ async function viaSubscription<T>(system: string, user: string, schema: object =
     },
   })) {
     if (msg.type === "result") {
+      void recordUsage({
+        source,
+        via: "pro",
+        model: DRAFT_MODEL,
+        input: (msg as any).usage?.input_tokens,
+        output: (msg as any).usage?.output_tokens,
+        costUsd: (msg as any).total_cost_usd ?? null,
+      });
       if (msg.subtype === "success") {
         out = (msg.structured_output as T) ?? (tryParse(msg.result) as T | null);
       } else {
@@ -197,10 +207,10 @@ async function viaSubscription<T>(system: string, user: string, schema: object =
 }
 
 /** Istalgan JSON-sxema bo'yicha javob olish (API key bo'lsa API, bo'lmasa Pro obuna). */
-export async function askStructured<T>(system: string, user: string, schema: object): Promise<T> {
-  if (client) return viaApi<T>(system, user, schema);
+export async function askStructured<T>(system: string, user: string, schema: object, source: UsageSource = "telegram"): Promise<T> {
+  if (client) return viaApi<T>(system, user, schema, source);
   if (!hasSubscription) throw new Error("CLAUDE_CODE_OAUTH_TOKEN ham, API key ham yo'q");
-  return viaSubscription<T>(system, user, schema);
+  return viaSubscription<T>(system, user, schema, source);
 }
 
 function tryParse(text: string): unknown | null {
