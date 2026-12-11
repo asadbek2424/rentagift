@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { AgentId } from "./agents";
+import { isMobile, loadPref } from "./prefs";
 
 export type EventKind =
   | "message_in"
@@ -60,6 +61,11 @@ type State = {
   control: { enabled: boolean; replyMode: "auto" | "draft"; canAuto: boolean } | null;
   /** Har bir hodisada oshadi — ochiq ro'yxatlar yangilanishi uchun */
   tick: number;
+  /** Grafika sifati: mobilda standart "low" */
+  quality: "high" | "low";
+  fps: number;
+  feedCollapsed: boolean;
+  legendCollapsed: boolean;
 };
 
 let state: State = {
@@ -74,6 +80,10 @@ let state: State = {
   convo: null,
   control: null,
   tick: 0,
+  quality: loadPref<"high" | "low">("quality", isMobile() ? "low" : "high"),
+  fps: 0,
+  feedCollapsed: loadPref("feedCollapsed", isMobile()),
+  legendCollapsed: loadPref("legendCollapsed", isMobile()),
 };
 
 const listeners = new Set<() => void>();

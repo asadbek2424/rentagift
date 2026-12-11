@@ -49,11 +49,11 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
     if (glow.current) {
       glow.current.uniforms.uTime.value = t;
       glow.current.uniforms.uIntensity.value =
-        ((isCore ? 1.0 : 0.95) + breathe * 0.18 + boost * 0.9 + (hover || selected ? 0.35 : 0)) * (dim ? 0.35 : 1);
+        ((isCore ? 0.62 : 0.9) + breathe * 0.12 + boost * 0.9 + (hover || selected ? 0.35 : 0)) * (dim ? 0.35 : 1);
     }
     if (glow2.current) {
       glow2.current.uniforms.uTime.value = -t * 0.7;
-      glow2.current.uniforms.uIntensity.value = 0.35 + breathe * 0.12 + boost * 0.4;
+      glow2.current.uniforms.uIntensity.value = 0.22 + breathe * 0.08 + boost * 0.3;
     }
     const s = 1 + breathe * 0.04 + act * 0.18;
     body.current?.scale.setScalar(s);
@@ -98,7 +98,7 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
       {/* yorqin yadro */}
       <mesh ref={body}>
         <sphereGeometry args={[r, 32, 32]} />
-        <meshBasicMaterial color={color.clone().lerp(new THREE.Color("#ffffff"), 0.55)} toneMapped={false} />
+        <meshBasicMaterial color={color.clone().lerp(new THREE.Color("#ffffff"), isCore ? 0.35 : 0.55)} toneMapped={false} />
       </mesh>
 
       {isCore && (
@@ -108,8 +108,8 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
         </mesh>
       )}
 
-      <Glow ref={glow} color={tint} size={agent.size * (isCore ? 7.5 : 6.5)} rays={isCore ? 1.1 : 0.8} seed={seed} />
-      {isCore && <Glow ref={glow2} color="#8a6bff" size={agent.size * 10} rays={0.4} seed={seed + 0.4} />}
+      <Glow ref={glow} color={tint} size={agent.size * (isCore ? 5.4 : 6)} rays={isCore ? 0.8 : 0.7} seed={seed} />
+      {isCore && <Glow ref={glow2} color="#8a6bff" size={agent.size * 8.5} rays={0.3} seed={seed + 0.4} />}
 
       {/* tanlanganda halqa */}
       <mesh ref={ring} rotation={[Math.PI / 2, 0, 0]}>

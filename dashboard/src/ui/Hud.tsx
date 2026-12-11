@@ -4,6 +4,7 @@ import { AGENTS, AGENT_MAP } from "../lib/agents";
 import { setState, useStore } from "../lib/store";
 import { KIND_LABEL, clock } from "./format";
 import { ControlBar } from "./Control";
+import { savePref } from "../lib/prefs";
 
 const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO — soxta ma'lumot", locked: "KIRISH KERAK" } as const;
 
@@ -36,12 +37,29 @@ export function Header() {
         <Stat label="Bugun keldi" value={tg?.received} />
         <Stat label="AI javob" value={tg?.replies} />
         <Stat label="Navbatda" value={tg?.queue?.total} warn={(tg?.queue?.total ?? 0) > 0} />
+        <QualityToggle />
         <div className="stat clock">
           <b>{clock(now.toISOString())}</b>
           <span>Toshkent</span>
         </div>
       </div>
     </header>
+  );
+}
+
+function QualityToggle() {
+  const quality = useStore((s) => s.quality);
+  const fps = useStore((s) => s.fps);
+  const toggle = () => {
+    const q = quality === "high" ? "low" : "high";
+    savePref("quality", q);
+    setState({ quality: q });
+  };
+  return (
+    <button className={`stat quality ${fps && fps < 30 ? "warn" : ""}`} onClick={toggle} title="Grafika sifatini almashtirish">
+      <b>{fps || "—"} FPS</b>
+      <span>Sifat: {quality === "high" ? "Yuqori" : "Past"}</span>
+    </button>
   );
 }
 
@@ -57,12 +75,22 @@ function Stat({ label, value, warn }: { label: string; value?: number; warn?: bo
 /** Pastki chap: jonli hodisalar oqimi. */
 export function ActivityFeed() {
   const events = useStore((s) => s.events);
+  const collapsed = useStore((s) => s.feedCollapsed);
+  const toggle = () => {
+    savePref("feedCollapsed", !collapsed);
+    setState({ feedCollapsed: !collapsed });
+  };
   return (
-    <section className="feed">
-      <h3>
-        <i className="live-dot" />
-        Live activity
-      </h3>
+    <section className={`feed ${collapsed ? "collapsed" : ""}`}>
+      <button className="panel-toggle" onClick={toggle} aria-expanded={!collapsed}>
+        <h3>
+          <i className="live-dot" />
+          Live activity
+          {collapsed && events[0] ? <span className="peek">{events[0].text}</span> : null}
+        </h3>
+        <span className="chev">{collapsed ? "▴" : "▾"}</span>
+      </button>
+      {!collapsed && (
       <ul>
         <AnimatePresence initial={false}>
           {events.slice(0, 7).map((e) => {
@@ -93,6 +121,7 @@ export function ActivityFeed() {
         </AnimatePresence>
         {events.length === 0 && <li className="empty">Hodisalar kutilmoqda…</li>}
       </ul>
+      )}
     </section>
   );
 }
@@ -101,9 +130,21 @@ export function ActivityFeed() {
 export function Legend() {
   const selected = useStore((s) => s.selected);
   const status = useStore((s) => s.snapshot?.status);
+  const drawer = useStore((s) => s.drawer);
+  const collapsed = useStore((s) => s.legendCollapsed);
   const [open, setOpen] = useState(false);
+  const toggle = () => {
+    savePref("legendCollapsed", !collapsed);
+    setState({ legendCollapsed: !collapsed });
+  };
   return (
-    <section className={`legend ${selected ? "shifted" : ""}`}>
+    <section className={`legend ${selected || drawer ? "shifted" : ""} ${collapsed ? "collapsed" : ""}`}>
+      <button className="panel-toggle" onClick={toggle} aria-expanded={!collapsed}>
+        <h3>Agentlar</h3>
+        <span className="chev">{collapsed ? "▴" : "▾"}</span>
+      </button>
+      {!collapsed && (
+      <>
       <div className="agents">
         {AGENTS.map((a) => (
           <button
@@ -141,6 +182,8 @@ export function Legend() {
           </motion.table>
         )}
       </AnimatePresence>
+      </>
+      )}
     </section>
   );
 }

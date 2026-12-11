@@ -138,7 +138,9 @@ Live Activity'dagi xabarni bossangiz, o'sha odam bilan butun suhbat ochiladi.
 
 - **Yulduzni bossangiz:** kamera unga uchib boradi va o'ngda panel ochiladi. Panelda Live activity raqamlari, Connected modules, funksiyalar va so'nggi hodisalar bor.
 - **Boshqaruv:** sichqoncha bilan aylantirish va zoom. Bo'sh joyni bosish yoki `Esc` panelni yopadi.
-- **Demo:** `?demo=1` qo'shsangiz (yoki token bo'lmasa), sahna soxta ma'lumotlar bilan ishlaydi.
+- **Demo:** `?demo=1` qo'shsangiz, sahna soxta ma'lumotlar bilan ishlaydi va tepada "DEMO" yozuvi turadi.
+- **Sifat:** headerdagi FPS tugmasi bilan Yuqori yoki Past rejimni tanlaysiz. Past rejimda zarrachalar soni taxminan 3 barobar kam va bloom o'chiq. Telefonda avtomatik Past rejim yoqiladi.
+- **Panellar:** Live activity va Agentlar ro'yxatini yig'ib qo'yish mumkin. Holati brauzerda saqlanadi.
 
 Hodisalar (`events` jadvali): `message_in`, `reply`, `notify`, `spam`, `task`, `delegate`, `agent_done`, `result`, `memory`, `reminder`.
 
