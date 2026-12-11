@@ -99,6 +99,10 @@ export async function snapshot() {
 
   const conn = await kvGet<{ enabled: boolean; canReply: boolean } | null>("business_connection", null);
   const mode = await kvGet<string>("jarvis_mode", "on");
+  const storedReply = await kvGet<string | null>("reply_mode", null);
+  const hasKey = Boolean(process.env.JARVIS_ANTHROPIC_API_KEY);
+  const replyMode = storedReply === "auto" && hasKey ? "auto" : storedReply === "draft" || !hasKey ? "draft" : "auto";
+  const [{ drafts }] = await sql(`SELECT count(*)::int AS drafts FROM drafts WHERE status='pending'`);
 
   const agents: Record<string, { tasks: number; tasks_24h: number; last_active: string | null }> = {};
   for (const r of perAgent)
@@ -115,7 +119,9 @@ export async function snapshot() {
       connected: Boolean(conn?.enabled),
       canReply: Boolean(conn?.canReply),
       mode,
-      aiKey: Boolean(process.env.JARVIS_ANTHROPIC_API_KEY),
+      aiKey: hasKey,
+      replyMode,
+      drafts,
       ...today,
     },
     core: { subscription: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN) },

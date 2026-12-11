@@ -128,7 +128,7 @@ function startDemo() {
 
   const snap = (): Snapshot => ({
     ts: new Date().toISOString(),
-    telegram: { connected: true, canReply: true, mode: "on", aiKey: true, ...counts },
+    telegram: { connected: true, canReply: true, mode: "on", aiKey: false, replyMode: "draft", drafts: 2, ...counts },
     core: { subscription: true },
     agents: Object.fromEntries(
       [...Object.entries(tasks), ["core", 64], ["memory", counts.memory]].map(([k, v]) => [

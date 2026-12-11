@@ -22,6 +22,8 @@ export type Snapshot = {
     canReply: boolean;
     mode: string;
     aiKey: boolean;
+    replyMode?: "auto" | "draft";
+    drafts?: number;
     received: number;
     replies: number;
     pending: number;

@@ -75,6 +75,19 @@ export async function migrate() {
     );
     CREATE INDEX IF NOT EXISTS messages_chat_idx ON messages (chat_id, created_at DESC);
 
+    -- Qoralamalar: ARES taklif qilgan javob, siz tasdiqlasangiz yuboriladi
+    CREATE TABLE IF NOT EXISTS drafts (
+      id         SERIAL PRIMARY KEY,
+      chat_id    BIGINT NOT NULL,
+      text       TEXT NOT NULL,
+      category   TEXT,
+      language   TEXT,
+      esc_id     INT,
+      status     TEXT NOT NULL DEFAULT 'pending',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS drafts_chat_idx ON drafts (chat_id, status);
+
     -- ARES hodisalari (3D dashboard va Live Activity)
     CREATE TABLE IF NOT EXISTS events (
       id         SERIAL PRIMARY KEY,
