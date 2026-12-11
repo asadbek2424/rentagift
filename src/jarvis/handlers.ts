@@ -12,6 +12,8 @@ const OWNER_ID = Number(process.env.OWNER_ID);
 const PAUSE_MIN = Number(process.env.JARVIS_OWNER_PAUSE_MIN ?? 30); // siz yozsangiz, ARES shu chatda jim turadi
 const DEBOUNCE_MS = Number(process.env.JARVIS_DEBOUNCE_MS ?? 5000); // ketma-ket xabarlarni yig'ib bitta javob
 const MAX_REPLIES_PER_HOUR = Number(process.env.JARVIS_MAX_REPLIES_PER_HOUR ?? 15);
+// Avto rejimda bir kunda jami nechta javob (Pro limitni tejash). Oshsa — qoralama rejimiga o'tadi.
+const DAILY_AUTO_LIMIT = Number(process.env.JARVIS_DAILY_LIMIT ?? 120);
 
 type Conn = { id: string; enabled: boolean; canReply: boolean };
 type Mode = "on" | "off";
@@ -30,8 +32,9 @@ export const getMode = () => kvGet<Mode>("jarvis_mode", "on");
 /** Javob rejimi: "draft" — siz tasdiqlaysiz (Pro obuna), "auto" — o'zi yuboradi (faqat API key bilan). */
 export async function getReplyMode(): Promise<ReplyMode> {
   const m = await kvGet<ReplyMode | null>("reply_mode", null);
-  if (m === "draft" || !hasApiKey) return "draft";
-  return "auto"; // API key bor va qoralama tanlanmagan
+  if (m === "auto" && (hasApiKey || hasSubscription)) return "auto";
+  if (m === "draft") return "draft";
+  return hasApiKey ? "auto" : "draft"; // standart: key bo'lsa avto, bo'lmasa qoralama
 }
 const getConn = () => kvGet<Conn | null>("business_connection", null);
 
@@ -185,7 +188,22 @@ async function processChat(bot: Bot, chatId: number) {
     const [contact] = await sql(`SELECT introduced FROM contacts WHERE chat_id=$1`, [chatId]);
     const { rules, facts } = await getRules();
 
-    const mode = await getReplyMode();
+    let mode = await getReplyMode();
+    if (mode === "auto") {
+      const [{ today }] = await sql(
+        `SELECT count(*)::int AS today FROM messages WHERE direction='ai'
+           AND created_at > date_trunc('day', now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent'`
+      );
+      if (today >= DAILY_AUTO_LIMIT) {
+        mode = "draft";
+        if (!(await kvGet<boolean>("daily_limit_warned:" + new Date().toDateString(), false))) {
+          await kvSet("daily_limit_warned:" + new Date().toDateString(), true);
+          await bot.api
+            .sendMessage(OWNER_ID, `⚠️ Bugun ${DAILY_AUTO_LIMIT} ta avto javob berildi. Ertagacha qoralama rejimida ishlayman.`)
+            .catch(() => {});
+        }
+      }
+    }
     const d = await decide({
       mode,
       incoming,
@@ -406,15 +424,19 @@ export function registerJarvisOwner(bot: Bot) {
     if (arg === "on" || arg === "off") await kvSet("jarvis_mode", arg);
     if (arg === "draft") await kvSet("reply_mode", "draft");
     if (arg === "auto") {
-      if (!hasApiKey) return ctx.reply("❌ Avto rejim uchun JARVIS_ANTHROPIC_API_KEY kerak. Hozir qoralama rejimi ishlaydi.");
+      if (!hasApiKey && !hasSubscription) return ctx.reply("❌ AI token yo'q (CLAUDE_CODE_OAUTH_TOKEN yoki API key).");
       await kvSet("reply_mode", "auto");
+      if (!hasApiKey)
+        await ctx.reply(
+          `⚡ Avto rejim Pro obuna orqali yoqildi.\nKuniga ${DAILY_AUTO_LIMIT} tagacha javob, keyin qoralamaga o'tadi.\nQaytarish: /jarvis draft`
+        );
     }
     const [mode, conn, { rows }, replyMode] = await Promise.all([getMode(), getConn(), getRules(), getReplyMode()]);
     const [{ open }] = await sql(`SELECT count(*)::int AS open FROM escalations WHERE status='open'`);
     await ctx.reply(
       `🤖 ARES: ${mode === "on" ? "🟢 AI Active" : "🔴 o'chiq"}\n` +
         `🔗 Business ulanish: ${conn?.enabled ? (conn.canReply ? "✅" : "⚠️ javob ruxsati yo'q") : "❌ ulanmagan"}\n` +
-        `✍️ Javob rejimi: ${replyMode === "draft" ? "📝 Qoralama — siz tasdiqlaysiz" : "⚡ Avto — o'zi yuboradi"}\n` +
+        `✍️ Javob rejimi: ${replyMode === "draft" ? "📝 Qoralama — siz tasdiqlaysiz" : `⚡ Avto — o'zi yuboradi (${hasApiKey ? "API" : "Pro"}, kuniga ${DAILY_AUTO_LIMIT})`}\n` +
         `🔑 AI: ${hasApiKey ? "API key ✅" : hasSubscription ? "Pro obuna ✅" : "❌ token yo'q"}\n` +
         `📚 Qoidalar/ma'lumotlar: ${rows.length}\n📥 Ochiq xabarlar: ${open}\n\n` +
         `/jarvis on · /jarvis off · /jarvis draft · /jarvis auto\n/rule <matn> · /fact <matn> · /rules · /delrule <id>\n/inbox`

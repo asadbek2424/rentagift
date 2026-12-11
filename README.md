@@ -22,7 +22,7 @@ Yusufbekning shaxsiy AI tizimi. Bitta Telegram bot ikki ishni bajaradi:
 | | 📝 Qoralama (standart) | ⚡ Avto |
 |---|---|---|
 | Qanday ishlaydi | ARES javob qoralamasini **faqat sizga** yuboradi. Siz ✅ bossangiz, javob sizning nomingizdan ketadi | ARES begonalarga o'zi javob beradi |
-| Nima kerak | Faqat Pro obuna (`CLAUDE_CODE_OAUTH_TOKEN`) | `JARVIS_ANTHROPIC_API_KEY` |
+| Nima kerak | Faqat Pro obuna (`CLAUDE_CODE_OAUTH_TOKEN`) | API key yoki Pro obuna. Pro bilan kunlik limit bor (`JARVIS_DAILY_LIMIT`, standart 120) |
 | Kim yozadi | Siz, birinchi shaxsda (AI ekanligi aytilmaydi, chunki xabarni siz tasdiqlaysiz) | ARES, o'zini AI yordamchi deb tanishtiradi |
 
 Qoralama kartasidagi tugmalar: **✅ Yuborish · ✍️ O'zgartirish · ✖️ Kerak emas · 🚫 Spam**.

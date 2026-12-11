@@ -30,7 +30,7 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
         ],
         modules: [
           ["Telegram Business", tg?.connected ? (tg.canReply ? "ok" : "pending") : "off"],
-          [tg?.replyMode === "auto" ? "Javob: avto (API key)" : "Javob: qoralama (Pro)", "ok"],
+          [tg?.replyMode === "auto" ? "Javob: avto" : "Javob: qoralama (Pro)", "ok"],
           ["Personal Memory", dbOk],
           ["Notification System", "ok"],
         ],

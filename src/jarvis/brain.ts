@@ -7,8 +7,8 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
  * Ikki rejim:
  *  - "draft" (qoralama): ARES javobni SIZGA taklif qiladi, siz ✅ bossangiz yuboriladi.
  *    Pro obunangiz (CLAUDE_CODE_OAUTH_TOKEN) bilan ishlaydi — bu sizning shaxsiy foydalanishingiz.
- *  - "auto": ARES begonalarga o'zi javob beradi. Bu boshqalarga xizmat, shuning uchun
- *    faqat Console API key (JARVIS_ANTHROPIC_API_KEY) bilan ishlaydi.
+ *  - "auto": ARES begonalarga o'zi javob beradi. API key bo'lsa — API orqali,
+ *    bo'lmasa — Pro obuna orqali (egasi /jarvis auto bilan o'zi yoqadi; kunlik limit bilan).
  */
 
 const apiKey = process.env.JARVIS_ANTHROPIC_API_KEY;
@@ -110,9 +110,8 @@ export async function decide(o: DecideOpts): Promise<Decision> {
   const system = systemPrompt(o.mode, o.rules, o.facts, o.introduced);
   const user = userPrompt(o);
 
-  // Avto rejim faqat API key bilan. Qoralama: API key bo'lsa ham u, bo'lmasa — obuna.
+  // API key bo'lsa — API, bo'lmasa — Pro obuna (ikkala rejimda ham)
   if (client) return viaApi(system, user);
-  if (o.mode === "auto") throw new Error("Avto rejim uchun JARVIS_ANTHROPIC_API_KEY kerak");
   if (!hasSubscription) throw new Error("CLAUDE_CODE_OAUTH_TOKEN ham, API key ham yo'q");
   return viaSubscription(system, user);
 }

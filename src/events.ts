@@ -101,7 +101,9 @@ export async function snapshot() {
   const mode = await kvGet<string>("jarvis_mode", "on");
   const storedReply = await kvGet<string | null>("reply_mode", null);
   const hasKey = Boolean(process.env.JARVIS_ANTHROPIC_API_KEY);
-  const replyMode = storedReply === "auto" && hasKey ? "auto" : storedReply === "draft" || !hasKey ? "draft" : "auto";
+  const hasSub = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);
+  const replyMode =
+    storedReply === "auto" && (hasKey || hasSub) ? "auto" : storedReply === "draft" || !hasKey ? "draft" : "auto";
   const [{ drafts }] = await sql(`SELECT count(*)::int AS drafts FROM drafts WHERE status='pending'`);
 
   const agents: Record<string, { tasks: number; tasks_24h: number; last_active: string | null }> = {};
