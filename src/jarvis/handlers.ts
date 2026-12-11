@@ -4,6 +4,7 @@ import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type 
 import { emitEvent, queueStats } from "../events.js";
 import { getSettings } from "./settings.js";
 import { withIntro } from "./style.js";
+import { describeMessage, fileTag, recentFiles, saveFile, toAttachment } from "./files.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
 
@@ -204,7 +205,10 @@ export function registerJarvisBusiness(bot: Bot) {
     if (!conn || conn.id !== m.business_connection_id || !conn.enabled) return;
 
     const chatId = m.chat.id;
-    const text = m.text ?? m.caption ?? "";
+    // Fayl bo'lsa: "[📎 report.pdf — PDF hujjat, 120 KB]" + caption
+    const file = describeMessage(m);
+    const caption = m.text ?? m.caption ?? "";
+    const text = file ? [fileTag(file), caption].filter(Boolean).join("\n") : caption;
 
     // Siz o'zingiz yozdingiz → ARES bu chatda jim turadi
     if (m.from?.id === OWNER_ID) {
@@ -229,10 +233,11 @@ export function registerJarvisBusiness(bot: Bot) {
 
     if (contact.is_spam) return;
 
-    // Matnsiz xabar (ovoz, rasm, fayl) — sizga yetkazamiz
+    if (file) await saveFile(chatId, file);
+    // Boshqa turdagi xabar (joylashuv, kontakt, so'rovnoma...) — sizga yetkazamiz
     if (!text) {
       await logMsg(chatId, "in", "[media xabar]");
-      if ((await getMode()) === "on") await notifyOwner(bot, chatId, name, username, "unclear", "[ovozli xabar / media]", "Matnsiz xabar yubordi — o'zingiz ko'ring.", null);
+      if ((await getMode()) === "on") await notifyOwner(bot, chatId, name, username, "unclear", "[media xabar]", "Matnsiz xabar yubordi — o'zingiz ko'ring.", null);
       return;
     }
 
@@ -323,8 +328,13 @@ async function processChat(bot: Bot, chatId: number) {
         }
       }
     }
+    // So'nggi 30 daqiqadagi fayllar — ochib bo'ladiganlari haqiqatan o'qiladi
+    const files = await recentFiles(chatId);
+    const attachments = files.length ? await Promise.all(files.map((f) => toAttachment(bot, f))) : [];
+
     const d = await decide({
       mode,
+      attachments,
       incoming,
       history,
       rules,

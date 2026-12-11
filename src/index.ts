@@ -17,6 +17,7 @@ import { registerReports } from "./jarvis/reports.js";
 import { emitEvent, startEventsCleanup, type AgentId, AGENT_IDS } from "./events.js";
 import { startServer, dashboardUrl } from "./server.js";
 import { migrateAuth, createLoginLink, revokeAllSessions } from "./auth.js";
+import { migrateFiles } from "./jarvis/files.js";
 import { agentEnv } from "./security.js";
 import { recordUsage, logError } from "./usage.js";
 import { registerApi } from "./api.js";
@@ -43,6 +44,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 
 await migrate();
 await migrateAuth();
+await migrateFiles();
 console.log("🗄  Baza tayyor");
 startServer();
 startEventsCleanup();

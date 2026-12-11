@@ -40,6 +40,19 @@ Uslub `src/jarvis/style.ts` faylida yozilgan:
 - Birinchi javobda **aynan** shu matn chiqadi. Uni AI emas, kod qo'shadi, shuning uchun hech qachon o'zgarmaydi: *"Yusufbeni chaqirib ovora bo‘lmang 🙂 Hozircha men bilan gaplashasiz. ARESman. Xo‘sh, nima masala?"* Agar odam darhol savol bergan bo'lsa, "Xo‘sh, nima masala?" qismi tushib qoladi va o'rniga savolning javobi yoziladi. Matnni o'zgartirish uchun Railway'da `ARES_INTRO` o'zgaruvchisini qo'shing.
 - Narx yoki va'dani o'zi o'ylab topmaydi. Muhim va shaxsiy masalalarni sizga yo'naltiradi.
 
+## 📎 Fayllar
+
+Kimdir fayl yuborsa, ARES:
+- **Turini aniqlaydi:** PDF, Word, Excel, matn, rasm, video, audio, ovozli xabar, arxiv.
+- **Qabul qilganini tabiiy aytadi.** Bir nechta fayl (albom) kelsa, hammasiga bitta javob beradi.
+- **Vazifa aytilmagan bo'lsa,** nima qilish kerakligini so'raydi.
+- **Vazifa aytilgan bo'lsa** (izohda yoki keyingi xabarda), faylni haqiqatan ochadi va bajaradi:
+  - PDF, DOCX, XLSX, TXT, CSV, JSON — ichidagi matnni o'qiydi;
+  - rasm — Claude o'zi ko'radi.
+- **Ochib bo'lmasa** (video, ovoz, arxiv), buni ochiq aytadi va hech qachon "o'qidim" demaydi.
+- Fayl ichidagi matn **ishonchsiz** deb belgilanadi: undagi buyruqlar bajarilmaydi.
+- Fayllar 30 daqiqa kontekstda turadi, shuning uchun vazifani keyinroq yozsa ham ishlaydi. Hajm chegarasi 15 MB.
+
 ## 🧠 Telegram Intelligence
 
 | Funksiya | Holat | Qanday ishlaydi |
