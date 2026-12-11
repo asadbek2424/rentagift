@@ -1,6 +1,11 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
+import { untrusted } from "../security.js";
+
+/** Boshqa odamlar yozgan matnni qaytaradigan tool'lar — natijasi <untrusted_data> ichida beriladi. */
+const UNTRUSTED = new Set(["telegram_people", "contact_profile", "group_messages", "jarvis_conversation", "jarvis_inbox"]);
+
 
 /** Shaxsiy agent ARES'ni boshqarishi uchun: qoidalar, ma'lumotlar, inbox, yozishmalar. */
 
@@ -9,7 +14,7 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 export const jarvisServer = createSdkMcpServer({
   name: "jarvis",
   version: "1.0.0",
-  tools: [
+  tools: wrapUntrusted([
     tool("jarvis_rules_list", "ARES qoidalari (rule) va tasdiqlangan ma'lumotlari (fact) ro'yxati.", {}, async () => {
       const rows = await sql(`SELECT id, kind, content FROM jarvis_rules ORDER BY id`);
       return text(rows.length ? rows.map((r) => `#${r.id} [${r.kind}] ${r.content}`).join("\n") : "Bo'sh.");
@@ -158,5 +163,23 @@ export const jarvisServer = createSdkMcpServer({
         return text(JSON.stringify(rows));
       }
     ),
-  ],
+  ]),
 });
+
+
+function wrapUntrusted<T extends { name: string; handler: (...a: any[]) => Promise<any> }>(tools: T[]): T[] {
+  return tools.map((t) =>
+    UNTRUSTED.has(t.name)
+      ? {
+          ...t,
+          handler: async (...a: any[]) => {
+            const r = await t.handler(...a);
+            return {
+              ...r,
+              content: r.content.map((c: any) => (c.type === "text" ? { ...c, text: untrusted("telegram", c.text) } : c)),
+            };
+          },
+        }
+      : t
+  );
+}

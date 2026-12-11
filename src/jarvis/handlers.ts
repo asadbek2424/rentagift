@@ -3,6 +3,22 @@ import { sql, kvGet, kvSet } from "../db.js";
 import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type HistoryItem, type ReplyMode } from "./brain.js";
 import { emitEvent } from "../events.js";
 import { getSettings } from "./settings.js";
+import { checkOutbound } from "../security.js";
+
+/** Begonaga ketadigan matnni tekshiradi. Xavfli bo'lsa — yubormaydi va egasini ogohlantiradi. */
+export async function guardOutbound(bot: Bot, text: string, where: string): Promise<boolean> {
+  const why = checkOutbound(text);
+  if (!why) return true;
+  console.warn(`🛡 Chiqish filtri (${where}): ${why}`);
+  await bot.api
+    .sendMessage(
+      Number(process.env.OWNER_ID),
+      `🛡 Javob BLOKLANDI (${where}).\nSabab: ${why}.\nBu prompt injection urinishi bo'lishi mumkin — javob yuborilmadi. Suhbatni o'zingiz tekshiring.`
+    )
+    .catch(() => {});
+  void emitEvent("spam", "telegram", "core", `🛡 Chiqish filtri: ${why} (${where})`);
+  return false;
+}
 
 /**
  * ARES — shaxsiy Telegram chatlaringizdagi avto-javobchi (Telegram Business orqali).
@@ -303,7 +319,7 @@ async function processChat(bot: Bot, chatId: number) {
 
     // ---- AVTO rejim (faqat API key bilan) ----
     let sent: string | null = null;
-    if (d.reply && conn.canReply) {
+    if (d.reply && conn.canReply && (await guardOutbound(bot, d.reply, p.name))) {
       await bot.api.sendChatAction(chatId, "typing", { business_connection_id: conn.id }).catch(() => {});
       await new Promise((r) => setTimeout(r, Math.min(4000, 800 + d.reply!.length * 20)));
       await bot.api.sendMessage(chatId, d.reply, { business_connection_id: conn.id });
@@ -440,6 +456,10 @@ export function registerJarvisOwner(bot: Bot) {
       // send
       const conn = await getConn();
       if (!conn?.enabled) return ctx.answerCallbackQuery({ text: "❌ Business ulanish yo'q", show_alert: true });
+      if (!(await guardOutbound(bot, draft.text, name))) {
+        await sql(`UPDATE drafts SET status='rejected' WHERE id=$1`, [id]);
+        return ctx.answerCallbackQuery({ text: "🛡 Bloklandi: qoralamada maxfiy ma'lumot bor", show_alert: true });
+      }
       try {
         await ctx.api.sendMessage(Number(draft.chat_id), draft.text, { business_connection_id: conn.id });
       } catch (e: any) {

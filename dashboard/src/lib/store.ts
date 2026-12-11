@@ -40,7 +40,7 @@ export type Snapshot = {
 
 export type Pulse = { id: number; from: AgentId; to: AgentId; color: string; born: number };
 
-export type Link = "connecting" | "live" | "offline" | "demo";
+export type Link = "connecting" | "live" | "offline" | "demo" | "locked";
 
 type State = {
   snapshot: Snapshot | null;

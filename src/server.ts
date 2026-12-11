@@ -1,113 +1,178 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
-import { kvGet, kvSet } from "./db.js";
 import { bus, snapshot, type AresEvent } from "./events.js";
+import {
+  clearCookie,
+  clientIp,
+  consumeLoginLink,
+  isAuthed,
+  isRateLimited,
+  readCookie,
+  recordFail,
+  revokeSession,
+  sameOrigin,
+  sessionCookie,
+} from "./auth.js";
 
 /**
  * ARES dashboard serveri (Railway PORT):
- *   GET  /              → 3D dashboard (dashboard/dist)
- *   GET  /api/snapshot  → to'liq holat (token kerak)
- *   WS   /ws            → jonli hodisalar (token kerak)
- * Token: DASHBOARD_TOKEN yoki birinchi ishga tushishda avtomatik yaratiladi (/dashboard buyrug'i havola beradi).
+ *   GET  /auth?t=…       → bir martalik havola → sessiya cookie → /
+ *   GET  /               → 3D dashboard (sahifaning o'zida ma'lumot yo'q; login bo'lmasa kirish ekrani)
+ *   GET  /api/*          → faqat sessiya bilan
+ *   POST /api/*          → sessiya + Origin tekshiruvi + JSON
+ *   WS   /ws             → sessiya + Origin tekshiruvi
  */
 
 const DIST = path.resolve(process.env.DASHBOARD_DIST ?? "dashboard/dist");
+const STARTED = Date.now();
+export const serverStartedAt = STARTED;
+
 const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",
   ".css": "text/css",
   ".svg": "image/svg+xml",
   ".png": "image/png",
-  ".jpg": "image/jpeg",
   ".ico": "image/x-icon",
   ".json": "application/json",
   ".woff2": "font/woff2",
 };
 
-export async function dashboardToken(): Promise<string> {
-  if (process.env.DASHBOARD_TOKEN) return process.env.DASHBOARD_TOKEN;
-  let t = await kvGet<string | null>("dashboard_token", null);
-  if (!t) {
-    t = crypto.randomBytes(24).toString("base64url");
-    await kvSet("dashboard_token", t);
-  }
-  return t;
-}
+const SECURITY_HEADERS: Record<string, string> = {
+  "content-security-policy":
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+    "connect-src 'self' wss: ws:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; " +
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
+};
 
-export async function rotateDashboardToken(): Promise<string> {
-  const t = crypto.randomBytes(24).toString("base64url");
-  await kvSet("dashboard_token", t);
-  return t;
-}
-
-export function dashboardUrl(token: string): string | null {
+export function dashboardUrl(loginToken: string): string | null {
   const base =
     process.env.PUBLIC_URL ??
     (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : null);
-  return base ? `${base.replace(/\/$/, "")}/?token=${token}` : null;
+  return base ? `${base.replace(/\/$/, "")}/auth?t=${loginToken}` : null;
 }
 
-function safeEqual(a: string, b: string) {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
+// ---------- API marshrutlari (boshqa modullar qo'shadi) ----------
+type Handler = (ctx: { req: http.IncomingMessage; params: string[]; body: any; query: URLSearchParams }) => Promise<unknown>;
+const routes: { method: "GET" | "POST"; re: RegExp; h: Handler }[] = [];
+export function api(method: "GET" | "POST", re: RegExp, h: Handler) {
+  routes.push({ method, re, h });
+}
+export class HttpError extends Error {
+  constructor(public status: number, msg: string) {
+    super(msg);
+  }
 }
 
-async function authorized(req: http.IncomingMessage): Promise<boolean> {
-  const url = new URL(req.url ?? "/", "http://x");
-  const given = url.searchParams.get("token") ?? req.headers.authorization?.replace(/^Bearer /, "") ?? "";
-  if (!given) return false;
-  if (process.env.DASHBOARD_TOKEN) return safeEqual(given, process.env.DASHBOARD_TOKEN);
-  const t = await kvGet<string | null>("dashboard_token", null);
-  return Boolean(t) && safeEqual(given, t!);
+function send(res: http.ServerResponse, status: number, body: string, type = "application/json", extra: Record<string, string> = {}) {
+  res.writeHead(status, { ...SECURITY_HEADERS, "content-type": type, "cache-control": "no-store", ...extra });
+  res.end(body);
+}
+
+async function readJson(req: http.IncomingMessage): Promise<any> {
+  if (!String(req.headers["content-type"] ?? "").startsWith("application/json")) throw new HttpError(415, "json kerak");
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > 64 * 1024) throw new HttpError(413, "juda katta");
+    chunks.push(c as Buffer);
+  }
+  try {
+    return chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+  } catch {
+    throw new HttpError(400, "noto'g'ri json");
+  }
 }
 
 function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
   const urlPath = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
-  let file = path.join(DIST, path.normalize(urlPath).replace(/^(\.\.[/\\])+/, ""));
-  if (!file.startsWith(DIST)) return res.writeHead(403).end();
+  let file = path.resolve(DIST, "." + path.posix.normalize(urlPath));
+  if (!file.startsWith(DIST + path.sep) && file !== DIST) return send(res, 403, "", "text/plain");
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");
-  if (!fs.existsSync(file)) {
-    res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-    return res.end("ARES ishlayapti. Dashboard build qilinmagan (dashboard/ papkasida npm run build).");
-  }
+  if (!fs.existsSync(file)) return send(res, 200, "ARES ishlayapti. Dashboard build qilinmagan.", "text/plain; charset=utf-8");
   const ext = path.extname(file);
   res.writeHead(200, {
+    ...SECURITY_HEADERS,
     "content-type": MIME[ext] ?? "application/octet-stream",
     "cache-control": ext === ".html" ? "no-cache" : "public, max-age=31536000, immutable",
-    "x-content-type-options": "nosniff",
-    "referrer-policy": "no-referrer",
   });
   fs.createReadStream(file).pipe(res);
 }
+
+const loginPage = (msg: string) =>
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>ARES</title>` +
+  `<body style="background:#02030a;color:#e8f1ff;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0">` +
+  `<div style="text-align:center;max-width:360px"><h2 style="letter-spacing:.3em">ARES</h2><p>${msg}</p>` +
+  `<p style="color:#8b9bb8">Telegram botga <b>/dashboard</b> yozing — yangi bir martalik havola keladi.</p></div>`;
 
 export function startServer() {
   const port = Number(process.env.PORT ?? 8080);
 
   const server = http.createServer(async (req, res) => {
     try {
-      const pathname = new URL(req.url ?? "/", "http://x").pathname;
-      if (pathname === "/health") return res.writeHead(200).end("ok");
-      if (pathname === "/api/snapshot") {
-        if (!(await authorized(req))) return res.writeHead(401).end("unauthorized");
-        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-        return res.end(JSON.stringify(await snapshot()));
+      const url = new URL(req.url ?? "/", "http://x");
+      const p = url.pathname;
+
+      if (p === "/health") return send(res, 200, "ok", "text/plain");
+
+      // Bir martalik havola → sessiya
+      if (p === "/auth") {
+        const ip = clientIp(req);
+        if (isRateLimited(ip)) return send(res, 429, loginPage("Juda ko'p urinish. 15 daqiqadan keyin qayta urining."), "text/html; charset=utf-8");
+        const session = await consumeLoginLink(url.searchParams.get("t") ?? "", req.headers["user-agent"]);
+        if (!session) {
+          recordFail(ip);
+          return send(res, 401, loginPage("Havola eskirgan yoki allaqachon ishlatilgan."), "text/html; charset=utf-8");
+        }
+        return send(res, 302, "", "text/plain", { location: "/", "set-cookie": sessionCookie(session) });
       }
-      if (req.method !== "GET") return res.writeHead(405).end();
+
+      if (p.startsWith("/api/")) {
+        if (!(await isAuthed(req))) return send(res, 401, JSON.stringify({ error: "unauthorized" }));
+        if (req.method === "POST" && !sameOrigin(req)) return send(res, 403, JSON.stringify({ error: "origin" }));
+
+        if (p === "/api/me") return send(res, 200, JSON.stringify({ ok: true }));
+        if (p === "/api/snapshot" && req.method === "GET") return send(res, 200, JSON.stringify(await snapshot()));
+        if (p === "/api/logout" && req.method === "POST") {
+          const t = readCookie(req);
+          if (t) await revokeSession(t);
+          return send(res, 200, "{}", "application/json", { "set-cookie": clearCookie });
+        }
+        for (const r of routes) {
+          if (r.method !== req.method) continue;
+          const m = p.match(r.re);
+          if (!m) continue;
+          const body = req.method === "POST" ? await readJson(req) : undefined;
+          const out = await r.h({ req, params: m.slice(1), body, query: url.searchParams });
+          return send(res, 200, JSON.stringify(out ?? {}));
+        }
+        return send(res, 404, JSON.stringify({ error: "not found" }));
+      }
+
+      if (req.method !== "GET") return send(res, 405, "", "text/plain");
       serveStatic(req, res);
-    } catch (e) {
+    } catch (e: any) {
+      if (e instanceof HttpError) return send(res, e.status, JSON.stringify({ error: e.message }));
       console.error("HTTP:", e);
-      res.writeHead(500).end();
+      send(res, 500, JSON.stringify({ error: "server" }));
     }
   });
 
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
 
   server.on("upgrade", async (req, socket, head) => {
-    if (new URL(req.url ?? "/", "http://x").pathname !== "/ws" || !(await authorized(req))) {
+    const p = new URL(req.url ?? "/", "http://x").pathname;
+    if (p !== "/ws" || !sameOrigin(req) || !(await isAuthed(req))) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
       return socket.destroy();
     }
@@ -117,6 +182,7 @@ export function startServer() {
   wss.on("connection", (ws: WebSocket & { alive?: boolean }) => {
     ws.alive = true;
     ws.on("pong", () => (ws.alive = true));
+    ws.on("message", () => {}); // mijozdan buyruq qabul qilinmaydi
     ws.send(JSON.stringify({ type: "hello", ts: new Date().toISOString() }));
   });
 
@@ -126,7 +192,6 @@ export function startServer() {
   };
   bus.on("event", onEvent);
 
-  // Heartbeat: o'lik ulanishlarni tozalash (Railway proxy idle timeout'dan himoya)
   setInterval(() => {
     for (const c of wss.clients as Set<WebSocket & { alive?: boolean }>) {
       if (!c.alive) {
@@ -138,6 +203,6 @@ export function startServer() {
     }
   }, 25_000);
 
-  server.listen(port, () => console.log(`🌌 ARES dashboard: http://localhost:${port}`));
+  server.listen(port, () => console.log(`🌌 ARES dashboard porti: ${port}`));
   return server;
 }

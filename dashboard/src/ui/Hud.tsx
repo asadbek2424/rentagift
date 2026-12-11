@@ -4,7 +4,7 @@ import { AGENTS, AGENT_MAP } from "../lib/agents";
 import { setState, useStore } from "../lib/store";
 import { KIND_LABEL, clock } from "./format";
 
-const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO" } as const;
+const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO — soxta ma'lumot", locked: "KIRISH KERAK" } as const;
 
 export function Header() {
   const link = useStore((s) => s.link);
@@ -133,5 +133,25 @@ export function Legend() {
         )}
       </AnimatePresence>
     </section>
+  );
+}
+
+/** Sessiya yo'q — hech qanday ma'lumot ko'rsatilmaydi. */
+export function LockScreen() {
+  const link = useStore((s) => s.link);
+  if (link !== "locked") return null;
+  return (
+    <div className="lock">
+      <div className="lock-card">
+        <div className="logo big">
+          <span />
+        </div>
+        <h2>ARES</h2>
+        <p>Dashboard faqat egasi uchun.</p>
+        <p className="muted">
+          Telegram botga <b>/dashboard</b> yozing — 5 daqiqalik, bir martalik kirish havolasi keladi.
+        </p>
+      </div>
+    </div>
   );
 }

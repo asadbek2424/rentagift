@@ -3,62 +3,38 @@ import { getState, pushEvent, setState, type AresEvent, type EventKind, type Sna
 import type { AgentId } from "./agents";
 
 /**
- * Backend bilan bog'lanish:
+ * Backend bilan bog'lanish (cookie sessiya orqali — URL'da token YO'Q):
  *  - /api/snapshot — har 20 soniyada to'liq holat
  *  - /ws — jonli hodisalar (uzilsa avtomatik qayta ulanadi)
- * Token: ?token=... (keyin URL'dan olib tashlanib sessionStorage'da saqlanadi).
- * ?demo=1 yoki token yo'q bo'lsa — demo rejim (soxta ma'lumotlar).
+ * Sessiya bo'lmasa (401) — kirish ekrani. Demo faqat ?demo=1 bilan va aniq belgilangan.
  */
-
-function readToken(): string | null {
-  const url = new URL(location.href);
-  const t = url.searchParams.get("token");
-  if (t) {
-    try {
-      sessionStorage.setItem("ares_token", t);
-    } catch {}
-    url.searchParams.delete("token");
-    history.replaceState(null, "", url.toString());
-    return t;
-  }
-  try {
-    return sessionStorage.getItem("ares_token");
-  } catch {
-    return null;
-  }
-}
-
 export function useAres() {
   useEffect(() => {
-    const demo = new URL(location.href).searchParams.has("demo");
-    const token = readToken();
-    if (demo || !token) return startDemo();
+    if (new URL(location.href).searchParams.has("demo")) return startDemo();
 
     let ws: WebSocket | null = null;
     let closed = false;
     let retry = 1000;
     let snapTimer: number | undefined;
 
-    const loadSnapshot = async () => {
+    const loadSnapshot = async (): Promise<boolean> => {
       try {
-        const r = await fetch(`/api/snapshot?token=${encodeURIComponent(token)}`, { cache: "no-store" });
+        const r = await fetch("/api/snapshot", { cache: "no-store", credentials: "same-origin" });
         if (r.status === 401) {
-          try {
-            sessionStorage.removeItem("ares_token");
-          } catch {}
-          setState({ link: "offline" });
-          return;
+          setState({ link: "locked" });
+          return false;
         }
         const snap = (await r.json()) as Snapshot;
         setState((s) => ({ snapshot: snap, events: s.events.length ? s.events : snap.recent }));
+        return true;
       } catch {
-        /* keyingi urinishda */
+        return true; // tarmoq xatosi — keyinroq qayta urinamiz
       }
     };
 
     const connect = () => {
       const proto = location.protocol === "https:" ? "wss" : "ws";
-      ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+      ws = new WebSocket(`${proto}://${location.host}/ws`);
       ws.onopen = () => {
         retry = 1000;
         setState({ link: "live" });
@@ -68,22 +44,25 @@ export function useAres() {
         const data = JSON.parse(m.data);
         if (data.type === "event") {
           pushEvent(data.event as AresEvent);
-          // metrikalarni yangilash (debounce)
           window.clearTimeout(snapTimer);
           snapTimer = window.setTimeout(loadSnapshot, 1200);
         }
       };
-      ws.onclose = () => {
+      ws.onclose = async () => {
         if (closed) return;
+        if (!(await loadSnapshot())) return; // sessiya tugagan — qayta ulanmaymiz
         setState({ link: "offline" });
         setTimeout(connect, retry);
         retry = Math.min(retry * 2, 15000);
       };
     };
 
-    loadSnapshot();
-    connect();
-    const poll = window.setInterval(loadSnapshot, 20000);
+    let poll: number | undefined;
+    loadSnapshot().then((ok) => {
+      if (!ok || closed) return;
+      connect();
+      poll = window.setInterval(loadSnapshot, 20000);
+    });
     return () => {
       closed = true;
       ws?.close();

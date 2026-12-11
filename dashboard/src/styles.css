@@ -198,3 +198,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .panel { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 68vh; }
   .hud-top { left: 12px; right: 12px; top: 12px; }
 }
+
+/* ---------- Kirish ekrani ---------- */
+.lock { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 45%, rgba(2,3,10,0.2), rgba(2,3,10,0.85) 60%); }
+.lock-card { text-align: center; max-width: 380px; padding: 32px 28px; border-radius: 20px; background: var(--glass-strong); border: 1px solid var(--line-2); backdrop-filter: blur(18px); }
+.lock-card h2 { margin: 14px 0 6px; letter-spacing: 0.42em; font-size: 24px; }
+.lock-card p { margin: 6px 0; }
+.lock-card .muted { color: var(--muted); font-size: 14px; line-height: 1.5; }
+.logo.big { width: 64px; height: 64px; margin: 0 auto; }
+.link.locked { color: var(--amber); }

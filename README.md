@@ -100,8 +100,22 @@ Guruh xabarlari 14 kun saqlanadi, keyin avtomatik o'chiriladi. O'zingiz admin bo
 
 ## 🌌 3D Dashboard
 
-Botga `/dashboard` yozing. Bot shaxsiy havola beradi: `https://<railway-domen>/?token=...`.
-Havoladagi token brauzerda saqlanadi va manzil satridan o'chiriladi. Yangi havola olish uchun (eskisi ishlamay qoladi): `/dashboard reset`.
+Botga `/dashboard` yozing. Bot **5 daqiqa amal qiladigan, bir marta ishlaydigan** kirish havolasini beradi.
+Havolani ochganingizda brauzer 30 kunlik sessiya cookie'sini oladi (httpOnly, Secure, SameSite=Strict).
+Hamma qurilmalardan chiqarish: `/dashboard reset`.
+
+## 🛡 Xavfsizlik
+
+- **Dashboard:** barcha `/api/*` so'rovlari va `/ws` faqat sessiya bilan ochiladi. POST so'rovlari va WebSocket uchun Origin tekshiriladi. Kirish havolasiga rate limit qo'yilgan: 15 daqiqada 5 ta xato urinish. CSP, HSTS va X-Frame-Options headerlari bor.
+- **Telegram AI (begonalar bilan gaplashadigan qism):** hech qanday tool'i yo'q: Bash yo'q, fayllar yo'q, agentlarga kirish yo'q. Kiruvchi xabar `<untrusted_message>` ichida beriladi.
+- **Chiqish filtri:** begonaga ketadigan har bir javob tekshiriladi. Ichida token, kalit, baza manzili, ichki yo'l yoki system prompt matni bo'lsa, javob yuborilmaydi va sizga ogohlantirish keladi.
+- **Shaxsiy agent:**
+  - Faqat `OWNER_ID` dan buyruq oladi.
+  - Agent jarayoniga `BOT_TOKEN` va `DATABASE_URL` berilmaydi.
+  - Fayllarni faqat workspace ichida o'qiydi. `/proc`, `.env`, `.claude` va `.ssh` qat'iy taqiqlangan.
+  - Bash har safar sizning tasdig'ingiz bilan ishlaydi.
+  - Agent boshqalar yozgan matnni yoki web sahifani o'qigandan keyin har bir yangi domenga `WebFetch` sizdan ruxsat so'raydi. Bu "secretlarni tashqariga yuborish" zanjirini uzadi.
+- **Loglar:** secretlar Railway loglariga `[REDACTED]` bo'lib yoziladi.
 
 | Element | Ma'nosi |
 |---|---|

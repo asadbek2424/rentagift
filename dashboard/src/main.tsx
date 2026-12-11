@@ -2,7 +2,8 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Universe } from "./scene/Universe";
 import { AgentPanel } from "./ui/AgentPanel";
-import { ActivityFeed, Header, Legend } from "./ui/Hud";
+import { ActivityFeed, Header, Legend, LockScreen } from "./ui/Hud";
+import { useStore } from "./lib/store";
 import { useAres } from "./lib/useAres";
 import { setState } from "./lib/store";
 import "./styles.css";
@@ -14,17 +15,22 @@ function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  const locked = useStore((s) => s.link === "locked");
   return (
     <>
       <div className="stage">
         <Universe />
       </div>
-      <div className="hud">
-        <Header />
-        <ActivityFeed />
-        <Legend />
-        <AgentPanel />
-      </div>
+      {locked ? (
+        <LockScreen />
+      ) : (
+        <div className="hud">
+          <Header />
+          <ActivityFeed />
+          <Legend />
+          <AgentPanel />
+        </div>
+      )}
     </>
   );
 }
