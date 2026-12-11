@@ -341,7 +341,9 @@ async function processChat(bot: Bot, chatId: number) {
     if (d.contact_note) await sql(`UPDATE contacts SET notes=$2 WHERE chat_id=$1`, [chatId, d.contact_note.slice(0, 400)]);
 
     // Muhim/tushunarsiz xabar — avto rejimda ham sizning tasdig'ingiz bilan
-    if (mode === "auto" && settings.importantConfirm && (d.category === "important" || d.category === "unclear" || d.notify_owner)) mode = "draft";
+    // Faqat haqiqatan muhim (pul, shartnoma, uchrashuv, shoshilinch) xabar — avto rejimda ham tasdiq bilan.
+    // Oddiy shaxsiy gap yoki "egasi ko'rsin" belgisi qoralamaga aylanmaydi — javob ketadi, egasiga esa bildiriladi.
+    if (mode === "auto" && settings.importantConfirm && d.category === "important") mode = "draft";
 
     const extra: Extra = {
       translation: settings.translate && d.language !== "uz" ? d.translation : null,
