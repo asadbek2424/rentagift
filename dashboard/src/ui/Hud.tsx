@@ -35,7 +35,7 @@ export function Header() {
       <div className="stats">
         <Stat label="Bugun keldi" value={tg?.received} />
         <Stat label="AI javob" value={tg?.replies} />
-        <Stat label="Kutilmoqda" value={tg?.pending} warn={(tg?.pending ?? 0) > 0} />
+        <Stat label="Navbatda" value={tg?.queue?.total} warn={(tg?.queue?.total ?? 0) > 0} />
         <div className="stat clock">
           <b>{clock(now.toISOString())}</b>
           <span>Toshkent</span>
@@ -100,16 +100,22 @@ export function ActivityFeed() {
 /** Pastki o'ng: agentlar ro'yxati (bosilsa tanlanadi) va elementlar ma'nosi. */
 export function Legend() {
   const selected = useStore((s) => s.selected);
+  const status = useStore((s) => s.snapshot?.status);
   const [open, setOpen] = useState(false);
   return (
     <section className={`legend ${selected ? "shifted" : ""}`}>
       <div className="agents">
         {AGENTS.map((a) => (
-          <button key={a.id} className={selected === a.id ? "on" : ""} onClick={() => setState({ selected: a.id })}>
+          <button
+            key={a.id}
+            className={`${selected === a.id ? "on" : ""} ${status?.[a.id]?.state === "not_configured" ? "dim" : ""}`}
+            onClick={() => setState({ selected: a.id })}
+            title={status?.[a.id]?.reason}
+          >
             <span className="dot" style={{ background: a.color, boxShadow: `0 0 8px ${a.color}` }} />
             <span>
               <b>{a.name}</b>
-              <small>{a.subtitle}</small>
+              <small>{status?.[a.id]?.state === "not_configured" ? "⚠️ ulanmagan" : a.subtitle}</small>
             </span>
           </button>
         ))}

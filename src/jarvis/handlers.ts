@@ -1,7 +1,7 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { sql, kvGet, kvSet } from "../db.js";
 import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type HistoryItem, type ReplyMode } from "./brain.js";
-import { emitEvent } from "../events.js";
+import { emitEvent, queueStats } from "../events.js";
 import { getSettings } from "./settings.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
@@ -283,7 +283,7 @@ async function processChat(bot: Bot, chatId: number) {
 
     const history = (
       await sql(
-        `SELECT direction, text FROM messages WHERE chat_id=$1 AND id < $2 ORDER BY id DESC LIMIT 12`,
+        `SELECT direction, text FROM messages WHERE chat_id=$1 AND id < $2 ORDER BY id DESC LIMIT 20`,
         [chatId, p.firstMsgId]
       )
     ).reverse() as HistoryItem[];
@@ -337,7 +337,7 @@ async function processChat(bot: Bot, chatId: number) {
     if (d.contact_note) await sql(`UPDATE contacts SET notes=$2 WHERE chat_id=$1`, [chatId, d.contact_note.slice(0, 400)]);
 
     // Muhim/tushunarsiz xabar — avto rejimda ham sizning tasdig'ingiz bilan
-    if (mode === "auto" && settings.importantConfirm && (d.category === "important" || d.category === "unclear")) mode = "draft";
+    if (mode === "auto" && settings.importantConfirm && (d.category === "important" || d.category === "unclear" || d.notify_owner)) mode = "draft";
 
     const extra: Extra = {
       translation: settings.translate && d.language !== "uz" ? d.translation : null,
@@ -574,13 +574,13 @@ export function registerJarvisOwner(bot: Bot) {
         );
     }
     const [mode, conn, { rows }, replyMode] = await Promise.all([getMode(), getConn(), getRules(), getReplyMode()]);
-    const [{ open }] = await sql(`SELECT count(*)::int AS open FROM escalations WHERE status='open'`);
+    const q = await queueStats();
     await ctx.reply(
       `🤖 ARES: ${mode === "on" ? "🟢 AI Active" : "🔴 o'chiq"}\n` +
         `🔗 Business ulanish: ${conn?.enabled ? (conn.canReply ? "✅" : "⚠️ javob ruxsati yo'q") : "❌ ulanmagan"}\n` +
         `✍️ Javob rejimi: ${replyMode === "draft" ? "📝 Qoralama — siz tasdiqlaysiz" : `⚡ Avto — o'zi yuboradi (${hasApiKey ? "API" : "Pro"}, kuniga ${DAILY_AUTO_LIMIT})`}\n` +
         `🔑 AI: ${hasApiKey ? "API key ✅" : hasSubscription ? "Pro obuna ✅" : "❌ token yo'q"}\n` +
-        `📚 Qoidalar/ma'lumotlar: ${rows.length}\n📥 Ochiq xabarlar: ${open}\n\n` +
+        `📚 Qoidalar/ma'lumotlar: ${rows.length}\n📥 Navbatda: ${q.total} (📝 ${q.drafts} tasdiq kutmoqda · 💬 ${q.waiting} javobingizni kutmoqda)\n\n` +
         `/jarvis on · /jarvis off · /jarvis draft · /jarvis auto\n/rule <matn> · /fact <matn> · /rules · /delrule <id>\n/inbox`
     );
   });

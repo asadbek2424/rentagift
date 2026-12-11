@@ -102,13 +102,19 @@ function startDemo() {
     to,
     text,
   });
-  const counts = { received: 24, replies: 18, pending: 3, contacts: 57, spam: 9, memory: 42, reminders: 5, rules: 12 };
+  const counts = { received: 24, replies: 18, contacts: 57, spam: 9, memory: 42, reminders: 5, rules: 12 };
   const tasks: Record<string, number> = { developer: 31, research: 18, computer: 9, business: 12, secretary: 22, security: 7 };
 
   const snap = (): Snapshot => ({
     ts: new Date().toISOString(),
-    telegram: { connected: true, canReply: true, mode: "on", aiKey: false, replyMode: "draft", drafts: 2, ...counts },
-    core: { subscription: true },
+    telegram: { connected: true, canReply: true, mode: "on", aiKey: false, replyMode: "draft", queue: { drafts: 2, waiting: 1, total: 3 }, ...counts },
+    core: { subscription: true, subagents: ["developer", "research", "computer", "business", "secretary", "security"], processed_24h: 41 },
+    status: Object.fromEntries(
+      ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory"].map((id) => [
+        id,
+        id === "computer" ? { state: "not_configured", reason: "Demo: misol uchun ulanmagan" } : { state: "idle" },
+      ])
+    ) as Snapshot["status"],
     agents: Object.fromEntries(
       [...Object.entries(tasks), ["core", 64], ["memory", counts.memory]].map(([k, v]) => [
         k,
@@ -137,7 +143,6 @@ function startDemo() {
       counts.replies++;
       pushEvent(ev("reply", "core", "telegram", `${who}ga javob yuborildi`));
       if (Math.random() < 0.35) {
-        counts.pending++;
         later(600, () => pushEvent(ev("notify", "telegram", "core", `⚠️ ${who}: buyurtma — sizga yetkazildi`)));
       }
       if (Math.random() < 0.4) later(900, () => pushEvent(ev("memory", "telegram", "memory", `${who} — yangi mijoz`)));

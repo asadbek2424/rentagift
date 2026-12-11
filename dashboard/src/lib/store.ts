@@ -23,17 +23,18 @@ export type Snapshot = {
     mode: string;
     aiKey: boolean;
     replyMode?: "auto" | "draft";
-    drafts?: number;
+    /** Yagona "Navbat": tasdiq kutayotgan qoralamalar + javobingizni kutayotgan xabarlar */
+    queue: { drafts: number; waiting: number; total: number };
     received: number;
     replies: number;
-    pending: number;
     contacts: number;
     spam: number;
     memory: number;
     reminders: number;
     rules: number;
   };
-  core: { subscription: boolean };
+  core: { subscription: boolean; subagents: string[]; processed_24h: number };
+  status: Record<string, { state: "active" | "idle" | "not_configured"; reason?: string }>;
   agents: Record<string, { tasks: number; tasks_24h: number; last_active: string | null }>;
   recent: AresEvent[];
 };

@@ -39,7 +39,7 @@ function useLoader<T>(path: string | null, deps: unknown[] = []) {
 export function ControlBar() {
   const control = useStore((s) => s.control);
   const drawer = useStore((s) => s.drawer);
-  const { data: queue } = useLoader<{ drafts: unknown[]; waiting: unknown[] }>("/api/queue");
+  const n = useStore((s) => s.snapshot?.telegram.queue?.total ?? 0); // yagona manba: snapshot.queue
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -62,7 +62,6 @@ export function ControlBar() {
     }
   };
 
-  const n = queue ? queue.drafts.length + queue.waiting.length : 0;
   const open = (d: "queue" | "contacts" | "status") => setState({ drawer: drawer === d ? null : d, selected: null });
 
   return (

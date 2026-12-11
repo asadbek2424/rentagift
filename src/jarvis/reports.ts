@@ -3,6 +3,7 @@ import { sql, kvGet, kvSet } from "../db.js";
 import { groupDigest, type Digest } from "./groups.js";
 import { getSettings } from "./settings.js";
 import { jarvisEnabled } from "./brain.js";
+import { queueStats } from "../events.js";
 
 /** Kunlik hisobot: shaxsiy chatlar + har bir guruh (126 ta xabar · 8 muhim · 3 sizga savol · 2 taklif · 1 spam). */
 
@@ -21,9 +22,8 @@ export async function buildReport(): Promise<string> {
     SELECT
       (SELECT count(*)::int FROM messages WHERE direction='in' AND created_at > ${TODAY}) AS received,
       (SELECT count(DISTINCT chat_id)::int FROM messages WHERE direction='in' AND created_at > ${TODAY}) AS people,
-      (SELECT count(*)::int FROM messages WHERE direction='ai' AND created_at > ${TODAY}) AS replies,
-      (SELECT count(*)::int FROM drafts WHERE status='pending') AS drafts,
-      (SELECT count(*)::int FROM escalations WHERE status='open') AS open`);
+      (SELECT count(*)::int FROM messages WHERE direction='ai' AND created_at > ${TODAY}) AS replies`);
+  const q = await queueStats();
   const cats = await sql(
     `SELECT category, count(DISTINCT chat_id)::int AS n FROM messages
       WHERE direction='in' AND created_at > ${TODAY} AND category IS NOT NULL GROUP BY category`
@@ -41,8 +41,7 @@ export async function buildReport(): Promise<string> {
     `• ${p.received} ta xabar, ${p.people} kishidan\n` +
     `• ${cat("customer")} mijoz · ${cat("important")} muhim · ${cat("personal")} shaxsiy · ${cat("spam")} spam\n` +
     `• ARES ${p.replies} ta javob berdi` +
-    (p.drafts ? ` · 📝 ${p.drafts} ta qoralama tasdiq kutmoqda` : "") +
-    (p.open ? `\n• 📥 ${p.open} ta xabar sizni kutmoqda (/inbox)` : "");
+    (q.total ? `\n• 📥 Navbatda: ${q.total} (📝 ${q.drafts} tasdiq kutmoqda · 💬 ${q.waiting} javobingizni kutmoqda)` : "");
 
   if (tasks.length) {
     out += `\n\n📌 <b>Vazifalar</b>\n` + tasks
