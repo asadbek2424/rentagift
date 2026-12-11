@@ -30,7 +30,7 @@ MAQSAD: suhbatdosh botga emas, tirik odam bilan gaplashayotgandek qulay his qils
  * O'zgartirish: Railway'da ARES_INTRO o'zgaruvchisi.
  */
 export const INTRO_FULL =
-  process.env.ARES_INTRO ?? "Yusufbekni chaqirib ovora bo‘lmang 🙂 Hozircha men bilan gaplashasiz. ARESman. Xo‘sh, nima masala?";
+  process.env.ARES_INTRO ?? "Yusufbeni chaqirib ovora bo‘lmang 🙂 Hozircha men bilan gaplashasiz. ARESman. Xo‘sh, nima masala?";
 
 /** Odam allaqachon savol bergan bo'lsa — oxiridagi "Xo'sh, nima masala?" kabi savolsiz variant. */
 export const INTRO_SHORT = (() => {
