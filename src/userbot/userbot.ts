@@ -22,8 +22,9 @@ import { withIntro } from "../jarvis/style.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 const COOLDOWN_SEC = Number(process.env.USERBOT_COOLDOWN_SEC ?? 30); // bir guruhda javoblar orasidagi minimal vaqt
-const PER_CHAT_HOUR = Number(process.env.USERBOT_MAX_PER_CHAT_HOUR ?? 6);
-const GLOBAL_HOUR = Number(process.env.USERBOT_MAX_PER_HOUR ?? 25);
+const PER_CHAT_HOUR = Number(process.env.USERBOT_MAX_PER_CHAT_HOUR ?? 15);
+const GLOBAL_HOUR = Number(process.env.USERBOT_MAX_PER_HOUR ?? 40);
+const FOLLOWUP_COOLDOWN_SEC = 3; // ARES xabariga javob — davom etayotgan suhbat
 const OWNER_ACTIVE_MIN = 3; // siz shu guruhda oxirgi 3 daqiqada yozgan bo'lsangiz — ARES jim
 
 type Mode = "reply" | "notify" | "off";
@@ -53,6 +54,8 @@ export async function migrateUserbot() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS userbot_replies_idx ON userbot_replies (chat_id, created_at);
+    -- ARES akkauntingizdan yuborgan xabar id'si: uni "siz yozdingiz" deb hisoblamaslik uchun
+    ALTER TABLE userbot_replies ADD COLUMN IF NOT EXISTS msg_id BIGINT;
   `);
 }
 
@@ -134,20 +137,27 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   const text = m.text ?? "";
   void emitEvent("message_in", "telegram", "core", `👤 ${title}: ${fromName}: ${text}`);
 
-  // Siz reply qilgan xabaringiz — javob shu kontekstda yoziladi
+  // ARES shu guruhda akkauntingizdan yuborgan xabarlar (ularni "siz yozdingiz" deb hisoblamaymiz)
+  const aresIds = new Set(
+    (await sql(`SELECT msg_id FROM userbot_replies WHERE chat_id=$1 AND msg_id IS NOT NULL AND created_at > now() - interval '2 days'`, [chatId])).map((r) => Number(r.msg_id))
+  );
+
+  // Reply: sizning xabaringizgami yoki ARES'ning xabarigami?
   let ownerMessage: string | null = null;
+  let followUp = false;
   if (m.isReply) {
     const r = await m.getReplyMessage();
-    if (r?.out && r.text) ownerMessage = r.text;
+    if (r?.out && aresIds.has(r.id)) followUp = true; // ARES bilan suhbat davom etyapti
+    else if (r?.out && r.text) ownerMessage = r.text; // sizning asl xabaringizga javob
   }
 
   // Kontekst: oxirgi 20 xabar
   const recent = await client!.getMessages(m.peerId, { limit: 20 });
-  const ownerActive = recent.some((x) => x.out && Date.now() / 1000 - x.date < OWNER_ACTIVE_MIN * 60);
+  const ownerActive = recent.some((x) => x.out && !aresIds.has(x.id) && Date.now() / 1000 - x.date < OWNER_ACTIVE_MIN * 60);
   const context = recent
     .slice()
     .reverse()
-    .map((x) => `${x.out ? "Yusufbek (egasi)" : nameOf((x as any).sender)}: ${(x.text ?? "").slice(0, 400)}`)
+    .map((x) => `${x.out ? (aresIds.has(x.id) ? "ARES" : "Yusufbek (egasi)") : nameOf((x as any).sender)}: ${(x.text ?? "").slice(0, 400)}`)
     .join("\n");
 
   // Javob berish mumkinmi (limitlar va xavfsizlik)
@@ -156,7 +166,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   if ((await getMode()) === "off") reasons.push("avto-javob o'chiq");
   if (ownerActive) reasons.push("siz shu guruhda hozir faolsiz");
   const last = lastReplyAt.get(chatId) ?? 0;
-  if (Date.now() - last < COOLDOWN_SEC * 1000) reasons.push("juda tez-tez");
+  if (Date.now() - last < (followUp ? FOLLOWUP_COOLDOWN_SEC : COOLDOWN_SEC) * 1000) reasons.push("juda tez-tez");
   const [{ perChat, total }] = await sql(
     `SELECT count(*) FILTER (WHERE chat_id=$1)::int AS "perChat", count(*)::int AS total
        FROM userbot_replies WHERE created_at > now() - interval '1 hour'`,
@@ -165,12 +175,13 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   if (perChat >= PER_CHAT_HOUR) reasons.push(`shu guruhda soatlik limit (${PER_CHAT_HOUR})`);
   if (total >= GLOBAL_HOUR) reasons.push(`umumiy soatlik limit (${GLOBAL_HOUR})`);
 
-  const [{ introduced }] = await sql(
+  const [{ introduced: wasIntroduced }] = await sql(
     `SELECT EXISTS (SELECT 1 FROM userbot_replies WHERE chat_id=$1 AND user_id=$2 AND created_at > now() - interval '6 hours') AS introduced`,
     [chatId, senderId]
   );
 
-  const d = await groupDecide(title, context, ownerMessage ? "reply" : "mention", fromName, text, introduced, ownerMessage);
+  const introduced = wasIntroduced || followUp;
+  const d = await groupDecide(title, context, ownerMessage || followUp ? "reply" : "mention", fromName, text, introduced, ownerMessage);
   if (d.category === "spam") return;
 
   let sent: string | null = null;
@@ -179,8 +190,8 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
     if (reply && (await guardOutbound(bot, reply, title))) {
       lastReplyAt.set(chatId, Date.now());
       await sleep(3000 + Math.random() * 5000); // odamdek kechikish
-      await m.reply({ message: reply });
-      await sql(`INSERT INTO userbot_replies (chat_id, user_id, text) VALUES ($1,$2,$3)`, [chatId, senderId, reply]);
+      const out = await m.reply({ message: reply });
+      await sql(`INSERT INTO userbot_replies (chat_id, user_id, text, msg_id) VALUES ($1,$2,$3,$4)`, [chatId, senderId, reply, out?.id ?? null]);
       void emitEvent("reply", "core", "telegram", `👤 ${title}: ${fromName}ga javob (akkauntingizdan)`);
       sent = reply;
     }
@@ -190,7 +201,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   const kb = url ? new InlineKeyboard().url("↗️ Xabarga o'tish", url) : undefined;
   await bot.api.sendMessage(
     OWNER_ID,
-    `👤 <b>${esc(title)}</b> · ${ownerMessage ? "xabaringizga javob yozishdi" : "sizni belgilashdi"}\n\n` +
+    `👤 <b>${esc(title)}</b> · ${followUp ? "ARES bilan suhbat davom etyapti" : ownerMessage ? "xabaringizga javob yozishdi" : "sizni belgilashdi"}\n\n` +
       (ownerMessage ? `🗨 Sizning xabaringiz: <i>${esc(ownerMessage.slice(0, 300))}</i>\n` : "") +
       `👤 <b>${esc(fromName)}</b>: <i>${esc(text.slice(0, 800))}</i>\n\n📝 ${esc(d.owner_summary)}` +
       (sent
