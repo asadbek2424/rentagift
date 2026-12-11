@@ -31,6 +31,59 @@ Rejimni almashtirish: `/jarvis draft` yoki `/jarvis auto`.
 
 **Faqat siz uchun:** bot faqat `OWNER_ID` ga bo'ysunadi. Business ulanish ham faqat sizning akkauntingizdan qabul qilinadi: boshqa birov botni o'z akkauntiga ulasa, bot unga e'tibor bermaydi.
 
+## 🧠 Telegram Intelligence
+
+| Funksiya | Holat | Qanday ishlaydi |
+|---|---|---|
+| Auto Reply | ✅ | Qoralama yoki avto (`/jarvis draft`, `/jarvis auto`) |
+| Group Monitor | ✅ | Bot guruhga qo'shiladi (`/groups`) |
+| Contact Intelligence | ✅ | ARES har bir odam haqida xulosa yuritadi. Kartadagi **👤 Tanish · 🛒 Mijoz · 📏 Qoida** tugmalari bilan odamni belgilaysiz yoki unga alohida qoida berasiz |
+| Auto Translate | ✅ | O'zbekcha bo'lmagan xabarning tarjimasi kartada chiqadi |
+| Chat Summary | ✅ | `/summary` (guruh) yoki agentdan so'rash: "Ali bilan nima gaplashdik?" |
+| Smart Notifications | ✅ | Muhim, tushunarsiz va shaxsiy xabarlar sizga keladi, oddiylari kelmaydi |
+| Task Extractor | ✅ | "Ertaga 15:00 da uchrashamiz" kabi gaplar vazifa bo'lib saqlanadi |
+| Spam Detector | ✅ | Spamga javob berilmaydi, odam bloklanadi |
+| Smart Reminder | ✅ | Muddati bor vazifaga 30 daqiqa oldin eslatma qo'yiladi |
+| Voice Assistant | ❌ | Claude ovozni matnga aylantira olmaydi. Buning uchun alohida speech-to-text xizmati kerak |
+
+**`/settings`** — avtomatik javob qoidalari:
+- Tanishlarga: qoralama / avto / javob bermaydi
+- Muhim xabarda tasdiq: muhim va tushunarsiz xabar avto rejimda ham qoralama bo'ladi
+- Tarjima, vazifa ajratish: yoqish yoki o'chirish
+- Kunlik hisobot vaqti: 21:00 / 09:00 / 18:00 / o'chiq
+- Spamga javob: hech qachon
+
+**`/report`** — kunlik hisobotni hozir olish. Hisobot har kuni belgilangan vaqtda o'zi ham keladi.
+
+**Command Center** — botga oddiy so'z bilan yozasiz:
+- "Bugun menga yozgan muhim odamlarni ko'rsat"
+- "Guruhlardagi bugungi suhbatlarni tahlil qil"
+- "Ali bilan nima gaplashdik?" · "Alini mijoz deb belgila"
+- "Vazifalarimni ko'rsat"
+
+## 👥 Guruhlarda
+
+Telegram Business guruhlarda ishlamaydi. Shuning uchun guruhga **ARES botini o'zingiz qo'shasiz**.
+
+| Vaziyat | ARES |
+|---|---|
+| Sizni @mention qilishsa | Sizga darhol bildiradi (🔴/🟡 muhimligi bilan, "Xabarga o'tish" tugmasi bilan) |
+| Xabaringizga reply qilishsa | Sizga bildiradi |
+| Ismingizni aytib savol berishsa | Sizga bildiradi |
+| Oddiy suhbat | Jim turadi |
+| Uzun muhokama (har 40 xabarda) | Xulosa tayyorlaydi. Sizga aloqador narsa bo'lsa, yuboradi |
+| Muhim ma'lumot (sana, uchrashuv, deadline) | Shared Memory'ga saqlaydi |
+| Spam | Aniqlab, sizga bildiradi |
+
+**Rejimlar** (`/groups`): 🔔 **Bildirish** (standart, guruhga hech narsa yozmaydi) · 💬 **Javob ham** (guruhga ARES bot nomidan qisqa javob yozadi) · ⏹ **O'chiq**.
+`/summary` bilan istalgan payt guruh xulosasini olasiz.
+
+**Sozlash:**
+1. @BotFather → bot → **Bot Settings → Group Privacy → Turn off**. Busiz bot faqat o'zini belgilagan xabarlarni ko'radi.
+2. Botni guruhga **o'zingiz** qo'shing. Boshqa birov qo'shsa, bot guruhdan o'zi chiqib ketadi va sizga xabar beradi.
+
+Guruh xabarlari 14 kun saqlanadi, keyin avtomatik o'chiriladi. O'zingiz admin bo'lmagan guruhlarga bot qo'shishdan oldin guruh egasidan ruxsat so'rang.
+
 ## Telegram AI nima qiladi
 
 - Mijozlarga avtomatik javob beradi, faqat siz bergan **qoidalar** (`/rule`) va **tasdiqlangan ma'lumotlar** (`/fact`) asosida. Narx yoki va'dani o'zi o'ylab topmaydi.
@@ -47,8 +100,32 @@ Rejimni almashtirish: `/jarvis draft` yoki `/jarvis auto`.
 
 ## 🌌 3D Dashboard
 
-Botga `/dashboard` yozing. Bot shaxsiy havola beradi: `https://<railway-domen>/?token=...`.
-Havoladagi token brauzerda saqlanadi va manzil satridan o'chiriladi. Yangi havola olish uchun (eskisi ishlamay qoladi): `/dashboard reset`.
+Botga `/dashboard` yozing. Bot **5 daqiqa amal qiladigan, bir marta ishlaydigan** kirish havolasini beradi.
+Havolani ochganingizda brauzer 30 kunlik sessiya cookie'sini oladi (httpOnly, Secure, SameSite=Strict).
+Hamma qurilmalardan chiqarish: `/dashboard reset`.
+
+## 🎛 Boshqaruv paneli
+
+Dashboard'ning yuqori qismida:
+- **Avto-javob: YONIQ/O'CHIQ** — kill switch. O'chiq bo'lsa ARES hech kimga javob yubormaydi, guruhlarga ham.
+- **📥 Navbat** — tasdiq kutayotgan javoblar (Yuborish / Tahrirlab yuborish / Rad etish) va sizning javobingizni kutayotgan xabarlar.
+- **👥 Kontaktlar** — har bir odam uchun rejim: umumiy / ⚡ avto (oq ro'yxat) / 📝 tasdiq bilan / ⛔ hech qachon (qora ro'yxat).
+- **📊 Holat** — bugungi va oylik token sarfi, taxminiy $, oxirgi xatolar, uptime, Telegram ulanishi.
+
+Live Activity'dagi xabarni bossangiz, o'sha odam bilan butun suhbat ochiladi.
+
+## 🛡 Xavfsizlik
+
+- **Dashboard:** barcha `/api/*` so'rovlari va `/ws` faqat sessiya bilan ochiladi. POST so'rovlari va WebSocket uchun Origin tekshiriladi. Kirish havolasiga rate limit qo'yilgan: 15 daqiqada 5 ta xato urinish. CSP, HSTS va X-Frame-Options headerlari bor.
+- **Telegram AI (begonalar bilan gaplashadigan qism):** hech qanday tool'i yo'q: Bash yo'q, fayllar yo'q, agentlarga kirish yo'q. Kiruvchi xabar `<untrusted_message>` ichida beriladi.
+- **Chiqish filtri:** begonaga ketadigan har bir javob tekshiriladi. Ichida token, kalit, baza manzili, ichki yo'l yoki system prompt matni bo'lsa, javob yuborilmaydi va sizga ogohlantirish keladi.
+- **Shaxsiy agent:**
+  - Faqat `OWNER_ID` dan buyruq oladi.
+  - Agent jarayoniga `BOT_TOKEN` va `DATABASE_URL` berilmaydi.
+  - Fayllarni faqat workspace ichida o'qiydi. `/proc`, `.env`, `.claude` va `.ssh` qat'iy taqiqlangan.
+  - Bash har safar sizning tasdig'ingiz bilan ishlaydi.
+  - Agent boshqalar yozgan matnni yoki web sahifani o'qigandan keyin har bir yangi domenga `WebFetch` sizdan ruxsat so'raydi. Bu "secretlarni tashqariga yuborish" zanjirini uzadi.
+- **Loglar:** secretlar Railway loglariga `[REDACTED]` bo'lib yoziladi.
 
 | Element | Ma'nosi |
 |---|---|
@@ -61,7 +138,9 @@ Havoladagi token brauzerda saqlanadi va manzil satridan o'chiriladi. Yangi havol
 
 - **Yulduzni bossangiz:** kamera unga uchib boradi va o'ngda panel ochiladi. Panelda Live activity raqamlari, Connected modules, funksiyalar va so'nggi hodisalar bor.
 - **Boshqaruv:** sichqoncha bilan aylantirish va zoom. Bo'sh joyni bosish yoki `Esc` panelni yopadi.
-- **Demo:** `?demo=1` qo'shsangiz (yoki token bo'lmasa), sahna soxta ma'lumotlar bilan ishlaydi.
+- **Demo:** `?demo=1` qo'shsangiz, sahna soxta ma'lumotlar bilan ishlaydi va tepada "DEMO" yozuvi turadi.
+- **Sifat:** headerdagi FPS tugmasi bilan Yuqori yoki Past rejimni tanlaysiz. Past rejimda zarrachalar soni taxminan 3 barobar kam va bloom o'chiq. Telefonda avtomatik Past rejim yoqiladi.
+- **Panellar:** Live activity va Agentlar ro'yxatini yig'ib qo'yish mumkin. Holati brauzerda saqlanadi.
 
 Hodisalar (`events` jadvali): `message_in`, `reply`, `notify`, `spam`, `task`, `delegate`, `agent_done`, `result`, `memory`, `reminder`.
 
@@ -83,6 +162,8 @@ cd dashboard && npm i && npm run dev  # 3D sahna (5173 port, /api va /ws backend
 | `/fact <matn>` | Ma'lumot. Masalan: `/fact Landing sayt — 300$ dan, 5-7 kun` |
 | `/rules` · `/delrule <id>` | Ro'yxat va o'chirish |
 | `/inbox` | Hal qilinmagan muhim xabarlar |
+| `/settings` · `/report` | Javob qoidalari va kunlik hisobot |
+| `/groups` · `/summary` | Guruhlar rejimi va xulosasi |
 | `/dashboard` · `/dashboard reset` | 3D dashboard havolasi |
 | `/memory` · `/new` · `/stop` | Shaxsiy agent buyruqlari |
 
@@ -142,6 +223,8 @@ Ulangandan keyin bot sizga `🔗 ARES akkauntingizga ulandi` deb yozadi. So'ng `
 | `messages` | Yozishmalar tarixi (in / ai / owner) va toifasi |
 | `drafts` | Javob qoralamalari (pending / sent / edited / rejected / superseded) |
 | `escalations` | Sizga yetkazilgan xabarlar (open / done) |
+| `tasks` | Xabarlardan ajratilgan vazifalar |
+| `groups` · `group_messages` | Guruhlar va ularning xabarlari (14 kun) |
 | `events` | 3D dashboard hodisalari (30 kun saqlanadi) |
 | `kv` | Sozlamalar: ARES rejimi, business ulanish, agent sessiyasi |
 

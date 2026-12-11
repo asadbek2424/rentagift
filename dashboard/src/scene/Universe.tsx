@@ -21,7 +21,9 @@ function CameraRig() {
     const c = controls.current;
     if (!c) return;
     if (!selected) {
-      c.setLookAt(HOME.pos.x, HOME.pos.y, HOME.pos.z, 0, 0, 0, true);
+      // Tor (telefon) ekranda butun koinot sig'ishi uchun uzoqroqdan
+      const k = Math.max(1, Math.min(1.9, 1.25 / Math.max(0.4, window.innerWidth / window.innerHeight)));
+      c.setLookAt(HOME.pos.x * k, HOME.pos.y * k, HOME.pos.z * k, 0, 0, 0, true);
       c.setFocalOffset(0, 0, 0, true);
       return;
     }
@@ -37,7 +39,9 @@ function CameraRig() {
     }
     c.setLookAt(eye.x, eye.y, eye.z, p.x, p.y, p.z, true);
     // o'ng tomonda panel bor — yulduzni ekranning chap-markaziga suramiz
-    c.setFocalOffset(selected === "core" ? 2.4 : 1.5, 0, 0, true);
+    // Telefonda panel pastda — siljitish kerak emas
+    const narrow = window.innerWidth < 860;
+    c.setFocalOffset(narrow ? 0 : selected === "core" ? 2.4 : 1.5, narrow ? -1.2 : 0, 0, true);
   }, [selected]);
 
   useFrame((_, dt) => {
@@ -59,15 +63,31 @@ function CameraRig() {
   );
 }
 
+/** FPS o'lchagich: har 1 soniyada o'rtacha kadr tezligi. */
+function FpsMeter() {
+  const acc = useRef({ frames: 0, t: 0 });
+  useFrame((_, dt) => {
+    acc.current.frames++;
+    acc.current.t += dt;
+    if (acc.current.t >= 1) {
+      setState({ fps: Math.round(acc.current.frames / acc.current.t) });
+      acc.current = { frames: 0, t: 0 };
+    }
+  });
+  return null;
+}
+
 function PulseLayer() {
   const pulses = useStore((s) => s.pulses);
   return <Pulses pulses={pulses} />;
 }
 
 export function Universe() {
+  const low = useStore((s) => s.quality === "low");
   return (
     <Canvas
-      dpr={[1, 2]}
+      key={low ? "low" : "high"}
+      dpr={low ? [1, 1.25] : [1, 2]}
       camera={{ position: HOME.pos.toArray(), fov: 50, near: 0.1, far: 600 }}
       gl={{ antialias: false, powerPreference: "high-performance" }}
       onPointerMissed={() => setState({ selected: null })}
@@ -75,16 +95,20 @@ export function Universe() {
       <color attach="background" args={["#02030a"]} />
       <fog attach="fog" args={["#02030a", 40, 160]} />
       <CameraRig />
-      <Background />
+      <FpsMeter />
+      <Background low={low} />
       <Links />
       {AGENTS.map((a) => (
         <AgentNode key={a.id} agent={a} />
       ))}
       <PulseLayer />
-      <EffectComposer multisampling={0}>
-        <Bloom mipmapBlur intensity={0.95} luminanceThreshold={0.16} luminanceSmoothing={0.3} radius={0.75} />
-        <Vignette offset={0.25} darkness={0.75} />
-      </EffectComposer>
+      {/* Past sifatda bloom o'chiq */}
+      {!low && (
+        <EffectComposer multisampling={0}>
+          <Bloom mipmapBlur intensity={0.6} luminanceThreshold={0.3} luminanceSmoothing={0.35} radius={0.7} />
+          <Vignette offset={0.25} darkness={0.75} />
+        </EffectComposer>
+      )}
     </Canvas>
   );
 }

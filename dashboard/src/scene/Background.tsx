@@ -16,12 +16,12 @@ const gauss = (r: () => number) => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.c
 const STAR_COLORS = ["#ffffff", "#cfe3ff", "#9cc8ff", "#d7c2ff", "#ffe6c7"].map((c) => new THREE.Color(c));
 
 /** 1) Uzoq yulduzlar sferasi + galaktika lentasi. */
-function StarField() {
+function StarField({ low }: { low: boolean }) {
   const mat = useRef<THREE.ShaderMaterial>(null);
   const dpr = useThree((s) => s.viewport.dpr);
   const geo = useMemo(() => {
     const r = rng(7);
-    const N = 6000;
+    const N = low ? 1800 : 6000;
     const pos = new Float32Array(N * 3);
     const size = new Float32Array(N);
     const phase = new Float32Array(N);
@@ -56,7 +56,7 @@ function StarField() {
     g.setAttribute("aPhase", new THREE.BufferAttribute(phase, 1));
     g.setAttribute("aColor", new THREE.BufferAttribute(col, 3));
     return g;
-  }, []);
+  }, [low]);
   const uniforms = useMemo(() => ({ uTime: { value: 0 }, uPixelRatio: { value: dpr } }), [dpr]);
   useFrame(({ clock }) => {
     if (mat.current) mat.current.uniforms.uTime.value = clock.elapsedTime;
@@ -77,7 +77,7 @@ function StarField() {
 }
 
 /** 2) Neyron to'r: har agent atrofida rangli chang nuqtalari va ularni bog'lovchi ingichka chiziqlar. */
-function NeuralWeb() {
+function NeuralWeb({ low }: { low: boolean }) {
   const mat = useRef<THREE.ShaderMaterial>(null);
   const dpr = useThree((s) => s.viewport.dpr);
 
@@ -90,7 +90,7 @@ function NeuralWeb() {
     for (const a of AGENTS) {
       const center = new THREE.Vector3(...a.position);
       const color = new THREE.Color(a.color);
-      const n = a.id === "core" ? 260 : 120;
+      const n = a.id === "core" ? (low ? 90 : 260) : low ? 40 : 120;
       const spread = a.id === "core" ? 2.6 : 1.7;
       for (let i = 0; i < n; i++) {
         const v = new THREE.Vector3(gauss(r), gauss(r) * 0.55, gauss(r)).multiplyScalar(spread * (0.5 + r() * 0.6));
@@ -100,7 +100,7 @@ function NeuralWeb() {
       }
     }
     // agentlar orasidagi bo'shliqni to'ldiruvchi "filament"lar
-    for (let i = 0; i < 700; i++) {
+    for (let i = 0; i < (low ? 200 : 700); i++) {
       const a = AGENTS[1 + Math.floor(r() * (AGENTS.length - 1))];
       const end = new THREE.Vector3(...a.position);
       const t = r();
@@ -150,7 +150,7 @@ function NeuralWeb() {
     lg.setAttribute("position", new THREE.Float32BufferAttribute(seg, 3));
     lg.setAttribute("color", new THREE.Float32BufferAttribute(segCol, 3));
     return { points: pg, lines: lg };
-  }, []);
+  }, [low]);
 
   const uniforms = useMemo(() => ({ uTime: { value: 0 }, uPixelRatio: { value: dpr } }), [dpr]);
   useFrame(({ clock }) => {
@@ -217,12 +217,12 @@ function CoreFilaments() {
   );
 }
 
-export function Background() {
+export function Background({ low = false }: { low?: boolean }) {
   return (
     <>
-      <StarField />
-      <CoreFilaments />
-      <NeuralWeb />
+      <StarField low={low} />
+      {!low && <CoreFilaments />}
+      <NeuralWeb low={low} />
     </>
   );
 }

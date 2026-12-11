@@ -3,8 +3,10 @@ import { AnimatePresence, motion } from "framer-motion";
 import { AGENTS, AGENT_MAP } from "../lib/agents";
 import { setState, useStore } from "../lib/store";
 import { KIND_LABEL, clock } from "./format";
+import { ControlBar } from "./Control";
+import { savePref } from "../lib/prefs";
 
-const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO" } as const;
+const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO — soxta ma'lumot", locked: "KIRISH KERAK" } as const;
 
 export function Header() {
   const link = useStore((s) => s.link);
@@ -29,17 +31,35 @@ export function Header() {
           <i />
           {LINK_LABEL[link]}
         </span>
+        <ControlBar />
       </div>
       <div className="stats">
         <Stat label="Bugun keldi" value={tg?.received} />
         <Stat label="AI javob" value={tg?.replies} />
-        <Stat label="Kutilmoqda" value={tg?.pending} warn={(tg?.pending ?? 0) > 0} />
+        <Stat label="Navbatda" value={tg?.queue?.total} warn={(tg?.queue?.total ?? 0) > 0} />
+        <QualityToggle />
         <div className="stat clock">
           <b>{clock(now.toISOString())}</b>
           <span>Toshkent</span>
         </div>
       </div>
     </header>
+  );
+}
+
+function QualityToggle() {
+  const quality = useStore((s) => s.quality);
+  const fps = useStore((s) => s.fps);
+  const toggle = () => {
+    const q = quality === "high" ? "low" : "high";
+    savePref("quality", q);
+    setState({ quality: q });
+  };
+  return (
+    <button className={`stat quality ${fps && fps < 30 ? "warn" : ""}`} onClick={toggle} title="Grafika sifatini almashtirish">
+      <b>{fps || "—"} FPS</b>
+      <span>Sifat: {quality === "high" ? "Yuqori" : "Past"}</span>
+    </button>
   );
 }
 
@@ -55,12 +75,22 @@ function Stat({ label, value, warn }: { label: string; value?: number; warn?: bo
 /** Pastki chap: jonli hodisalar oqimi. */
 export function ActivityFeed() {
   const events = useStore((s) => s.events);
+  const collapsed = useStore((s) => s.feedCollapsed);
+  const toggle = () => {
+    savePref("feedCollapsed", !collapsed);
+    setState({ feedCollapsed: !collapsed });
+  };
   return (
-    <section className="feed">
-      <h3>
-        <i className="live-dot" />
-        Live activity
-      </h3>
+    <section className={`feed ${collapsed ? "collapsed" : ""}`}>
+      <button className="panel-toggle" onClick={toggle} aria-expanded={!collapsed}>
+        <h3>
+          <i className="live-dot" />
+          Live activity
+          {collapsed && events[0] ? <span className="peek">{events[0].text}</span> : null}
+        </h3>
+        <span className="chev">{collapsed ? "▴" : "▾"}</span>
+      </button>
+      {!collapsed && (
       <ul>
         <AnimatePresence initial={false}>
           {events.slice(0, 7).map((e) => {
@@ -73,7 +103,8 @@ export function ActivityFeed() {
                 animate={{ opacity: 1, x: 0, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.35 }}
-                onClick={() => setState({ selected: e.from })}
+                onClick={() => (e.chatId ? setState({ convo: e.chatId }) : setState({ selected: e.from }))}
+                title={e.chatId ? "To'liq suhbatni ochish" : e.text}
               >
                 <span className="dot" style={{ background: a.color, boxShadow: `0 0 8px ${a.color}` }} />
                 <div>
@@ -90,6 +121,7 @@ export function ActivityFeed() {
         </AnimatePresence>
         {events.length === 0 && <li className="empty">Hodisalar kutilmoqda…</li>}
       </ul>
+      )}
     </section>
   );
 }
@@ -97,16 +129,34 @@ export function ActivityFeed() {
 /** Pastki o'ng: agentlar ro'yxati (bosilsa tanlanadi) va elementlar ma'nosi. */
 export function Legend() {
   const selected = useStore((s) => s.selected);
+  const status = useStore((s) => s.snapshot?.status);
+  const drawer = useStore((s) => s.drawer);
+  const collapsed = useStore((s) => s.legendCollapsed);
   const [open, setOpen] = useState(false);
+  const toggle = () => {
+    savePref("legendCollapsed", !collapsed);
+    setState({ legendCollapsed: !collapsed });
+  };
   return (
-    <section className={`legend ${selected ? "shifted" : ""}`}>
+    <section className={`legend ${selected || drawer ? "shifted" : ""} ${collapsed ? "collapsed" : ""}`}>
+      <button className="panel-toggle" onClick={toggle} aria-expanded={!collapsed}>
+        <h3>Agentlar</h3>
+        <span className="chev">{collapsed ? "▴" : "▾"}</span>
+      </button>
+      {!collapsed && (
+      <>
       <div className="agents">
         {AGENTS.map((a) => (
-          <button key={a.id} className={selected === a.id ? "on" : ""} onClick={() => setState({ selected: a.id })}>
+          <button
+            key={a.id}
+            className={`${selected === a.id ? "on" : ""} ${status?.[a.id]?.state === "not_configured" ? "dim" : ""}`}
+            onClick={() => setState({ selected: a.id })}
+            title={status?.[a.id]?.reason}
+          >
             <span className="dot" style={{ background: a.color, boxShadow: `0 0 8px ${a.color}` }} />
             <span>
               <b>{a.name}</b>
-              <small>{a.subtitle}</small>
+              <small>{status?.[a.id]?.state === "not_configured" ? "⚠️ ulanmagan" : a.subtitle}</small>
             </span>
           </button>
         ))}
@@ -132,6 +182,28 @@ export function Legend() {
           </motion.table>
         )}
       </AnimatePresence>
+      </>
+      )}
     </section>
+  );
+}
+
+/** Sessiya yo'q — hech qanday ma'lumot ko'rsatilmaydi. */
+export function LockScreen() {
+  const link = useStore((s) => s.link);
+  if (link !== "locked") return null;
+  return (
+    <div className="lock">
+      <div className="lock-card">
+        <div className="logo big">
+          <span />
+        </div>
+        <h2>ARES</h2>
+        <p>Dashboard faqat egasi uchun.</p>
+        <p className="muted">
+          Telegram botga <b>/dashboard</b> yozing — 5 daqiqalik, bir martalik kirish havolasi keladi.
+        </p>
+      </div>
+    </div>
   );
 }

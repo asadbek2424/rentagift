@@ -5,51 +5,55 @@ import { Icon } from "./Icon";
 import { timeAgo, KIND_LABEL } from "./format";
 
 type Metric = [string, string | number];
-type Module = [string, "ok" | "pending" | "off"];
+type Module = [string, "ok" | "pending" | "off", string?];
 
 function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules: Module[] } {
   const tg = s?.telegram;
   const a = s?.agents[id];
   const dbOk: Module[1] = s ? "ok" : "pending";
+  const hasSub = Boolean(s?.core.subscription);
+  const sub: Module = ["Claude Pro (Agent SDK)", hasSub ? "ok" : "off", hasSub ? undefined : "CLAUDE_CODE_OAUTH_TOKEN yo'q"];
   const base: Metric[] = [
     ["Topshiriqlar (24 soat)", a?.tasks_24h ?? 0],
     ["Jami topshiriqlar", a?.tasks ?? 0],
-    ["Oxirgi faollik", a?.last_active ? timeAgo(a.last_active) : "—"],
+    ["Oxirgi faollik", a?.last_active ? timeAgo(a.last_active) : "hali ishlamagan"],
   ];
 
   switch (id) {
     case "telegram":
       return {
         metrics: [
-          ["Status", tg?.connected ? (tg.mode === "on" ? "Online" : "Pauza") : "Ulanmagan"],
           ["Qabul qilingan (bugun)", tg?.received ?? 0],
           ["AI javoblari (bugun)", tg?.replies ?? 0],
-          ["Tasdiq kutmoqda", tg?.drafts ?? 0],
-          ["Kutilayotgan", tg?.pending ?? 0],
+          ["Navbatda", tg?.queue?.total ?? 0],
+          ["Kontaktlar", tg?.contacts ?? 0],
           ["Spam bloklangan", tg?.spam ?? 0],
+          ["Javob rejimi", tg?.mode === "off" ? "o'chiq" : tg?.replyMode === "auto" ? "avto" : "qoralama"],
         ],
         modules: [
-          ["Telegram Business", tg?.connected ? (tg.canReply ? "ok" : "pending") : "off"],
-          [tg?.replyMode === "auto" ? "Javob: avto" : "Javob: qoralama (Pro)", "ok"],
-          ["Personal Memory", dbOk],
-          ["Notification System", "ok"],
+          ["Telegram Business", tg?.connected ? (tg.canReply ? "ok" : "pending") : "off", tg?.connected ? (tg.canReply ? undefined : "Javob ruxsati yo'q") : "Ulanmagan"],
+          ["AI", tg?.aiKey || hasSub ? "ok" : "off", tg?.aiKey ? "API key" : hasSub ? "Pro obuna" : "Token yo'q"],
+          ["Shared Memory", dbOk],
+          ["Chiqish filtri", "ok"],
         ],
       };
-    case "core":
+    case "core": {
+      const subs = s?.core.subagents ?? [];
       return {
         metrics: [
-          ["Topshiriqlar (24 soat)", a?.tasks_24h ?? 0],
-          ["Jami topshiriqlar", a?.tasks ?? 0],
-          ["Subagentlar", 6],
+          ["Sizning topshiriqlaringiz (24 soat)", a?.tasks_24h ?? 0],
+          ["AI chaqiruvlari (24 soat)", s?.core.processed_24h ?? 0],
+          ["Subagentlar", subs.length],
           ["Oxirgi faollik", a?.last_active ? timeAgo(a.last_active) : "—"],
         ],
         modules: [
-          ["Claude Agent SDK", s?.core.subscription ? "ok" : "off"],
+          sub,
           ["Shared Memory", dbOk],
-          ["Telegram AI", tg?.connected ? "ok" : "pending"],
-          ["Tasdiqlash (Bash)", "ok"],
+          ["Telegram AI", tg?.connected ? "ok" : "pending", tg?.connected ? undefined : "Business ulanmagan"],
+          ["Bash — faqat tasdiq bilan", "ok"],
         ],
       };
+    }
     case "memory":
       return {
         metrics: [
@@ -58,30 +62,26 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
           ["ARES qoidalari", tg?.rules ?? 0],
           ["Oxirgi yozuv", a?.last_active ? timeAgo(a.last_active) : "—"],
         ],
-        modules: [
-          ["PostgreSQL", dbOk],
-          ["ARES Core", "ok"],
-          ["Telegram AI", tg?.connected ? "ok" : "pending"],
-        ],
+        modules: [["PostgreSQL", dbOk], ["ARES Core", hasSub ? "ok" : "pending"]],
       };
     default: {
       const extra: Record<string, Module[]> = {
-        developer: [["Workspace", "ok"], ["Git", "ok"], ["Bash (tasdiq bilan)", "ok"]],
-        research: [["Web Search", "ok"], ["Web Fetch", "ok"]],
-        computer: [["Bash (tasdiq bilan)", "ok"], ["Fayl tizimi", "ok"]],
-        business: [["ARES Inbox", "ok"], ["Statistika", "ok"]],
-        secretary: [["Eslatmalar", "ok"], ["Kalendar", "pending"]],
-        security: [["Read-only rejim", "ok"], ["CVE qidiruv", "ok"]],
+        developer: [["Workspace (fayllar)", "ok"], ["Bash — tasdiq bilan", "ok"]],
+        research: [["Web Search", "ok"], ["Web Fetch — ishonchsiz manbadan keyin tasdiq bilan", "ok"]],
+        computer: [["Bash — tasdiq bilan", "ok"], ["Fayllar — faqat workspace", "ok"]],
+        business: [["Telegram ma'lumotlari", "ok"]],
+        secretary: [["Eslatmalar", "ok"], ["Kalendar", "off", "Google Calendar integratsiyasi hali qo'shilmagan"]],
+        security: [["Faqat o'qish rejimi", "ok"]],
       };
-      return { metrics: base, modules: [["ARES Core", "ok"], ["Shared Memory", dbOk], ...(extra[id] ?? [])] };
+      return { metrics: base, modules: [sub, ["Shared Memory", dbOk], ...(extra[id] ?? [])] };
     }
   }
 }
 
-const MODULE_LABEL = { ok: "Connected", pending: "Pending", off: "Off" } as const;
+const MODULE_LABEL = { ok: "Ulangan", pending: "Kutilmoqda", off: "Ulanmagan" } as const;
 
 export function AgentPanel() {
-  const selected = useStore((s) => s.selected);
+  const selected = useStore((s) => (s.drawer ? null : s.selected));
   const snapshot = useStore((s) => s.snapshot);
   const events = useStore((s) => s.events);
   const activity = useStore((s) => (s.selected ? s.activity[s.selected] : undefined));
@@ -126,15 +126,15 @@ function PanelBody({
 }) {
   const a = AGENT_MAP[id];
   const { metrics, modules } = details(id, snapshot);
-  const disconnected = offline || (id === "telegram" && snapshot && !snapshot.telegram.connected);
-  const status = disconnected ? "OFFLINE" : working ? "WORKING" : "ACTIVE";
+  const st = snapshot?.status?.[id];
+  const status = offline ? "OFFLINE" : st?.state === "not_configured" ? "ULANMAGAN" : working || st?.state === "active" ? "ACTIVE" : "IDLE";
   const mine = events.filter((e) => e.from === id || e.to === id).slice(0, 6);
 
   return (
     <>
       <header className="panel-head">
         <span className="kicker">{a.kicker}</span>
-        <span className={`badge ${status.toLowerCase()}`}>
+        <span className={`badge ${status === "ACTIVE" ? "working" : status === "IDLE" ? "idle" : "offline"}`} title={st?.reason}>
           <i />
           {status}
         </span>
@@ -152,6 +152,12 @@ function PanelBody({
           <p>{a.subtitle}</p>
         </div>
       </div>
+      {st?.state === "not_configured" && <p className="reason">⚠️ {st.reason}</p>}
+      {id === "core" && snapshot && (
+        <p className="note">
+          Subagentlar: {snapshot.core.subagents.join(", ")}. Telegram AI va Memory — alohida modullar.
+        </p>
+      )}
 
       <section>
         <h3>Live activity</h3>
@@ -168,10 +174,13 @@ function PanelBody({
       <section>
         <h3>Connected modules</h3>
         <ul className="modules">
-          {modules.map(([name, st]) => (
+          {modules.map(([name, ms, why]) => (
             <li key={name}>
-              <span>{name}</span>
-              <span className={`chip ${st}`}>{MODULE_LABEL[st]}</span>
+              <span>
+                {name}
+                {why && <small className="why">{why}</small>}
+              </span>
+              <span className={`chip ${ms}`}>{MODULE_LABEL[ms]}</span>
             </li>
           ))}
         </ul>

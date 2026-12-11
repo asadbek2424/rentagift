@@ -21,9 +21,12 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
   const ring = useRef<THREE.Mesh>(null);
   const [hover, setHover] = useState(false);
   const selected = useStore((s) => s.selected === agent.id);
+  // Sozlanmagan agent — kulrang va xira
+  const dim = useStore((s) => s.snapshot?.status?.[agent.id]?.state === "not_configured");
+  const tint = dim ? "#5d6677" : agent.color;
 
   const seed = useMemo(() => Math.random() * 6.28, []);
-  const color = useMemo(() => new THREE.Color(agent.color), [agent.color]);
+  const color = useMemo(() => new THREE.Color(tint), [tint]);
   const sats = useMemo(
     () =>
       agent.functions.map((name, i) => ({
@@ -45,11 +48,12 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
 
     if (glow.current) {
       glow.current.uniforms.uTime.value = t;
-      glow.current.uniforms.uIntensity.value = (isCore ? 1.0 : 0.95) + breathe * 0.18 + boost * 0.9 + (hover || selected ? 0.35 : 0);
+      glow.current.uniforms.uIntensity.value =
+        ((isCore ? 0.62 : 0.9) + breathe * 0.12 + boost * 0.9 + (hover || selected ? 0.35 : 0)) * (dim ? 0.35 : 1);
     }
     if (glow2.current) {
       glow2.current.uniforms.uTime.value = -t * 0.7;
-      glow2.current.uniforms.uIntensity.value = 0.35 + breathe * 0.12 + boost * 0.4;
+      glow2.current.uniforms.uIntensity.value = 0.22 + breathe * 0.08 + boost * 0.3;
     }
     const s = 1 + breathe * 0.04 + act * 0.18;
     body.current?.scale.setScalar(s);
@@ -94,7 +98,7 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
       {/* yorqin yadro */}
       <mesh ref={body}>
         <sphereGeometry args={[r, 32, 32]} />
-        <meshBasicMaterial color={color.clone().lerp(new THREE.Color("#ffffff"), 0.55)} toneMapped={false} />
+        <meshBasicMaterial color={color.clone().lerp(new THREE.Color("#ffffff"), isCore ? 0.35 : 0.55)} toneMapped={false} />
       </mesh>
 
       {isCore && (
@@ -104,13 +108,13 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
         </mesh>
       )}
 
-      <Glow ref={glow} color={agent.color} size={agent.size * (isCore ? 7.5 : 6.5)} rays={isCore ? 1.1 : 0.8} seed={seed} />
-      {isCore && <Glow ref={glow2} color="#8a6bff" size={agent.size * 10} rays={0.4} seed={seed + 0.4} />}
+      <Glow ref={glow} color={tint} size={agent.size * (isCore ? 5.4 : 6)} rays={isCore ? 0.8 : 0.7} seed={seed} />
+      {isCore && <Glow ref={glow2} color="#8a6bff" size={agent.size * 8.5} rays={0.3} seed={seed + 0.4} />}
 
       {/* tanlanganda halqa */}
       <mesh ref={ring} rotation={[Math.PI / 2, 0, 0]}>
         <torusGeometry args={[agent.size * 1.55, 0.012, 8, 96]} />
-        <meshBasicMaterial color={agent.color} transparent opacity={0} toneMapped={false} />
+        <meshBasicMaterial color={tint} transparent opacity={0} toneMapped={false} />
       </mesh>
 
       {/* funksiyalar — kichik yulduzlar */}
@@ -122,7 +126,7 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
                 <sphereGeometry args={[st.size * 0.07, 12, 12]} />
                 <meshBasicMaterial color="#ffffff" toneMapped={false} />
               </mesh>
-              <Glow color={agent.color} size={st.size * 1.6} rays={0.5} seed={st.angle} />
+              <Glow color={tint} size={st.size * 1.6} intensity={dim ? 0.35 : 1} rays={0.5} seed={st.angle} />
               {selected && (
                 <Html center style={{ pointerEvents: "none" }} zIndexRange={[10, 0]}>
                   <div className="sat-label">{st.name}</div>
@@ -139,9 +143,10 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
         style={{ pointerEvents: "none" }}
         zIndexRange={[20, 0]}
       >
-        <div className={`node-label ${hover || selected ? "on" : ""}`}>
-          <span className="dot" style={{ background: agent.color, boxShadow: `0 0 8px ${agent.color}` }} />
+        <div className={`node-label ${hover || selected ? "on" : ""} ${dim ? "dim" : ""}`}>
+          <span className="dot" style={{ background: tint, boxShadow: `0 0 8px ${tint}` }} />
           {agent.name}
+          {dim && <small> · ulanmagan</small>}
         </div>
       </Html>
     </group>

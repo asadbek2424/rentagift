@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { AgentId } from "./agents";
+import { isMobile, loadPref } from "./prefs";
 
 export type EventKind =
   | "message_in"
@@ -13,7 +14,7 @@ export type EventKind =
   | "memory"
   | "reminder";
 
-export type AresEvent = { id: number; ts: string; kind: EventKind; from: AgentId; to: AgentId; text: string };
+export type AresEvent = { id: number; ts: string; kind: EventKind; from: AgentId; to: AgentId; text: string; chatId?: number | null };
 
 export type Snapshot = {
   ts: string;
@@ -23,24 +24,25 @@ export type Snapshot = {
     mode: string;
     aiKey: boolean;
     replyMode?: "auto" | "draft";
-    drafts?: number;
+    /** Yagona "Navbat": tasdiq kutayotgan qoralamalar + javobingizni kutayotgan xabarlar */
+    queue: { drafts: number; waiting: number; total: number };
     received: number;
     replies: number;
-    pending: number;
     contacts: number;
     spam: number;
     memory: number;
     reminders: number;
     rules: number;
   };
-  core: { subscription: boolean };
+  core: { subscription: boolean; subagents: string[]; processed_24h: number };
+  status: Record<string, { state: "active" | "idle" | "not_configured"; reason?: string }>;
   agents: Record<string, { tasks: number; tasks_24h: number; last_active: string | null }>;
   recent: AresEvent[];
 };
 
 export type Pulse = { id: number; from: AgentId; to: AgentId; color: string; born: number };
 
-export type Link = "connecting" | "live" | "offline" | "demo";
+export type Link = "connecting" | "live" | "offline" | "demo" | "locked";
 
 type State = {
   snapshot: Snapshot | null;
@@ -51,6 +53,19 @@ type State = {
   selected: AgentId | null;
   hovered: AgentId | null;
   link: Link;
+  /** Boshqaruv oynasi: qaysi bo'lim ochiq */
+  drawer: "queue" | "contacts" | "status" | null;
+  /** To'liq suhbat oynasi ochilgan kontakt */
+  convo: number | null;
+  /** Kill switch holati */
+  control: { enabled: boolean; replyMode: "auto" | "draft"; canAuto: boolean } | null;
+  /** Har bir hodisada oshadi — ochiq ro'yxatlar yangilanishi uchun */
+  tick: number;
+  /** Grafika sifati: mobilda standart "low" */
+  quality: "high" | "low";
+  fps: number;
+  feedCollapsed: boolean;
+  legendCollapsed: boolean;
 };
 
 let state: State = {
@@ -61,6 +76,14 @@ let state: State = {
   selected: null,
   hovered: null,
   link: "connecting",
+  drawer: null,
+  convo: null,
+  control: null,
+  tick: 0,
+  quality: loadPref<"high" | "low">("quality", isMobile() ? "low" : "high"),
+  fps: 0,
+  feedCollapsed: loadPref("feedCollapsed", isMobile()),
+  legendCollapsed: loadPref("legendCollapsed", isMobile()),
 };
 
 const listeners = new Set<() => void>();
@@ -99,6 +122,6 @@ export function pushEvent(ev: AresEvent) {
     if (ev.from !== ev.to) {
       pulses.push({ id: ++pulseId, from: ev.from, to: ev.to, color: PULSE_COLOR[ev.kind] ?? "#ffffff", born: now });
     }
-    return { events: [ev, ...s.events].slice(0, 60), activity, pulses };
+    return { events: [ev, ...s.events].slice(0, 60), activity, pulses, tick: s.tick + 1 };
   });
 }
