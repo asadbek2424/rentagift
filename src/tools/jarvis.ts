@@ -4,6 +4,7 @@ import { sql } from "../db.js";
 import { untrusted } from "../security.js";
 import { hqPost, getHq, SECTION_IDS, type Section } from "../hq/hq.js";
 import { emitEvent } from "../events.js";
+import { userbotGroups, userbotHistory } from "../userbot/userbot.js";
 
 /** Boshqa odamlar yozgan matnni qaytaradigan tool'lar — natijasi <untrusted_data> ichida beriladi. */
 const UNTRUSTED = new Set(["telegram_people", "contact_profile", "group_messages", "jarvis_conversation", "jarvis_inbox"]);
@@ -188,6 +189,28 @@ export const jarvisServer = createSdkMcpServer({
         return text(`${p.created ? "Qo'shildi" : "Yangilandi"}: ${name} (#${p.id})`);
       }
     ),
+    tool(
+      "tg_group_history",
+      "Yusufbekning akkaunti a'zo bo'lgan Telegram guruhidagi oxirgi xabarlarni o'qish (userbot orqali, admin shart emas). chat — guruh nomi (qismi ham bo'ladi) yoki id. to_owner_only=true — faqat Yusufbekka qaratilganlar (reply yoki @mention). 'Kim menga nima dedi', 'kim sokindi', 'guruhda nima gap' kabi savollar uchun.",
+      { chat: z.string().min(1).max(100), limit: z.number().int().min(10).max(500).default(200), to_owner_only: z.boolean().default(false) },
+      async ({ chat, limit, to_owner_only }) => {
+        try {
+          const r = await userbotHistory(chat, limit, to_owner_only);
+          if (!r.found) return text(`"${chat}" nomli guruh topilmadi. Akkaunt a'zo bo'lgan guruhlar: ${r.groups.slice(0, 40).join(", ") || "yo'q"}`);
+          return text(untrusted("telegram_group", JSON.stringify(r)));
+        } catch (e: any) {
+          return text(`Userbot orqali o'qib bo'lmadi: ${e?.message ?? e}. Userbot ulanmagan bo'lsa — TG_SESSION kerak (npm run tg:login).`);
+        }
+      }
+    ),
+    tool("tg_groups", "Yusufbekning akkaunti a'zo bo'lgan guruhlar ro'yxati (userbot orqali). query — nom bo'yicha qidiruv.", { query: z.string().max(100).default("") }, async ({ query }) => {
+      try {
+        const g = await userbotGroups(query);
+        return text(g.length ? untrusted("telegram_group", g.map((x) => x.title).join("\n")) : "Guruh topilmadi.");
+      } catch (e: any) {
+        return text(`Userbot ulanmagan: ${e?.message ?? e}`);
+      }
+    }),
     tool(
       "mail_recent",
       "Pochtaga kelgan xatlar (ARES tahlil qilganlari): kimdan, mavzu, toifa, qisqa mazmun. hours — necha soatlik.",

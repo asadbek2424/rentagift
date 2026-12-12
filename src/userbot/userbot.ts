@@ -270,4 +270,58 @@ export function registerUserbotCommands(bot: Bot) {
 }
 
 /** Faqat testlar uchun. */
+// ---------- Guruh tarixini o'qish (faqat O'QISH; sizning akkauntingiz a'zo bo'lgan guruhlar) ----------
+const norm = (s: string) => s.toLowerCase().replace(/[\s\-_/.]+/g, "");
+
+/** Akkauntingiz a'zo bo'lgan guruhlar ro'yxati */
+export async function userbotGroups(query = ""): Promise<{ id: string; title: string }[]> {
+  if (!client) throw new Error("Userbot ulanmagan");
+  const dialogs = await client.getDialogs({ limit: 400 });
+  const q = norm(query);
+  return dialogs
+    .filter((d) => d.isGroup && (!q || norm(d.title ?? "").includes(q)))
+    .map((d) => ({ id: String(d.id), title: d.title ?? "" }))
+    .slice(0, 50);
+}
+
+/**
+ * Guruhdagi oxirgi xabarlar. Har biri: kim, qachon, matn, sizga qaratilganmi (reply yoki @mention).
+ * Admin bo'lish shart emas — akkauntingiz guruh a'zosi bo'lsa yetarli.
+ */
+export async function userbotHistory(chat: string, limit = 200, toOwnerOnly = false) {
+  if (!client) throw new Error("Userbot ulanmagan");
+  const dialogs = await client.getDialogs({ limit: 400 });
+  const q = norm(chat);
+  const d =
+    dialogs.find((x) => x.isGroup && String(x.id) === chat) ??
+    dialogs.find((x) => x.isGroup && norm(x.title ?? "") === q) ??
+    dialogs.find((x) => x.isGroup && norm(x.title ?? "").includes(q));
+  if (!d) return { found: false as const, groups: (await userbotGroups()).map((g) => g.title) };
+
+  const msgs = await client.getMessages(d.entity, { limit: Math.min(Math.max(limit, 10), 500) });
+  const own = new Map<number, string>();
+  for (const m of msgs) if (m.out) own.set(m.id, (m.message ?? "").slice(0, 160));
+  const rows = [];
+  for (const m of [...msgs].reverse()) {
+    if (!m.message) continue;
+    let from = "Siz";
+    if (!m.out) {
+      const s: any = m.sender ?? (await m.getSender().catch(() => null));
+      from = [s?.firstName, s?.lastName].filter(Boolean).join(" ") || s?.title || (s?.username ? "@" + s.username : "Noma'lum");
+      if (s?.username) from += ` (@${s.username})`;
+    }
+    const replyId = (m.replyTo as any)?.replyToMsgId as number | undefined;
+    const toOwner = !m.out && (Boolean(m.mentioned) || (replyId !== undefined && own.has(replyId)));
+    if (toOwnerOnly && !toOwner) continue;
+    rows.push({
+      vaqt: new Date(m.date * 1000).toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
+      kim: from,
+      matn: m.message.slice(0, 400),
+      sizga: toOwner || undefined,
+      javob_berilgan_xabaringiz: replyId !== undefined && own.has(replyId) ? own.get(replyId) : undefined,
+    });
+  }
+  return { found: true as const, title: d.title ?? "", count: rows.length, messages: rows };
+}
+
 export const _internal = { onMessage, setClient: (c: any) => (client = c) };
