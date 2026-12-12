@@ -140,7 +140,7 @@ function enqueue(chatId: number, text: string) {
   chain = chain.then(() => handle(chatId, text)).catch(console.error);
 }
 
-async function handle(chatId: number, prompt: string) {
+async function handle(chatId: number, prompt: string, retried = false): Promise<void> {
   const typing = setInterval(() => bot.api.sendChatAction(chatId, "typing").catch(() => {}), 4000);
   current = new AbortController();
   const announced = new Set<string>();
@@ -223,11 +223,19 @@ async function handle(chatId: number, prompt: string) {
     void emitEvent("result", "core", "core", finalText || "(bo'sh javob)");
     await sendLong(chatId, finalText || "(bo'sh javob)");
   } catch (err: any) {
+    const msg = String(err?.message ?? err);
+    // Railway deploy/restartidan keyin eski sessiya yo'qoladi — jim yangisini boshlab, shu xabarni qayta bajaramiz
+    if (/no conversation found|session/i.test(msg)) {
+      await saveSession(null);
+      if (!retried) {
+        clearInterval(typing);
+        current = null;
+        return handle(chatId, prompt, true);
+      }
+    }
     console.error(err);
     void logError("agent", err);
-    // Railway restartidan keyin eski sessiya topilmasa — yangisini boshlaymiz
-    if (String(err?.message ?? err).toLowerCase().includes("session")) await saveSession(null);
-    await bot.api.sendMessage(chatId, `⚠️ ${err?.message ?? err}`).catch(() => {});
+    await bot.api.sendMessage(chatId, `⚠️ ${msg}`).catch(() => {});
   } finally {
     clearInterval(typing);
     current = null;
