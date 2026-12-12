@@ -21,13 +21,14 @@ import { withIntro, withMark } from "../jarvis/style.js";
  */
 
 const OWNER_ID = Number(process.env.OWNER_ID);
-const COOLDOWN_SEC = Number(process.env.USERBOT_COOLDOWN_SEC ?? 30); // bir guruhda javoblar orasidagi minimal vaqt
+const COOLDOWN_SEC = Number(process.env.USERBOT_COOLDOWN_SEC ?? 15); // BIR ODAMga javoblar orasidagi minimal vaqt
 const PER_CHAT_HOUR = Number(process.env.USERBOT_MAX_PER_CHAT_HOUR ?? 15);
 const GLOBAL_HOUR = Number(process.env.USERBOT_MAX_PER_HOUR ?? 40);
 const FOLLOWUP_COOLDOWN_SEC = 3; // ARES xabariga javob — davom etayotgan suhbat
-const OWNER_ACTIVE_MIN = 60; // siz shu guruhda oxirgi 60 daqiqada yozgan bo'lsangiz — bu sizning suhbatingiz
-// ...unda ARES shuncha kutadi; shu orada o'zingiz javob bersangiz — aralashmaydi (shaxsiy chatdagidek)
-const OWNER_GRACE_MIN = Number(process.env.JARVIS_OWNER_GRACE_MIN ?? 1.5);
+// Guruhda suhbat tez ketadi: siz shu guruhda oxirgi 10 daqiqada yozgan bo'lsangiz — ARES 20 soniya kutadi
+// (shu orada o'zingiz javob bersangiz — aralashmaydi). Undan oldin yozgan bo'lsangiz — darhol javob beradi.
+const OWNER_ACTIVE_MIN = Number(process.env.USERBOT_OWNER_ACTIVE_MIN ?? 10);
+const GROUP_GRACE_SEC = Number(process.env.USERBOT_GRACE_SEC ?? 20);
 
 type Mode = "reply" | "notify" | "off";
 const MODE_LABEL: Record<Mode, string> = { reply: "💬 Javob beradi", notify: "🔔 Faqat bildiradi", off: "⏹ O'chiq" };
@@ -159,7 +160,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   const ownerActive = mine(recent, Date.now() / 1000 - OWNER_ACTIVE_MIN * 60);
   let ownerAnswered = false;
   if (ownerActive) {
-    await sleep(OWNER_GRACE_MIN * 60_000);
+    await sleep(GROUP_GRACE_SEC * 1000);
     recent = await client!.getMessages(m.peerId, { limit: 20 });
     ownerAnswered = mine(recent, m.date); // shu xabardan keyin o'zingiz yozdingizmi
   }
@@ -174,7 +175,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   if (mode !== "reply") reasons.push("rejim: faqat bildirish");
   if ((await getMode()) === "off") reasons.push("avto-javob o'chiq");
   if (ownerAnswered) reasons.push("o'zingiz javob berdingiz");
-  const last = lastReplyAt.get(chatId) ?? 0;
+  const last = lastReplyAt.get(`${chatId}:${senderId}`) ?? 0; // har bir odam uchun alohida
   if (Date.now() - last < (followUp ? FOLLOWUP_COOLDOWN_SEC : COOLDOWN_SEC) * 1000) reasons.push("juda tez-tez");
   const [{ perChat, total }] = await sql(
     `SELECT count(*) FILTER (WHERE chat_id=$1)::int AS "perChat", count(*)::int AS total
@@ -198,7 +199,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
     const raw = introduced ? d.reply : withIntro(d.reply);
     const reply = raw ? withMark(raw) : raw; // akkauntingizdan ketadi — 🤖 belgisi bilan
     if (reply && (await guardOutbound(bot, reply, title))) {
-      lastReplyAt.set(chatId, Date.now());
+      lastReplyAt.set(`${chatId}:${senderId}`, Date.now());
       await sleep(3000 + Math.random() * 5000); // odamdek kechikish
       const out = await m.reply({ message: reply });
       await sql(`INSERT INTO userbot_replies (chat_id, user_id, text, msg_id) VALUES ($1,$2,$3,$4)`, [chatId, senderId, reply, out?.id ?? null]);

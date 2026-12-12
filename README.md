@@ -115,9 +115,9 @@ Ba'zi guruhlarga bot qo'shib bo'lmaydi. Bunday guruhlarda ARES **sizning akkaunt
 - Har bir holat haqida botda sizga xabar keladi: odam nima dedi, ARES nima javob berdi, "↗️ Xabarga o'tish" tugmasi.
 
 **Himoya:**
-- Yangi chaqiruvlar orasida bitta guruhda kamida 30 soniya o'tadi. ARES bilan davom etayotgan suhbatda (odam ARES xabariga reply qilsa) oraliq 3 soniya. Guruhga soatiga ko'pi bilan 15 ta, hammasi bo'lib soatiga 40 ta javob.
+- Bitta odamga javoblar orasida kamida 15 soniya o'tadi (boshqa odamlarga bu ta'sir qilmaydi). ARES bilan davom etayotgan suhbatda (odam ARES xabariga reply qilsa) oraliq 3 soniya. Guruhga soatiga ko'pi bilan 15 ta, hammasi bo'lib soatiga 40 ta javob.
 - Javobdan oldin odamdek 3–8 soniya kechikish bor.
-- Siz shu guruhda yaqinda (oxirgi 60 daqiqada) yozgan bo'lsangiz, ARES javobdan oldin **1,5 daqiqa** kutadi (`JARVIS_OWNER_GRACE_MIN`). Shu orada o'zingiz yozsangiz, aralashmaydi. ARES akkauntingizdan yuborgan xabarlar "siz yozdingiz" deb hisoblanmaydi.
+- Siz shu guruhda oxirgi 10 daqiqada yozgan bo'lsangiz, ARES javobdan oldin **20 soniya** kutadi (`USERBOT_GRACE_SEC`, `USERBOT_OWNER_ACTIVE_MIN`). Shu orada o'zingiz yozsangiz, aralashmaydi. Undan oldin yozgan bo'lsangiz, ARES darhol javob beradi. ARES akkauntingizdan yuborgan xabarlar "siz yozdingiz" deb hisoblanmaydi. Shaxsiy chatda kutish alohida sozlanadi: 1,5 daqiqa (`JARVIS_OWNER_GRACE_MIN`).
 - Kill switch bunga ham ta'sir qiladi.
 - ARES boti bor guruhga userbot aralashmaydi.
 - Botlar yozgan va forward qilingan xabarlarga javob bermaydi.
