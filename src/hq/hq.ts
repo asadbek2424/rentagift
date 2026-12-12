@@ -94,12 +94,26 @@ export function registerHq(bot: Bot, onCommand: (chatId: number, text: string) =
     const status = ctx.myChatMember.new_chat_member.status;
     const hq = await getHq();
     if (chat.type !== "channel") {
-      if (chat.id === hq.groupId && (status === "left" || status === "kicked")) {
-        await setHq({ groupId: undefined, groupTitle: undefined });
-        await bot.api.sendMessage(OWNER_ID, "🛰 ARES boshqaruv guruhidan chiqarildi — HQ guruhi uzildi.").catch(() => {});
+      if (chat.id !== hq.groupId) return next();
+      // HQ guruhi esda qoladi: chiqarib qayta qo'shsangiz ham HQ bo'lib qoladi (oddiy guruhga aylanmaydi)
+      if (status === "left" || status === "kicked") {
+        await bot.api
+          .sendMessage(OWNER_ID, "🛰 ARES boshqaruv guruhidan chiqarildi. Qayta qo'shsangiz — HQ o'zi tiklanadi (meni admin qilishni unutmang).")
+          .catch(() => {});
         return;
       }
-      return next();
+      if (ctx.myChatMember.from.id !== OWNER_ID) return next(); // begona qo'shgan — oddiy himoya ishlaydi
+      await sql(`DELETE FROM groups WHERE chat_id=$1`, [chat.id]);
+      const admin = status === "administrator";
+      await bot.api
+        .sendMessage(
+          chat.id,
+          admin
+            ? "🛰 ARES HQ qayta ulandi. Yozavering — bajaraman."
+            : "🛰 ARES HQ qayta ulandi.\n⚠️ Meni guruhda ADMIN qiling — hozir oddiy xabarlaringiz menga kelmaydi (faqat /buyruqlar keladi)."
+        )
+        .catch(() => {});
+      return;
     }
     if (status === "left" || status === "kicked") {
       if (chat.id === hq.channelId) {
@@ -140,6 +154,8 @@ export function registerHq(bot: Bot, onCommand: (chatId: number, text: string) =
       await setHq({ groupId: chat.id, groupTitle: chat.title });
       await sql(`DELETE FROM groups WHERE chat_id=$1`, [chat.id]); // oddiy guruh rejimidan chiqaramiz
       const me = await bot.api.getMe();
+      const member = await bot.api.getChatMember(chat.id, me.id).catch(() => null);
+      const isAdmin = member?.status === "administrator";
       const hq = await getHq();
       await ctx.reply(
         `🛰 <b>ARES HQ boshqaruv guruhi ulandi.</b>\n\n` +
@@ -148,7 +164,7 @@ export function registerHq(bot: Bot, onCommand: (chatId: number, text: string) =
           `Hujjat (fayl) tashlasangiz — kanaldagi #DOCUMENTS bo'limiga saqlayman.\n` +
           `Buyruqlar ham ishlaydi: /jarvis, /report, /settings…\n\n` +
           (hq.channelId ? `📡 Kanal: ${esc(hq.channelTitle ?? "")}` : `📡 Kanal hali ulanmagan: maxfiy kanal oching va meni admin qilib qo'shing.`) +
-          (me.can_read_all_group_messages ? "" : `\n\n⚠️ Meni guruhda <b>admin</b> qiling — aks holda oddiy xabarlaringizni ko'rmayman.`),
+          (isAdmin || me.can_read_all_group_messages ? "" : `\n\n⚠️ Meni guruhda <b>admin</b> qiling — aks holda oddiy xabarlaringizni ko'rmayman.`),
         { parse_mode: "HTML" }
       );
       return;
