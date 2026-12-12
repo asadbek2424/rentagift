@@ -4,6 +4,7 @@ import { groupDigest, type Digest } from "./groups.js";
 import { getSettings } from "./settings.js";
 import { jarvisEnabled } from "./brain.js";
 import { queueStats } from "../events.js";
+import { mailReportSection } from "../mail/mail.js";
 
 /** Kunlik hisobot: shaxsiy chatlar + har bir guruh (126 ta xabar · 8 muhim · 3 sizga savol · 2 taklif · 1 spam). */
 
@@ -48,6 +49,8 @@ export async function buildReport(): Promise<string> {
       .map((t) => `• ${esc(t.who ?? "")}: ${esc(t.text)}${t.due_at ? ` — ${new Date(t.due_at).toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}` : ""}`)
       .join("\n");
   }
+
+  out += await mailReportSection(TODAY).catch(() => "");
 
   const groups = await sql(`
     SELECT g.chat_id, g.title, count(m.id)::int AS n

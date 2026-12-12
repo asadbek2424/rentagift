@@ -188,6 +188,20 @@ export const jarvisServer = createSdkMcpServer({
         return text(`${p.created ? "Qo'shildi" : "Yangilandi"}: ${name} (#${p.id})`);
       }
     ),
+    tool(
+      "mail_recent",
+      "Pochtaga kelgan xatlar (ARES tahlil qilganlari): kimdan, mavzu, toifa, qisqa mazmun. hours — necha soatlik.",
+      { hours: z.number().int().min(1).max(168).default(24), important_only: z.boolean().default(false) },
+      async ({ hours, important_only }) => {
+        const rows = await sql(
+          `SELECT from_name, from_addr, subject, category, important, summary, action, created_at FROM mail_seen
+            WHERE created_at > now() - ($1 || ' hours')::interval ${important_only ? "AND important" : ""} ORDER BY id DESC LIMIT 40`,
+          [String(hours)]
+        );
+        if (!rows.length) return text("Bu davrda xat yo'q (yoki pochta ulanmagan).");
+        return text(untrusted("email", JSON.stringify(rows)));
+      }
+    ),
     tool("project_list", "Barcha loyihalar va holati.", {}, async () => {
       const rows = await sql(`SELECT id, name, status, description, tech, updated_at FROM projects ORDER BY id`);
       return text(rows.length ? JSON.stringify(rows) : "Hali loyiha qo'shilmagan.");

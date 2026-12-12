@@ -44,6 +44,7 @@ export function errorNode(source: string): string {
   if (s.includes("guruh") || s.includes("group")) return "agent:telegram";
   if (s.includes("telegram") || s.includes("jarvis") || s.includes("brain")) return "agent:telegram";
   if (s.includes("hq")) return "int:hq";
+  if (s.includes("mail")) return "int:mail";
   const a = AGENT_IDS.find((id) => s.includes(id));
   return a ? (a === "core" ? "core" : `agent:${a}`) : "core";
 }
@@ -151,6 +152,7 @@ export async function buildUniverse(): Promise<{ nodes: UNode[]; ts: string }> {
     ["int:hq", "ARES HQ", !!(hq.channelId || hq.groupId), "core"],
     ["int:github", "GitHub", !!process.env.GITHUB_TOKEN, "agent:developer"],
     ["int:railway", "Railway", !!process.env.RAILWAY_API_TOKEN, "agent:computer"],
+    ["int:mail", "Gmail", !!(process.env.MAIL_USER && process.env.MAIL_APP_PASSWORD), "agent:secretary"],
   ];
   for (const [id, name, on, parent] of ints) {
     nodes.push({ id, type: "integration", name, status: st(id, on ? "ok" : "off"), parent, links: [], detail: erroring.get(id) ?? (on ? "Ulangan" : "Ulanmagan") });

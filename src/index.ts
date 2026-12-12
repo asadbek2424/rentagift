@@ -24,6 +24,7 @@ import { registerApi } from "./api.js";
 import { startUserbot, registerUserbotCommands } from "./userbot/userbot.js";
 import { registerHq } from "./hq/hq.js";
 import { migrateUniverse } from "./universe.js";
+import { migrateMail, startMail, registerMailCommands } from "./mail/mail.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -49,6 +50,7 @@ await migrateAuth();
 await migrateFiles();
 await migrateNotifyMode();
 await migrateUniverse();
+await migrateMail();
 console.log("🗄  Baza tayyor");
 startServer();
 startEventsCleanup();
@@ -77,6 +79,7 @@ registerGroupCommands(bot);
 registerSettings(bot);
 registerReports(bot);
 registerUserbotCommands(bot);
+registerMailCommands(bot);
 
 const AGENT_NAMES: Record<string, string> = {
   developer: "💻 Developer AI",
@@ -279,6 +282,7 @@ await bot.api.setMyCommands([
 ]).catch((e) => console.warn("setMyCommands:", e.message));
 
 // Userbot (ixtiyoriy): xatosi bot ishiga ta'sir qilmasin
+startMail(bot);
 startUserbot(bot).catch((e) => {
   console.error("Userbot ishga tushmadi:", e);
   void logError("userbot", e);

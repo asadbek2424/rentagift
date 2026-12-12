@@ -337,3 +337,10 @@ Xavfsizlik: faqat siz qo'shgan kanal/guruh qabul qilinadi (begona qo'shsa ARES c
 Dashboard'dagi koinot bazadagi **haqiqiy** narsalardan quriladi (`GET /api/universe`): agentlar, loyihalar (`projects`), xotira, vazifalar, integratsiyalar (Telegram Business, userbot, HQ, GitHub, Railway, guruhlar). Narsa qo'shilsa — yangi yulduz tug'iladi, o'chirilsa — so'nadi. Fondagi xira yulduzlar faqat dekorativ.
 Jonli: xato → yulduz pulsatsiya qiladi, vazifa bajarildi → bog'langan iplar yonadi, yangi xotira/loyiha → markazdan nur tortiladi.
 Loyiha qo'shish: guruh yoki botda "ARES, GiftRent loyihamni qo'sh" (`project_upsert`).
+
+## 📧 Pochta kuzatuvi (Gmail)
+
+ARES pochtani **faqat o'qiydi** (yubormaydi, o'chirmaydi, "o'qildi" belgisini qo'ymaydi). Har `MAIL_CHECK_MIN` (3) daqiqada yangi xatlarni AI bilan tahlil qiladi:
+muhim xat → darhol Telegram'da karta ("Gmail'da ochish" tugmasi bilan); rassilka/reklama AI'siz ajratiladi; hammasi kunlik hisobotda (`/report`).
+Ulash: Railway Variables → `MAIL_USER`, `MAIL_APP_PASSWORD` (Google ilova paroli). Holat: `/mail`, darhol tekshirish: `/mail check`.
+Orkestrator: "ARES, bugun qanday muhim xatlar keldi?" (`mail_recent`).
