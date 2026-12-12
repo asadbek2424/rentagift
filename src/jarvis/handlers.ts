@@ -4,6 +4,7 @@ import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type 
 import { emitEvent, queueStats } from "../events.js";
 import { getSettings } from "./settings.js";
 import { withIntro, withMark, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
+import { hqPost } from "../hq/hq.js";
 import { describeMessage, fileTag, recentFiles, saveFile, toAttachment } from "./files.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
@@ -184,6 +185,7 @@ async function saveTasks(chatId: number, who: string, source: "chat" | "group", 
   for (const t of tasks.slice(0, 5)) {
     const due = t.due ? new Date(t.due) : null;
     const valid = due && !isNaN(due.getTime()) && due.getTime() > Date.now();
+    void hqPost("TASKS", `Yangi vazifa — ${who}`, t.text + (valid ? `\n⏰ Muddat: ${fmtDue(due!)}` : "")).catch(() => {});
     await sql(`INSERT INTO tasks (source, chat_id, who, text, due_at) VALUES ($1,$2,$3,$4,$5)`, [
       source,
       chatId,

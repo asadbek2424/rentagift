@@ -2,6 +2,7 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
 import { untrusted } from "../security.js";
+import { hqPost, getHq, SECTION_IDS, type Section } from "../hq/hq.js";
 
 /** Boshqa odamlar yozgan matnni qaytaradigan tool'lar — natijasi <untrusted_data> ichida beriladi. */
 const UNTRUSTED = new Set(["telegram_people", "contact_profile", "group_messages", "jarvis_conversation", "jarvis_inbox"]);
@@ -142,6 +143,16 @@ export const jarvisServer = createSdkMcpServer({
           [status ?? "open"]
         );
         return text(rows.length ? JSON.stringify(rows, null, 1) : "Vazifa yo'q.");
+      }
+    ),
+    tool(
+      "hq_post",
+      "ARES HQ maxfiy kanaliga bo'lim bilan yozuv qo'shish (PROJECTS, WEBSITES, BOTS, GITHUB, DOCUMENTS, ERRORS, IDEAS, TASKS). Faqat Yusufbek so'raganda yoki o'zi tahlil natijasini saqlashni aytganda ishlat.",
+      { section: z.enum(SECTION_IDS as [Section, ...Section[]]), title: z.string().max(200), body: z.string().max(3500).default("") },
+      async ({ section, title, body }) => {
+        if (!(await getHq()).channelId) return { content: [{ type: "text" as const, text: "HQ kanali ulanmagan. Yusufbek maxfiy kanalga ARES'ni admin qilib qo'shishi kerak." }] };
+        const ok = await hqPost(section, title, body);
+        return { content: [{ type: "text" as const, text: ok ? `#${section} bo'limiga yozildi.` : "Yozilmadi (takror yoki limit)." }] };
       }
     ),
     tool("task_done", "Vazifani bajarildi deb belgilash.", { id: z.number().int() }, async ({ id }) => {

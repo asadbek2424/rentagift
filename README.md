@@ -317,3 +317,17 @@ Dockerfile · railway.json · .env.example
 - **Qayta eslatish:** 12 soatdan keyin (`ARES_NOTICE_HOURS`). Shu orada o'zingiz javob bergan bo'lsangiz, eslatma chiqmaydi.
 - **Spam:** javob ham, bildirishnoma ham yo'q.
 - Boshqa rejimlar ham bor: `/jarvis auto` (o'zi javob beradi), `/jarvis draft` (qoralama).
+
+## 🛰 ARES HQ — maxfiy kanal + boshqaruv guruhi
+
+**Kanal** (ma'lumotlar tarixi, bo'limlar hashtag bilan): `#PROJECTS #WEBSITES #BOTS #GITHUB #DOCUMENTS #ERRORS #IDEAS #TASKS`.
+1. Telegram'da **maxfiy (private) kanal** oching.
+2. ARES'ni kanalga **admin** qilib qo'shing (xabar yozish huquqi bilan) — o'zi ulanadi, bo'limlar ro'yxatini yozib pin qiladi.
+
+**Boshqaruv guruhi** (ARES bilan gaplashish, buyruq, tasdiqlash):
+1. Yopiq guruh oching, ARES'ni qo'shib **admin** qiling.
+2. Guruhda `/hq` yozing.
+3. Endi yozasiz: "ARES, bugungi xatolarni tahlil qil", "ARES, yangi g'oyamni IDEAS'ga qo'sh". Fayl tashlasangiz — kanalning #DOCUMENTS bo'limiga saqlanadi. `/jarvis`, `/report` kabi buyruqlar ham ishlaydi.
+
+Avtomatik: xatolar → #ERRORS (takrorlar 30 daqiqada bir marta), yangi vazifalar → #TASKS.
+Xavfsizlik: faqat siz qo'shgan kanal/guruh qabul qilinadi (begona qo'shsa ARES chiqib ketadi), guruhda faqat sizning buyruqlaringiz bajariladi. Holat: `/hqstatus`.

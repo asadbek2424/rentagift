@@ -22,6 +22,7 @@ import { agentEnv } from "./security.js";
 import { recordUsage, logError } from "./usage.js";
 import { registerApi } from "./api.js";
 import { startUserbot, registerUserbotCommands } from "./userbot/userbot.js";
+import { registerHq } from "./hq/hq.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -59,6 +60,7 @@ registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
+registerHq(bot, (chatId, text) => enqueue(chatId, text)); // HQ kanal + boshqaruv guruhi (oddiy guruhlardan oldin)
 registerGroups(bot);
 
 // 2) Qolgan hamma narsa — faqat egasi uchun
@@ -129,8 +131,12 @@ let chain = Promise.resolve();
 bot.on("message:text", async (ctx) => {
   if (await tryOwnerManualReply(ctx)) return; // "✍️ Javob yozish" rejimi
   const text = ctx.message.text;
-  chain = chain.then(() => handle(ctx.chat.id, text)).catch(console.error);
+  enqueue(ctx.chat.id, text);
 });
+
+function enqueue(chatId: number, text: string) {
+  chain = chain.then(() => handle(chatId, text)).catch(console.error);
+}
 
 async function handle(chatId: number, prompt: string) {
   const typing = setInterval(() => bot.api.sendChatAction(chatId, "typing").catch(() => {}), 4000);

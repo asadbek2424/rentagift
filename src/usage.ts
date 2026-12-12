@@ -1,5 +1,6 @@
 import { sql } from "./db.js";
 import { redact } from "./security.js";
+import { hqPost } from "./hq/hq.js";
 
 /**
  * AI sarfi va xatolar.
@@ -37,6 +38,7 @@ export async function logError(source: string, e: unknown) {
   const msg = redact(String((e as any)?.message ?? e)).slice(0, 1000);
   await sql(`INSERT INTO error_log (source, message) VALUES ($1,$2)`, [source, msg]).catch(() => {});
   await sql(`DELETE FROM error_log WHERE id < (SELECT max(id) - 500 FROM error_log)`).catch(() => {});
+  void hqPost("ERRORS", `Xatolik: ${source}`, msg).catch(() => {}); // HQ kanali ulangan bo'lsa
 }
 
 const TODAY = `date_trunc('day', now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent'`;

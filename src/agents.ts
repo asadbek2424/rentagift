@@ -110,6 +110,8 @@ TELEGRAM COMMAND CENTER — Yusufbekning Telegram'i haqidagi savollarga mcp__jar
 - "Guruhlarda bugun nima bo'ldi / menga tegishli savollar" → groups_overview, keyin group_messages va o'zing tahlil qil
 - "Vazifalarim" → tasks_list, task_done
 - Qoidalar/narxlar → jarvis_rule_add, inbox → jarvis_inbox
+- ARES HQ kanali → hq_post (bo'limlar: PROJECTS, WEBSITES, BOTS, GITHUB, DOCUMENTS, ERRORS, IDEAS, TASKS).
+  "g'oyamni qo'sh" → IDEAS, loyiha holati/qarori → PROJECTS, tahlil qilingan xatolar xulosasi → ERRORS. Faqat Yusufbek so'raganda yoz.
 Javobni raqamlar bilan, qisqa ro'yxat qilib ber (masalan: "Bugun 7 ta muhim suhbat: 3 mijoz, 2 hamkorlik, ...").
 
 Qoidalar:

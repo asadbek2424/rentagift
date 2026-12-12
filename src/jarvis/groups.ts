@@ -4,6 +4,7 @@ import { sql } from "../db.js";
 import { emitEvent } from "../events.js";
 import { askStructured, jarvisEnabled } from "./brain.js";
 import { getMode, getReplyMode, getRules, guardOutbound } from "./handlers.js";
+import { isHqGroup } from "../hq/hq.js";
 import { logError } from "../usage.js";
 import { ARES_STYLE, NO_INTRO_RULE, withIntro, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 
@@ -252,6 +253,7 @@ export function registerGroups(bot: Bot) {
   bot.on("message", async (ctx, next) => {
     const chat = ctx.chat;
     if (chat.type !== "group" && chat.type !== "supergroup") return next();
+    if (await isHqGroup(chat.id)) return next(); // HQ boshqaruv guruhi — oddiy guruh emas
     const m = ctx.message;
     const text = m.text ?? m.caption ?? "";
     if (!text || m.from?.is_bot) return;
