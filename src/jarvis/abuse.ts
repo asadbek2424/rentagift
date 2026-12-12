@@ -21,13 +21,30 @@ import { logError } from "../usage.js";
 const OWNER_ID = Number(process.env.OWNER_ID);
 const OWNER_NAME = process.env.OWNER_NAME ?? "Yusufbek";
 
-export const ABUSE_TEXT =
-  process.env.ARES_ABUSE_WARNING ??
-  `Eshit, brat. Sen hozir kim bilan gaplashayotganingni tushunib ol.
-Yusufga nisbatan haqoratli xabaring qayd etildi.
-Telegram profiling, username, xabar vaqti va xabar mazmuni dalil sifatida saqlandi.
-Yana davom ettirsang, tegishli tartibda shikoyat qilinadi. 102 ga murojaat qilish masalasi ham ko‘rib chiqiladi.
-Men ARESman. Ogohlantirish berildi.`;
+/** Ogohlantirish matni: har bir gap alohida qatorda (oralarida bo'sh qator), boshida odamning ismi.
+ *  ARES_ABUSE_WARNING bilan o'zgartirish mumkin: {name} — ism, "\\n" — yangi qator. */
+const ABUSE_TEMPLATE =
+  process.env.ARES_ABUSE_WARNING?.replace(/\\n/g, "\n") ??
+  [
+    "Eshit, {name}. Sen hozir kim bilan gaplashayotganingni tushunib ol.",
+    "Yusufga nisbatan haqoratli xabaring qayd etildi.",
+    "Telegram profiling, username, xabar vaqti va xabar mazmuni dalil sifatida saqlandi.",
+    "Yana davom ettirsang, tegishli tartibda shikoyat qilinadi. 102 ga murojaat qilish masalasi ham ko‘rib chiqiladi.",
+    "Men ARESman. Ogohlantirish berildi.",
+  ].join("\n\n");
+
+/** Ismni chiroyli qilish: faqat birinchi ism, emoji va ortiqcha belgilarsiz; bo'lmasa — "brat" */
+export function abuseText(name: string | null | undefined) {
+  const first = String(name ?? "")
+    .replace(/[^\p{L}\p{M}\s'ʻʼ‘’-]/gu, " ")
+    .trim()
+    .split(/\s+/)[0]
+    ?.slice(0, 24);
+  const base = first && first === first.toUpperCase() ? first.toLowerCase() : first; // "ОЯТИЛЛО" → "Оятилло"
+  const nice = base && base.toLowerCase() !== "noma'lum" ? base[0].toUpperCase() + base.slice(1) : "brat";
+  return ABUSE_TEMPLATE.replace(/\{name\}/g, nice);
+}
+export const ABUSE_TEXT = abuseText(null);
 
 const COOLDOWN_MIN = Number(process.env.ARES_ABUSE_COOLDOWN_MIN ?? 5);
 
@@ -130,7 +147,7 @@ export async function handleAbuse(bot: Bot, info: AbuseInfo, send: (text: string
     );
     let warned = false;
     if (!recent) {
-      await send(ABUSE_TEXT);
+      await send(abuseText(info.name));
       warned = true;
       void emitEvent("reply", "core", "security", `🛡 ${info.name}ga ogohlantirish berildi`);
       emitScene("reply_sent", "security");
