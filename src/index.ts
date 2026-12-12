@@ -26,6 +26,7 @@ import { registerHq } from "./hq/hq.js";
 import { migrateUniverse } from "./universe.js";
 import { migrateMail, startMail, registerMailCommands } from "./mail/mail.js";
 import { migrateVoice, voiceEnabled, voiceText } from "./jarvis/voice.js";
+import { migrateAbuse, registerAbuseCommands } from "./jarvis/abuse.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -53,6 +54,7 @@ await migrateNotifyMode();
 await migrateUniverse();
 await migrateMail();
 await migrateVoice();
+await migrateAbuse();
 console.log("🗄  Baza tayyor");
 startServer();
 startEventsCleanup();
@@ -82,6 +84,7 @@ registerSettings(bot);
 registerReports(bot);
 registerUserbotCommands(bot);
 registerMailCommands(bot);
+registerAbuseCommands(bot);
 
 const AGENT_NAMES: Record<string, string> = {
   developer: "💻 Developer AI",
@@ -108,15 +111,10 @@ bot.command("dashboard", async (ctx) => {
   const url = dashboardUrl(await createLoginLink());
   if (!url) return ctx.reply("Railway'da Settings → Networking → Generate Domain qiling yoki PUBLIC_URL o'rnating.");
   const sent = await ctx.reply(
-    "🌌 <b>ARES Universe</b>\n\n⏱ Tugma 5 daqiqa ishlaydi va faqat <b>bir marta</b> ochiladi.\nKirgandan keyin brauzer 30 kun eslab qoladi.\n\nHamma qurilmalardan chiqarish: /dashboard reset",
+    "🌌 <b>ARES Universe</b>\n\n♾ Tugma muddatsiz — ochmaguningizcha ishlaydi (faqat <b>bir marta</b>; yangi /dashboard eskisini bekor qiladi).\nKirgandan keyin brauzer 30 kun eslab qoladi.\n\nHamma qurilmalardan chiqarish: /dashboard reset",
     { parse_mode: "HTML", reply_markup: new InlineKeyboard().url("🚀 Dashboard'ni ochish", url) }
   );
-  // 5 daqiqadan keyin tugma o'chadi (havola baribir yaroqsiz bo'ladi)
-  setTimeout(() => {
-    void bot.api
-      .editMessageText(ctx.chat.id, sent.message_id, "🌌 ARES Universe\n\n⌛ Bu havola eskirdi. Yangisi: /dashboard")
-      .catch(() => {});
-  }, 5 * 60_000);
+
 });
 
 bot.command("new", async (ctx) => {

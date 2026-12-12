@@ -368,3 +368,9 @@ Sahna doimiy "o'yin" qilmaydi: faqat juda sekin nafas olish, tugunlar tebranishi
 Ko'p hodisa — impulslar parallel; yadro yorqinligi oxirgi 1 daqiqadagi hodisalar soniga proporsional.
 Sahifa ochilganda joriy holat (`/api/snapshot`: kutilayotganlar, xatolar, agent holatlari) olinadi; WS uzilsa avtomatik qayta ulanadi (LIVE → OFFLINE).
 Test paneli: **Shift+D** — faqat development'da yoki `?demo=1` da (`?demo=1&quiet=1` — soxta hodisalarsiz). Production'da o'chiq.
+
+## 🛡 Haqoratga darhol ogohlantirish
+
+Kimdir sizga shaxsiy chatda yoki guruhda (reply / @mention bilan) sokinsa, ARES o'sha joyning o'zida qat'iy ogohlantirish matnini yuboradi (kod yuboradi, AI emas; `ARES_ABUSE_WARNING` bilan o'zgartiriladi).
+Tez so'z filtri → AI aynan sizga qaratilgan haqoratmi tekshiradi ("bla" kabi to'ldiruvchi so'z, boshqaga qaratilgan gap, hazil — yo'q). Profil, username, vaqt va matn `abuse_log`ga dalil sifatida saqlanadi, sizga karta keladi.
+Bir odamga bir chatda 24 soatda bitta ogohlantirish. `/abuse` — holat, `/abuse on|off`, `/abuse log` — dalillar.

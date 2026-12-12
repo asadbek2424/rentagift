@@ -6,6 +6,7 @@ import { askStructured, jarvisEnabled } from "./brain.js";
 import { getMode, getReplyMode, getRules, guardOutbound } from "./handlers.js";
 import { isHqGroup } from "../hq/hq.js";
 import { voiceKind, voiceLine, voiceText } from "./voice.js";
+import { handleAbuse } from "./abuse.js";
 import { logError } from "../usage.js";
 import { ARES_STYLE, NO_INTRO_RULE, withIntro, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 
@@ -279,7 +280,30 @@ export function registerGroups(bot: Bot) {
     if (isOwner || !jarvisEnabled) return;
 
     const trigger = detectTrigger(m);
-    if (trigger) void handleTrigger(bot, ctx, chat as any, g.mode, trigger, fromName, text);
+    if (trigger) {
+      // Sizga reply/@mention qilib sokinsa — o'sha joyda darhol ogohlantirish
+      const rt = m.reply_to_message;
+      const abused = await handleAbuse(
+        bot,
+        {
+          place: "group",
+          chatId: chat.id,
+          chatTitle: (chat as any).title,
+          userId: m.from?.id,
+          username: m.from?.username,
+          name: fromName,
+          messageId: m.message_id,
+          text,
+          msgTime: new Date(m.date * 1000),
+          ownerMessage: rt?.from?.id === OWNER_ID ? rt.text ?? rt.caption ?? null : null,
+        },
+        async (t) => {
+          await ctx.reply(t, { reply_parameters: { message_id: m.message_id } });
+          await sql(`INSERT INTO group_messages (chat_id, msg_id, from_id, from_name, text, is_owner) VALUES ($1,0,$2,'ARES',$3,false)`, [chat.id, -1, `[→ ${fromName}] ${t}`]);
+        }
+      );
+      if (!abused) void handleTrigger(bot, ctx, chat as any, g.mode, trigger, fromName, text);
+    }
     void maybeDigest(bot, chat.id);
   });
 }

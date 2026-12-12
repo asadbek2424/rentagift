@@ -8,7 +8,8 @@ import { logError } from "../usage.js";
 import { groupDecide } from "../jarvis/groups.js";
 import { getMode, getReplyMode, guardOutbound } from "../jarvis/handlers.js";
 import { withIntro, withMark, NOTICE_TEXT, NOTICE_HOURS } from "../jarvis/style.js";
-import { cachedTranscript, voiceLine } from "../jarvis/voice.js";
+import { cachedTranscript, voiceEnabled, voiceLine } from "../jarvis/voice.js";
+import { handleAbuse } from "../jarvis/abuse.js";
 
 /**
  * USERBOT — botni qo'shib bo'lmaydigan guruhlar uchun.
@@ -170,6 +171,19 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
     else if (r?.out && r.text) ownerMessage = r.text; // sizning asl xabaringizga javob
   }
 
+  // Haqorat (sizga reply/@mention bilan sokinish) → kutmasdan, o'sha joyda darhol ogohlantirish
+  if (
+    await handleAbuse(
+      bot,
+      { place: "userbot", chatId, chatTitle: title, userId: senderId, username: (sender as any).username ?? null, name: fromName, messageId: m.id, text, msgTime: new Date(m.date * 1000), ownerMessage },
+      async (t) => {
+        const out = await m.reply({ message: t });
+        await sql(`INSERT INTO userbot_replies (chat_id, user_id, text, msg_id) VALUES ($1,$2,$3,$4)`, [chatId, senderId, t, out?.id ?? null]);
+      }
+    )
+  )
+    return;
+
   // Siz shu guruhda yaqinda yozgan bo'lsangiz — avval kutamiz: balki o'zingiz javob berarsiz
   const mine = (list: any[], after: number) => list.some((x) => x.out && !aresIds.has(x.id) && x.date >= after);
   let recent = await client!.getMessages(m.peerId, { limit: 20 });
@@ -305,7 +319,7 @@ export async function userbotGroups(query = ""): Promise<{ id: string; title: st
  * Guruhdagi oxirgi xabarlar. Har biri: kim, qachon, matn, sizga qaratilganmi (reply yoki @mention).
  * Admin bo'lish shart emas — akkauntingiz guruh a'zosi bo'lsa yetarli.
  */
-export async function userbotHistory(chat: string, limit = 200, toOwnerOnly = false) {
+export async function userbotHistory(chat: string, limit = 200, toOwnerOnly = false, transcribeVoices = 5) {
   if (!client) throw new Error("Userbot ulanmagan");
   const dialogs = await client.getDialogs({ limit: 400 });
   const q = norm(chat);
@@ -318,9 +332,32 @@ export async function userbotHistory(chat: string, limit = 200, toOwnerOnly = fa
   const msgs = await client.getMessages(d.entity, { limit: Math.min(Math.max(limit, 10), 500) });
   const own = new Map<number, string>();
   for (const m of msgs) if (m.out) own.set(m.id, (m.message ?? "").slice(0, 160));
+  // Ovozli xabarlar: eng oxirgi `transcribeVoices` tasini matnga o'giramiz (GROQ_API_KEY / OPENAI_API_KEY bo'lsa)
+  const voiceIds = new Set(
+    msgs.filter((m: any) => !m.message && (m.voice || m.videoNote || m.audio)).slice(0, transcribeVoices).map((m) => m.id)
+  );
   const rows = [];
   for (const m of [...msgs].reverse()) {
-    if (!m.message) continue;
+    const mm: any = m;
+    let body = m.message ?? "";
+    if (!body && (mm.voice || mm.videoNote || mm.audio)) {
+      const doc = mm.media?.document;
+      const attr = doc?.attributes?.find((a: any) => a.duration !== undefined);
+      const seconds = Math.round(Number(attr?.duration ?? 0));
+      const kind = mm.videoNote ? "video_note" : mm.audio ? "audio" : "voice";
+      let t: string | null = null;
+      if (voiceIds.has(m.id) && doc) {
+        t = await cachedTranscript(`ub:${String(doc.id)}`, seconds, async () => ({
+          buf: (await client!.downloadMedia(m, {})) as Buffer,
+          name: kind === "video_note" ? "video_note.mp4" : "voice.ogg",
+          mime: doc.mimeType ?? "audio/ogg",
+        }));
+      }
+      body = voiceLine(kind, seconds, t) + (t ? "" : voiceEnabled ? " (matnga o'girilmadi: juda eski yoki uzun)" : " (matnga o'girish uchun Railway'ga GROQ_API_KEY kerak)");
+    } else if (!body && m.media) {
+      body = "[media: rasm/video/stiker]";
+    }
+    if (!body) continue;
     let from = "Siz";
     if (!m.out) {
       const s: any = m.sender ?? (await m.getSender().catch(() => null));
@@ -333,7 +370,7 @@ export async function userbotHistory(chat: string, limit = 200, toOwnerOnly = fa
     rows.push({
       vaqt: new Date(m.date * 1000).toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
       kim: from,
-      matn: m.message.slice(0, 400),
+      matn: body.slice(0, 600),
       sizga: toOwner || undefined,
       javob_berilgan_xabaringiz: replyId !== undefined && own.has(replyId) ? own.get(replyId) : undefined,
     });

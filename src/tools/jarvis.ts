@@ -191,7 +191,7 @@ export const jarvisServer = createSdkMcpServer({
     ),
     tool(
       "tg_group_history",
-      "Yusufbekning akkaunti a'zo bo'lgan Telegram guruhidagi oxirgi xabarlarni o'qish (userbot orqali, admin shart emas). chat — guruh nomi (qismi ham bo'ladi) yoki id. to_owner_only=true — faqat Yusufbekka qaratilganlar (reply yoki @mention). 'Kim menga nima dedi', 'kim sokindi', 'guruhda nima gap' kabi savollar uchun.",
+      "Yusufbekning akkaunti a'zo bo'lgan Telegram guruhidagi oxirgi xabarlarni o'qish (userbot orqali, admin shart emas). Ovozli xabarlar ham bor: oxirgi 5 tasi avtomatik matnga o'giriladi («...» ichida). chat — guruh nomi (qismi ham bo'ladi) yoki id. to_owner_only=true — faqat Yusufbekka qaratilganlar (reply yoki @mention). 'Kim menga nima dedi', 'kim sokindi', 'guruhda nima gap', 'oxirgi ovozli xabarda nima deyilgan' kabi savollar uchun.",
       { chat: z.string().min(1).max(100), limit: z.number().int().min(10).max(500).default(200), to_owner_only: z.boolean().default(false) },
       async ({ chat, limit, to_owner_only }) => {
         try {

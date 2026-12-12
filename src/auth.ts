@@ -3,13 +3,14 @@ import type http from "node:http";
 import { sql } from "./db.js";
 
 /**
- * Dashboard'ga kirish: bot /dashboard → 5 daqiqalik, BIR MARTA ishlaydigan havola →
+ * Dashboard'ga kirish: bot /dashboard → muddatsiz, lekin BIR MARTA ishlaydigan havola (yangisi eskisini bekor qiladi) →
  * /auth uni tekshiradi → httpOnly + Secure + SameSite=Strict cookie (30 kun).
  * Bazada faqat tokenlarning SHA-256 hash'i saqlanadi.
  */
 
 export const COOKIE = "ares_session";
-const LINK_TTL_MIN = 5;
+// 0 — muddatsiz (ishlatilmaguncha amal qiladi). Yangi /dashboard eski ishlatilmagan havolani bekor qiladi.
+const LINK_TTL_MIN = Number(process.env.DASHBOARD_LINK_TTL_MIN ?? 0);
 const SESSION_DAYS = 30;
 
 const hash = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
@@ -34,10 +35,11 @@ export async function migrateAuth() {
 /** Bir martalik kirish havolasi uchun token. */
 export async function createLoginLink(): Promise<string> {
   const t = newToken();
-  await sql(`DELETE FROM login_links WHERE expires_at < now() OR used`);
+  // Faqat oxirgi havola amal qiladi: eskilari (chatda qolgan bo'lsa ham) bekor
+  await sql(`DELETE FROM login_links WHERE expires_at < now() OR used OR NOT used`);
   await sql(`INSERT INTO login_links (hash, expires_at) VALUES ($1, now() + ($2 || ' minutes')::interval)`, [
     hash(t),
-    String(LINK_TTL_MIN),
+    String(LINK_TTL_MIN > 0 ? LINK_TTL_MIN : 60 * 24 * 365 * 10),
   ]);
   return t;
 }

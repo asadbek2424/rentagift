@@ -6,6 +6,7 @@ import { getSettings } from "./settings.js";
 import { withIntro, withMark, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 import { hqPost } from "../hq/hq.js";
 import { voiceKind, voiceLine, voiceText } from "./voice.js";
+import { handleAbuse } from "./abuse.js";
 import { describeMessage, fileTag, recentFiles, saveFile, toAttachment } from "./files.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
@@ -284,6 +285,24 @@ export function registerJarvisBusiness(bot: Bot) {
     const msgId = await logMsg(chatId, "in", text);
     void emitEvent("message_in", "telegram", "core", `${name}: ${text}`, chatId);
     emitScene("message_received", "telegram", { chatId });
+
+    // Haqorat → o'sha zahoti qat'iy ogohlantirish (AI javob jarayoni to'xtaydi)
+    if (
+      conn.canReply &&
+      (await handleAbuse(
+        bot,
+        { place: "chat", chatId, userId: m.from?.id, username, name, messageId: m.message_id, text, msgTime: new Date(m.date * 1000) },
+        async (t) => {
+          await bot.api.sendMessage(chatId, t, {
+            business_connection_id: conn.id,
+            reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true },
+          });
+          await logMsg(chatId, "ai", t, "spam");
+          await sql(`UPDATE contacts SET notice_at=now(), introduced=true WHERE chat_id=$1`, [chatId]);
+        }
+      ))
+    )
+      return;
 
     if ((await getMode()) === "off" || !jarvisEnabled) return;
     if (contact.paused_until && new Date(contact.paused_until) > new Date()) return;
