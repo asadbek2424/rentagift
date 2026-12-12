@@ -2,6 +2,7 @@ import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import { InlineKeyboard, type Bot } from "grammy";
 import fs from "node:fs";
 import path from "node:path";
+import { emitScene } from "./events.js";
 
 /**
  * Shaxsiy agent (faqat egasi buyruq beradi) uchun ruxsatlar:
@@ -14,6 +15,7 @@ import path from "node:path";
  */
 
 const pending = new Map<string, (answer: "yes" | "no" | "domain") => void>();
+export const pendingApprovals = () => pending.size;
 const TIMEOUT_MS = 5 * 60_000;
 
 /** Agent shu tool'larni chaqirsa — sessiya "ifloslangan" hisoblanadi. */
@@ -98,10 +100,11 @@ async function ask(
     let t: NodeJS.Timeout;
     const done = (v: "yes" | "no" | "domain") => {
       clearTimeout(t);
-      pending.delete(id);
+      if (pending.delete(id)) emitScene("approval_resolved", "core");
       resolve(v);
     };
     pending.set(id, done);
+    emitScene("pending_approval", "core");
     t = setTimeout(() => done("no"), TIMEOUT_MS);
     signal.addEventListener("abort", () => done("no"), { once: true });
   });

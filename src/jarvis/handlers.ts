@@ -1,7 +1,7 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { sql, kvGet, kvSet } from "../db.js";
 import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type HistoryItem, type ReplyMode } from "./brain.js";
-import { emitEvent, queueStats } from "../events.js";
+import { emitEvent, emitScene, queueStats } from "../events.js";
 import { getSettings } from "./settings.js";
 import { withIntro, withMark, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 import { hqPost } from "../hq/hq.js";
@@ -107,7 +107,8 @@ async function supersedeDrafts(chatId: number) {
     `UPDATE escalations SET status='done' WHERE id IN (SELECT esc_id FROM drafts WHERE chat_id=$1 AND status='pending')`,
     [chatId]
   );
-  await sql(`UPDATE drafts SET status='superseded' WHERE chat_id=$1 AND status='pending'`, [chatId]);
+  const sup = await sql(`UPDATE drafts SET status='superseded' WHERE chat_id=$1 AND status='pending' RETURNING id`, [chatId]);
+  if (sup.length) emitScene("approval_resolved", "telegram", { chatId });
 }
 
 // ---------- Qoralama amallari (Telegram tugmalari va dashboard uchun umumiy) ----------
@@ -141,6 +142,8 @@ export async function sendDraftById(bot: Bot, id: number, text?: string): Promis
   }
   const edited = text !== undefined && text.trim() !== draft.text;
   await sql(`UPDATE drafts SET status=$2 WHERE id=$1`, [id, edited ? "edited" : "sent"]);
+  emitScene("approval_resolved", "telegram", { chatId: Number(draft.chat_id) });
+  emitScene("reply_sent", "telegram", { chatId: Number(draft.chat_id) });
   await sql(`UPDATE escalations SET status='done' WHERE id=$1`, [draft.esc_id]);
   await sql(`UPDATE contacts SET language=$2, introduced=true WHERE chat_id=$1`, [draft.chat_id, draft.language]);
   await logMsg(Number(draft.chat_id), edited ? "owner" : "ai", body, draft.category);
@@ -152,6 +155,7 @@ export async function rejectDraftById(id: number): Promise<DraftResult> {
   const [d] = await sql(`UPDATE drafts SET status='rejected' WHERE id=$1 AND status IN ('pending','editing') RETURNING esc_id, chat_id`, [id]);
   if (!d) return { ok: false, error: "Topilmadi yoki allaqachon ishlatilgan" };
   await sql(`UPDATE escalations SET status='done' WHERE id=$1`, [d.esc_id]);
+  emitScene("approval_resolved", "telegram", { chatId: Number(d.chat_id) });
   return { ok: true, name: String(d.chat_id) };
 }
 
@@ -216,6 +220,7 @@ export function registerJarvisBusiness(bot: Bot) {
     if (bc.user.id !== OWNER_ID) return; // boshqa birov o'z akkauntini ulasa — e'tibor bermaymiz
     const conn: Conn = { id: bc.id, enabled: bc.is_enabled, canReply: Boolean(bc.rights?.can_reply) };
     await kvSet("business_connection", conn);
+    if (!conn.enabled) emitScene("disconnected", "telegram");
     await bot.api.sendMessage(
       OWNER_ID,
       conn.enabled
@@ -278,6 +283,7 @@ export function registerJarvisBusiness(bot: Bot) {
 
     const msgId = await logMsg(chatId, "in", text);
     void emitEvent("message_in", "telegram", "core", `${name}: ${text}`, chatId);
+    emitScene("message_received", "telegram", { chatId });
 
     if ((await getMode()) === "off" || !jarvisEnabled) return;
     if (contact.paused_until && new Date(contact.paused_until) > new Date()) return;
@@ -308,6 +314,16 @@ export function registerJarvisBusiness(bot: Bot) {
 }
 
 async function processChat(bot: Bot, chatId: number) {
+  if (!pending.has(chatId)) return;
+  emitScene("ai_thinking", "telegram", { chatId, active: true });
+  try {
+    await processChatInner(bot, chatId);
+  } finally {
+    emitScene("ai_thinking", "telegram", { chatId, active: false });
+  }
+}
+
+async function processChatInner(bot: Bot, chatId: number) {
   const p = pending.get(chatId);
   pending.delete(chatId);
   if (!p) return;
@@ -440,6 +456,7 @@ async function processChat(bot: Bot, chatId: number) {
         await logMsg(chatId, "ai", NOTICE_TEXT, d.category);
         await sql(`UPDATE contacts SET notice_at=now(), introduced=true WHERE chat_id=$1`, [chatId]);
         void emitEvent("reply", "core", "telegram", `${p.name}: eslatma yuborildi`, chatId);
+        emitScene("reply_sent", "telegram", { chatId });
         noticeSent = true;
       }
       await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, noticeSent ? NOTICE_TEXT : null, extra);
@@ -470,6 +487,7 @@ async function processChat(bot: Bot, chatId: number) {
       });
       await logMsg(chatId, "ai", d.reply, d.category);
       void emitEvent("reply", "core", "telegram", `${p.name}ga javob: ${d.reply}`, chatId);
+      emitScene("reply_sent", "telegram", { chatId });
       await sql(`UPDATE contacts SET introduced=true, language=$2 WHERE chat_id=$1`, [chatId, d.language]);
       sent = d.reply;
     }
@@ -505,6 +523,7 @@ async function sendDraftCard(
     `INSERT INTO drafts (chat_id, text, category, language, esc_id, reply_to) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
     [chatId, reply, category, language, esc_.id, replyTo ?? null]
   );
+  emitScene("pending_approval", "telegram", { chatId });
   void emitEvent("notify", "telegram", "core", `📝 ${name}: qoralama tayyor`, chatId);
 
   const kb = new InlineKeyboard()
@@ -543,6 +562,7 @@ async function notifyOwner(
     [chatId, category, summary, category === "spam" ? "done" : "open"]
   );
   void emitEvent(category === "spam" ? "spam" : "notify", "telegram", "core", `${ICON[category]} ${name}: ${summary}`, chatId);
+  if (category === "unclear" || category === "important") emitScene("escalated", "telegram", { chatId });
 
   const kb =
     category === "spam"

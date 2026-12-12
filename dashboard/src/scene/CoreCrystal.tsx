@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Billboard, Html } from "@react-three/drei";
+import { Html } from "@react-three/drei";
 import * as THREE from "three";
-import { getState, setState, useStore } from "../lib/store";
+import { getState, isThinking, setState, useStore } from "../lib/store";
+import { coreGlowSprite, violetHazeSprite } from "./textures";
 
 /**
  * ARES Core: oq tikanli kristall (displaced icosahedron), kuchli oq-moviy porlash
@@ -97,36 +98,10 @@ function Flare({ w, h, color, intensity, sharp, fall, mref }: { w: number; h: nu
         fragmentShader={flareFragment}
         transparent
         depthWrite={false}
-        depthTest={false}
+        side={THREE.DoubleSide}
         blending={THREE.AdditiveBlending}
         toneMapped={false}
       />
-    </mesh>
-  );
-}
-
-/** Yadro porlashi: kuchli oq markaz + keng oq-moviy halo + xira binafsha qatlam */
-const coreGlowFragment = /* glsl */ `
-  uniform float uIntensity;
-  varying vec2 vUv;
-  void main() {
-    vec2 q = (vUv - 0.5) * 2.0;
-    q.y *= 0.85; // ozgina vertikal cho'zilgan
-    float r2 = dot(q, q);
-    float white = exp(-r2 * 70.0) * 0.9;
-    float blue = exp(-r2 * 14.0) * 0.5;
-    float wide = exp(-r2 * 4.0) * 0.2;
-    vec3 c = vec3(1.0) * white + vec3(0.55, 0.8, 1.0) * blue + vec3(0.45, 0.42, 1.0) * wide;
-    float a = (white + blue + wide) * uIntensity * smoothstep(1.0, 0.7, sqrt(r2));
-    gl_FragColor = vec4(c * uIntensity * smoothstep(1.0, 0.7, sqrt(r2)), a);
-  }
-`;
-function CoreGlow({ size, mref }: { size: number; mref?: React.Ref<THREE.ShaderMaterial> }) {
-  const uniforms = useMemo(() => ({ uIntensity: { value: 1 } }), []);
-  return (
-    <mesh renderOrder={2} position={[0, 0, -1.4]}>
-      <planeGeometry args={[size, size]} />
-      <shaderMaterial ref={mref} uniforms={uniforms} vertexShader={flareVertex} fragmentShader={coreGlowFragment} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
     </mesh>
   );
 }
@@ -158,26 +133,28 @@ export function CoreCrystal() {
   const geo = useMemo(crystalGeometry, []);
   const body = useRef<THREE.Mesh>(null);
   const mat = useRef<THREE.ShaderMaterial>(null);
-  const glow = useRef<THREE.ShaderMaterial>(null);
+  const glowSpr = useRef<THREE.Sprite>(null);
   const hflare = useRef<THREE.ShaderMaterial>(null);
   const [hover, setHover] = useState(false);
   const selected = useStore((s) => s.selected === "core");
   const uniforms = useMemo(() => ({ uBoost: { value: 0 } }), []);
 
-  useFrame(({ clock }, dt) => {
-    const t = clock.elapsedTime;
-    const last = getState().activity.core;
-    const act = last === undefined ? 0 : Math.max(0, 1 - (performance.now() - last) / 4000);
-    const breathe = 0.5 + 0.5 * Math.sin(t * 1.1);
-    if (body.current) {
-      body.current.rotation.y += dt * 0.12;
-      body.current.scale.setScalar(1 + breathe * 0.03 + act * 0.12);
+  useFrame(() => {
+    const s = getState();
+    const now = performance.now();
+    // Yorqinlik: oxirgi 1 daqiqadagi hodisalar soniga proporsional + yadro "o'ylayotgan" bo'lsa
+    const n = s.scene.recent.filter((t) => now - t < 60_000).length;
+    const busy = Math.min(1, n / 20);
+    const last = s.scene.activeAt.core;
+    const act = Math.max(isThinking("core") ? 0.6 : 0, last === undefined ? 0 : Math.max(0, 1 - (now - last) / 3000));
+    const k = busy * 0.7 + act;
+    if (body.current) body.current.scale.setScalar(1 + k * 0.08);
+    if (mat.current) mat.current.uniforms.uBoost.value = k * 1.2 + (hover || selected ? 0.5 : 0);
+    if (glowSpr.current) {
+      (glowSpr.current.material as THREE.SpriteMaterial).opacity = 0.5 + k * 0.3;
+      glowSpr.current.scale.setScalar(7.5 + k * 3);
     }
-    if (mat.current) mat.current.uniforms.uBoost.value = act * 1.5 + (hover || selected ? 0.6 : 0);
-    if (glow.current) {
-      glow.current.uniforms.uIntensity.value = 1 + breathe * 0.1 + act * 0.5;
-    }
-    if (hflare.current) hflare.current.uniforms.uIntensity.value = 0.3 + breathe * 0.05 + act * 0.3;
+    if (hflare.current) hflare.current.uniforms.uIntensity.value = 0.32 + k * 0.35;
   });
 
   return (
@@ -205,17 +182,24 @@ export function CoreCrystal() {
       <mesh ref={body} geometry={geo}>
         <shaderMaterial ref={mat} uniforms={uniforms} vertexShader={crystalVertex} fragmentShader={crystalFragment} toneMapped={false} />
       </mesh>
-      {/* oq-moviy porlash: ichki oq + tashqi moviy */}
-      <Billboard>
-        <CoreGlow mref={glow} size={14} />
-        <Spikes />
-      </Billboard>
-      {/* 4 nurli yulduz */}
-      <Billboard>
-        <Flare mref={hflare} w={90} h={0.4} color="#7fbfff" intensity={0.3} sharp={12} fall={2.6} />
-        <Flare w={0.4} h={5.5} color="#cfe8ff" intensity={0.5} sharp={10} fall={2.8} />
-        <Flare w={3.4} h={0.18} color="#ffffff" intensity={0.9} sharp={6} fall={1.4} />
-      </Billboard>
+      {/* Porlash: radial gradient sprite (markazda oq → chetga silliq shaffof), keskin chegara yo'q */}
+      <sprite ref={glowSpr} scale={[7.5, 7.5, 1]} renderOrder={2}>
+        <spriteMaterial map={coreGlowSprite()} transparent opacity={0.85} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      <sprite scale={[13, 13, 1]} renderOrder={1}>
+        <spriteMaterial map={violetHazeSprite()} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      <Spikes />
+      {/* 4 nurli yulduz — dunyoga mahkamlangan (kamera qiyalaganda yadro bilan birga aylanadi), kesishgan tekisliklar */}
+      <Flare mref={hflare} w={70} h={0.42} color="#7fbfff" intensity={0.32} sharp={12} fall={3.2} />
+      <group rotation={[Math.PI / 2, 0, 0]}>
+        <Flare w={70} h={0.42} color="#7fbfff" intensity={0.22} sharp={12} fall={3.2} />
+      </group>
+      <Flare w={0.4} h={5.5} color="#cfe8ff" intensity={0.5} sharp={10} fall={2.8} />
+      <group rotation={[0, Math.PI / 2, 0]}>
+        <Flare w={0.4} h={5.5} color="#cfe8ff" intensity={0.35} sharp={10} fall={2.8} />
+      </group>
+      <Flare w={3.4} h={0.18} color="#ffffff" intensity={0.9} sharp={6} fall={1.4} />
       <Html center position={[0, -2.2, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
         <div className={`node-label ${hover || selected ? "on" : ""}`}>ARES Core</div>
       </Html>

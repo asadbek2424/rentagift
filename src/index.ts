@@ -14,7 +14,7 @@ import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migra
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
 import { registerReports } from "./jarvis/reports.js";
-import { emitEvent, startEventsCleanup, type AgentId, AGENT_IDS } from "./events.js";
+import { emitEvent, emitScene, startEventsCleanup, type AgentId, AGENT_IDS } from "./events.js";
 import { startServer, dashboardUrl } from "./server.js";
 import { migrateAuth, createLoginLink, revokeAllSessions } from "./auth.js";
 import { migrateFiles } from "./jarvis/files.js";
@@ -164,6 +164,8 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
   const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
   const agentSession: AgentSession = { tainted: false, allowedDomains: new Set() };
   void emitEvent("task", "core", "core", prompt);
+  emitScene("ai_thinking", "core", { active: true });
+  const thinkingSubs = new Set<AgentId>();
 
   try {
     let finalText = "";
@@ -209,6 +211,8 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
               if ((AGENT_IDS as readonly string[]).includes(sub)) {
                 subByToolUse.set(block.id, sub as AgentId);
                 void emitEvent("delegate", actor, sub as AgentId, input.description ?? "topshiriq");
+                emitScene("ai_thinking", sub as AgentId, { active: true });
+                thinkingSubs.add(sub as AgentId);
               }
               await bot.api.sendMessage(chatId, `${AGENT_NAMES[sub] ?? sub} ishlamoqda…`).catch(() => {});
             }
@@ -220,7 +224,11 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
       if (msg.type === "user" && Array.isArray(msg.message.content)) {
         for (const block of msg.message.content as any[]) {
           const sub = block?.type === "tool_result" ? subByToolUse.get(block.tool_use_id) : undefined;
-          if (sub) void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi");
+          if (sub) {
+            void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi");
+            emitScene("ai_thinking", sub, { active: false });
+            thinkingSubs.delete(sub);
+          }
         }
       }
       if (msg.type === "result") {
@@ -256,6 +264,8 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
   } finally {
     clearInterval(typing);
     current = null;
+    for (const s of thinkingSubs) emitScene("ai_thinking", s, { active: false });
+    emitScene("ai_thinking", "core", { active: false });
   }
 }
 

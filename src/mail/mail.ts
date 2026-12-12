@@ -15,7 +15,7 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { sql, kvGet, kvSet } from "../db.js";
 import { askStructured } from "../jarvis/brain.js";
-import { emitEvent } from "../events.js";
+import { emitEvent, emitScene } from "../events.js";
 import { logError } from "../usage.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
@@ -207,6 +207,7 @@ async function processOne(bot: Bot, msg: any) {
 
   if (!important) return;
   void emitEvent("notify", "secretary", "core", `📧 ${fromName}: ${subject}`, undefined, "int:mail");
+  emitScene("message_received", "secretary");
   const link = `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(`rfc822msgid:${msgId.replace(/[<>]/g, "")}`)}`;
   await bot.api.sendMessage(
     OWNER_ID,

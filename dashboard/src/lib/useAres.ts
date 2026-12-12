@@ -1,12 +1,12 @@
 import { useEffect } from "react";
-import { getState, pushEvent, setState, type AresEvent, type EventKind, type Snapshot } from "./store";
+import { applySceneEvent, getState, pushEvent, setState, syncSceneFromSnapshot, type AresEvent, type EventKind, type SceneEvent, type SceneType, type Snapshot } from "./store";
 import type { AgentId } from "./agents";
 import { demoUniverse, loadUniverse, scheduleUniverse } from "./universe";
 
 /**
  * Backend bilan bog'lanish (cookie sessiya orqali — URL'da token YO'Q):
- *  - /api/snapshot — har 20 soniyada to'liq holat
- *  - /ws — jonli hodisalar (uzilsa avtomatik qayta ulanadi)
+ *  - /api/snapshot — sahifa ochilganda va qayta ulanganda (joriy holat: kutilayotganlar, xatolar, agentlar)
+ *  - /ws — jonli hodisalar: "event" (Live Activity) va "scene" (3D sahna, matnsiz). Polling yo'q.
  * Sessiya bo'lmasa (401) — kirish ekrani. Demo faqat ?demo=1 bilan va aniq belgilangan.
  */
 export function useAres() {
@@ -21,6 +21,7 @@ export function useAres() {
     let closed = false;
     let retry = 1000;
     let snapTimer: number | undefined;
+    let first = true;
 
     const loadSnapshot = async (): Promise<boolean> => {
       try {
@@ -31,6 +32,10 @@ export function useAres() {
         }
         const snap = (await r.json()) as Snapshot;
         setState((s) => ({ snapshot: snap, events: s.events.length ? s.events : snap.recent }));
+        if (first) {
+          syncSceneFromSnapshot(snap); // sahna darhol to'g'ri holatda (aylanuvchi halqalar va h.k.)
+          first = false;
+        }
         return true;
       } catch {
         return true; // tarmoq xatosi — keyinroq qayta urinamiz
@@ -43,10 +48,19 @@ export function useAres() {
       ws.onopen = () => {
         retry = 1000;
         setState({ link: "live" });
+        first = true; // qayta ulanganda holat to'liq tiklanadi
         loadSnapshot();
+        loadUniverse();
       };
       ws.onmessage = (m) => {
         const data = JSON.parse(m.data);
+        if (data.type === "scene") {
+          applySceneEvent(data.event as SceneEvent);
+          if (data.event.type === "pending_approval" || data.event.type === "approval_resolved" || data.event.type === "error") {
+            window.clearTimeout(snapTimer);
+            snapTimer = window.setTimeout(loadSnapshot, 1200);
+          }
+        }
         if (data.type === "event") {
           const ev = data.event as AresEvent;
           pushEvent(ev);
@@ -64,17 +78,14 @@ export function useAres() {
       };
     };
 
-    let poll: number | undefined;
     loadSnapshot().then((ok) => {
       if (!ok || closed) return;
       connect();
       loadUniverse();
-      poll = window.setInterval(() => (loadSnapshot(), loadUniverse()), 20000);
     });
     return () => {
       closed = true;
       ws?.close();
-      window.clearInterval(poll);
     };
   }, []);
 }
@@ -137,21 +148,28 @@ function startDemo() {
   const timers: number[] = [];
   const later = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));
 
+  const sc = (type: SceneType, agent: AgentId, active?: boolean) =>
+    applySceneEvent({ type, agent, timestamp: new Date().toISOString(), ...(active !== undefined ? { active } : {}) });
+
   const telegramFlow = () => {
     const who = NAMES[Math.floor(Math.random() * NAMES.length)];
     const ask = ASKS[Math.floor(Math.random() * ASKS.length)];
     counts.received++;
     pushEvent(ev("message_in", "telegram", "core", `${who}: ${ask}`));
+    sc("message_received", "telegram");
+    later(900, () => sc("ai_thinking", "telegram", true));
     if (Math.random() < 0.15) {
       counts.spam++;
-      later(900, () => pushEvent(ev("spam", "telegram", "core", `🚫 ${who}: reklama bloklandi`)));
+      later(900, () => (pushEvent(ev("spam", "telegram", "core", `🚫 ${who}: reklama bloklandi`)), sc("ai_thinking", "telegram", false)));
       return;
     }
     later(1300, () => {
       counts.replies++;
       pushEvent(ev("reply", "core", "telegram", `${who}ga javob yuborildi`));
+      sc("ai_thinking", "telegram", false);
+      sc("reply_sent", "telegram");
       if (Math.random() < 0.35) {
-        later(600, () => pushEvent(ev("notify", "telegram", "core", `⚠️ ${who}: buyurtma — sizga yetkazildi`)));
+        later(600, () => (pushEvent(ev("notify", "telegram", "core", `⚠️ ${who}: buyurtma — sizga yetkazildi`)), sc("escalated", "telegram")));
       }
       if (Math.random() < 0.4) later(900, () => pushEvent(ev("memory", "telegram", "memory", `${who} — yangi mijoz`)));
     });
@@ -163,13 +181,18 @@ function startDemo() {
     later(700, () => {
       tasks[agent] = (tasks[agent] ?? 0) + 1;
       pushEvent(ev("delegate", "core", agent, task));
+      sc("ai_thinking", "core", true);
+      sc("ai_thinking", agent, true);
     });
     later(2600, () => {
       if (Math.random() < 0.5) pushEvent(ev("memory", agent, "memory", task));
     });
-    later(3400, () => pushEvent(ev("agent_done", agent, "core", result)));
+    later(3400, () => (pushEvent(ev("agent_done", agent, "core", result)), sc("ai_thinking", agent, false), sc("ai_thinking", "core", false)));
     later(4200, () => pushEvent(ev("result", "core", "core", result)));
   };
+
+  // ?demo=1&quiet=1 — avtomatik soxta hodisalarsiz (Shift+D paneli bilan animatsiyalarni bittalab tekshirish uchun)
+  if (new URL(location.href).searchParams.has("quiet")) return () => timers.forEach(clearTimeout);
 
   // boshlang'ich feed
   telegramFlow();

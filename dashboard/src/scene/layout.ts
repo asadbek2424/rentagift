@@ -1,10 +1,10 @@
 /**
- * Koinot geometriyasi: hamma narsa ekran tekisligida (XY) yotadi, kamera old tomondan qaraydi.
- * To'r — gorizontal ellips (kengligi ≈ 2 × balandligi), chap va o'ngda ikkita bo'sh "ko'z".
+ * Koinot geometriyasi: HAJMLI ellipsoid. Kenglik (X) : balandlik (Y) : chuqurlik (Z) = 2 : 1 : 0.95.
+ * Old tomondan rasmdagi ellips ko'rinadi, yondan ham qalin bo'ladi.
  */
-export const ELLIPSE = { a: 13, b: 6.6 };
+export const ELLIPSE = { a: 13, b: 6.6, c: 6.2 };
 
-/** Faqat ko'k va binafsha + oq markaz */
+/** Faqat ko'k va binafsha + oq markaz (holat ranglari alohida) */
 export const PALETTE = {
   bg: "#02040a",
   blue: "#3a8fff",
@@ -14,10 +14,10 @@ export const PALETTE = {
   violet: "#8a6cff",
   violetHot: "#a070ff",
   white: "#ffffff",
+  escalated: "#ff9a3d", // tushunarsiz/eskalatsiya — bir marta miltillaydi
+  error: "#ff4d5e", // xato / uzilgan
+  idleGrey: "#5d6677", // sozlanmagan
 };
-
-/** Ellips koordinatasi (u, v ∈ [-1..1]) → dunyo koordinatasi */
-export const E = (u: number, v: number, z = 0): [number, number, number] => [u * ELLIPSE.a, v * ELLIPSE.b, z];
 
 /** Deterministik tasodif — har safar bir xil koinot */
 export function rng(seed: number) {
@@ -27,8 +27,12 @@ export function rng(seed: number) {
   };
 }
 export const gauss = (r: () => number) => Math.sqrt(-2 * Math.log(r() + 1e-9)) * Math.cos(2 * Math.PI * r());
+export const smooth = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
-/** Notekis, tishli tashqi chegara: burchakka qarab radius ko'paytuvchisi */
+/** Notekis, tishli tashqi chegara (old ko'rinishdagi burchakka qarab) */
 export function boundary(theta: number) {
   return (
     1 +
@@ -39,67 +43,91 @@ export function boundary(theta: number) {
   );
 }
 
-/** Ikki "ko'z" (bo'shliq): rasmdagidek markazning chap va o'ng tomonida */
-const EYES = [
-  { u: -0.46, v: 0.02, ru: 0.2, rv: 0.38 },
-  { u: 0.46, v: 0.09, ru: 0.18, rv: 0.36 },
+/** Ikki "ko'z": chap va o'ngda ichi bo'sh SHARsimon hajm (dunyo koordinatasida) */
+export const EYES = [
+  { x: -6.0, y: 0.15, z: 0, r: 2.75 },
+  { x: 6.0, y: 0.55, z: 0, r: 2.6 },
 ];
-export function eyeDepth(u: number, v: number) {
+/** 0 — ko'zdan tashqarida, 1 — ko'z markazida (sfera) */
+export function eyeDepth3(x: number, y: number, z: number) {
   let d = 0;
-  for (const e of EYES) {
-    const q = ((u - e.u) / e.ru) ** 2 + ((v - e.v) / e.rv) ** 2;
-    d = Math.max(d, 1 - Math.min(1, q)); // 1 — ko'z markazi, 0 — tashqarida
-  }
+  for (const e of EYES) d = Math.max(d, 1 - Math.min(1, Math.hypot(x - e.x, y - e.y, z - e.z) / e.r));
+  return d;
+}
+/** Old tomondan qaraganda ko'z diski ichidami (proyeksiya) */
+export function eyeDisc(x: number, y: number) {
+  let d = 0;
+  for (const e of EYES) d = Math.max(d, 1 - Math.min(1, Math.hypot(x - e.x, y - e.y) / e.r));
   return d;
 }
 
-/** Nuqta zichligi (0..1): qalin tashqi halqa, markaz atrofida zich qatlam, ko'zlarda deyarli yo'q */
-export function density(x: number, y: number) {
+/** Ellipsoid "radiusi": 1 — tashqi qobiq (tishli chegara bilan) */
+export function ellRadius(x: number, y: number, z: number) {
   const u = x / ELLIPSE.a;
   const v = y / ELLIPSE.b;
-  const re = Math.sqrt(u * u + v * v) / boundary(Math.atan2(v, u));
-  if (re > 1.03) return 0;
-  if (re > 1) return 0.25; // tishli chet: ozgina chiqib turadi
-  const eye = eyeDepth(u, v);
-  if (eye > 0.12) return 0.012;
-  const rc = Math.sqrt(x * x + (y * 1.25) ** 2);
-  if (rc < 1.1) return 0;
-  let d = 0.16;
-  d += 0.8 * smooth(0.6, 0.82, re); // tashqi halqa
-  d += 0.55 * Math.exp(-(((rc - 2.6) / 1.3) ** 2)); // markaz atrofidagi qatlam
-  d += 0.35 * Math.exp(-((u / 0.16) ** 2)); // markazdan o'tadigan vertikal ustun
-  d *= 1 - eye * 3; // ko'z atrofida siyraklashadi
-  return Math.max(0, Math.min(1, d));
+  const w = z / ELLIPSE.c;
+  return Math.sqrt(u * u + v * v + w * w) / boundary(Math.atan2(v, u));
 }
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 /**
- * "Nafas olish": to'r sekin kengayib-torayadi, nuqtalar ozgina tebranadi.
- * Nuqtalar, chiziqlar va iplar bir xil funksiyani ishlatadi — shuning uchun doim ulanib turadi.
+ * Tugun zichligi (0..1), 3D:
+ *  - tashqi qobiq eng zich; qobiq yuqori va pastda qalinroq, chap-o'ng chetlarda ingichkaroq
+ *  - old/orqa "qopqoq" siyrakroq — old ko'rinishda halqa va ko'zlar aniq ko'rinsin
+ *  - ko'zlar (sfera) ichida tugun yo'q; ularning old/orqa proyeksiyasi ham siyrak
+ *  - yadro atrofida zich sharsimon qatlam + yuqori/pastki qobiqqa boradigan vertikal ustun
+ */
+export function density3(x: number, y: number, z: number) {
+  const re = ellRadius(x, y, z);
+  if (re > 1.03) return 0;
+  if (eyeDepth3(x, y, z) > 0) return 0;
+  const rc = Math.hypot(x, y * 1.15, z);
+  if (rc < 1.2) return 0;
+  const u = x / ELLIPSE.a;
+  const v = y / ELLIPSE.b;
+  const w = z / ELLIPSE.c;
+  const lateral = Math.hypot(u, v) || 1e-6;
+  const topness = Math.abs(v) / lateral; // 1 — tepada/pastda, 0 — chap/o'ng chetda
+  const inner = 0.8 - 0.2 * topness; // qobiq ichki chegarasi: tepada qalinroq
+  let d = 0.035;
+  const shell = smooth(inner, inner + 0.14, re);
+  const cap = 1 - 0.9 * smooth(0.32, 0.7, Math.abs(w) / Math.max(re, 1e-6)); // old/orqa "qopqoq" siyrak
+  d += 0.95 * shell * cap;
+  d += 0.75 * Math.exp(-(((rc - 2.5) / 0.95) ** 2)); // yadro atrofidagi sharsimon qatlam
+  d += 0.6 * Math.exp(-(x * x + (z * 0.8) ** 2) / (1.7 * 1.7)) * smooth(0.2, 0.5, Math.abs(v)); // markaziy ustun
+  d *= 1 - 0.93 * smooth(0.0, 0.3, eyeDisc(x, y)); // ko'z oldi/orti ham bo'sh — old tomondan ko'z aniq ko'rinsin
+  if (re > 1) d *= 0.35; // tishli chet
+  return Math.max(0, Math.min(1, d));
+}
+
+/** Agent sharlari: AYNAN ellips perimetrida, burchaklar bo'yicha teng (45°), tepa/past ustundan chetda */
+export function perimeterPoint(deg: number, inset = 0.97): [number, number, number] {
+  const t = (deg * Math.PI) / 180;
+  const k = boundary(t) * inset;
+  return [Math.cos(t) * ELLIPSE.a * k, Math.sin(t) * ELLIPSE.b * k, 0];
+}
+
+/**
+ * "Nafas olish": to'r juda sekin kengayib-torayadi, tugunlar ozgina tebranadi (doimiy yagona animatsiya).
+ * Nuqtalar, chiziqlar, iplar va sharlar bir xil funksiyani ishlatadi — doim ulanib turadi.
  */
 export const BREATHE_GLSL = /* glsl */ `
   uniform float uTime;
   vec3 breathe(vec3 p) {
-    float w = smoothstep(0.8, 3.5, length(p.xy));
-    float s = 1.0 + 0.012 * sin(uTime * 0.55) * w;
-    vec3 q = p * vec3(s, s, 1.0);
-    q.x += sin(uTime * 0.7 + p.y * 1.3 + p.x * 0.37) * 0.04 * w;
-    q.y += cos(uTime * 0.6 + p.x * 1.1 + p.y * 0.21) * 0.04 * w;
-    q.z += sin(uTime * 0.5 + p.x * 0.8) * 0.06 * w;
+    float w = smoothstep(0.8, 3.5, length(p));
+    float s = 1.0 + 0.01 * sin(uTime * 0.35) * w;
+    vec3 q = p * s;
+    q.x += sin(uTime * 0.45 + p.y * 1.3 + p.z * 0.37) * 0.035 * w;
+    q.y += cos(uTime * 0.4 + p.x * 1.1 + p.z * 0.21) * 0.035 * w;
+    q.z += sin(uTime * 0.38 + p.x * 0.8 + p.y * 0.5) * 0.035 * w;
     return q;
   }
 `;
-/** JS dagi aynan shu funksiya (agent sharlari va bazadagi yulduzlar to'rga mos tebranishi uchun) */
 export function breatheJs(x: number, y: number, z: number, t: number): [number, number, number] {
-  const len = Math.hypot(x, y);
-  const w = smooth(0.8, 3.5, len);
-  const s = 1 + 0.012 * Math.sin(t * 0.55) * w;
+  const w = smooth(0.8, 3.5, Math.hypot(x, y, z));
+  const s = 1 + 0.01 * Math.sin(t * 0.35) * w;
   return [
-    x * s + Math.sin(t * 0.7 + y * 1.3 + x * 0.37) * 0.04 * w,
-    y * s + Math.cos(t * 0.6 + x * 1.1 + y * 0.21) * 0.04 * w,
-    z + Math.sin(t * 0.5 + x * 0.8) * 0.06 * w,
+    x * s + Math.sin(t * 0.45 + y * 1.3 + z * 0.37) * 0.035 * w,
+    y * s + Math.cos(t * 0.4 + x * 1.1 + z * 0.21) * 0.035 * w,
+    z * s + Math.sin(t * 0.38 + x * 0.8 + y * 0.5) * 0.035 * w,
   ];
 }

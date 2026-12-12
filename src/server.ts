@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { WebSocketServer, WebSocket } from "ws";
-import { bus, snapshot, type AresEvent } from "./events.js";
+import { bus, snapshot, type AresEvent, type SceneEvent } from "./events.js";
 import {
   clearCookie,
   clientIp,
@@ -191,6 +191,10 @@ export function startServer() {
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
   };
   bus.on("event", onEvent);
+  bus.on("scene", (ev: SceneEvent) => {
+    const msg = JSON.stringify({ type: "scene", event: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
 
   setInterval(() => {
     for (const c of wss.clients as Set<WebSocket & { alive?: boolean }>) {

@@ -1,32 +1,26 @@
 import * as THREE from "three";
 import { AGENT_MAP, type AgentId } from "../lib/agents";
 
-/** Ikki agent orasidagi egri chiziq. Core'dan o'tib ketmasligi uchun o'rtasi tashqariga/yuqoriga egiladi. */
-const cache = new Map<string, THREE.QuadraticBezierCurve3>();
+/**
+ * Yadro → agent egri ipi (3D): markazdan avval yuqoriga/pastga chiqib, keyin agent tomon buriladi
+ * (to'rdagi egri iplar kabi) va biroz oldinga (kameraga) egiladi — to'r ichida ko'rinib tursin.
+ */
+const cache = new Map<string, THREE.CubicBezierCurve3>();
 
-export function linkCurve(a: AgentId, b: AgentId): THREE.QuadraticBezierCurve3 {
-  const key = `${a}>${b}`;
-  const hit = cache.get(key);
+export function agentCurve(agent: AgentId): THREE.CubicBezierCurve3 {
+  const hit = cache.get(agent);
   if (hit) return hit;
-
-  const A = new THREE.Vector3(...AGENT_MAP[a].position);
-  const B = new THREE.Vector3(...AGENT_MAP[b].position);
-  const mid = A.clone().add(B).multiplyScalar(0.5);
-  const dist = A.distanceTo(B);
-
-  // Hamma narsa ekran tekisligida (XY): egri chiziq tekislik ichida yon tomonga egiladi
-  const d = B.clone().sub(A);
-  const perp = new THREE.Vector3(-d.y, d.x, 0).normalize();
-  if (a === "core" || b === "core") {
-    // markazdan chiqadigan iplar kabi: avval tepaga/pastga, keyin yon tomonga
-    mid.y += Math.sign((a === "core" ? B : A).y || 1) * dist * 0.22;
-  } else {
-    // agentlar orasida: markazdan tashqariga egiladi
-    if (perp.dot(mid) < 0) perp.negate();
-    mid.add(perp.multiplyScalar(dist * 0.25));
-  }
-  mid.z += dist * 0.05;
-  const c = new THREE.QuadraticBezierCurve3(A, mid, B);
-  cache.set(key, c);
-  return c;
+  const B = new THREE.Vector3(...AGENT_MAP[agent].position);
+  const dir = B.clone().normalize();
+  const up = new THREE.Vector3(0, Math.sign(B.y || 1), 0);
+  const L = B.length();
+  const A = dir.clone().lerp(up, 0.5).normalize().multiplyScalar(0.6);
+  const c1 = A.clone().add(dir.clone().lerp(up, 0.45).normalize().multiplyScalar(L * 0.38)).add(new THREE.Vector3(0, 0, 1.2));
+  const c2 = B.clone().sub(dir.clone().multiplyScalar(L * 0.3)).add(new THREE.Vector3(0, 0, 0.8));
+  const curve = new THREE.CubicBezierCurve3(A, c1, c2, B);
+  cache.set(agent, curve);
+  return curve;
 }
+
+/** Eski nom (moslik uchun) */
+export const linkCurve = (a: AgentId, b: AgentId) => agentCurve(a === "core" ? b : a);

@@ -350,3 +350,21 @@ Orkestrator: "ARES, bugun qanday muhim xatlar keldi?" (`mail_recent`).
 `GROQ_API_KEY` (bepul, tavsiya) yoki `OPENAI_API_KEY` qo'shilsa, ARES ovozli xabar, dumaloq video va audioni Whisper bilan matnga o'giradi:
 shaxsiy chatlarda (kartada «matn» ko'rinadi, ARES unga javob beradi), botga va HQ guruhga ovozli buyruq ("🎤 «...»" deb ko'rsatib bajaradi),
 guruhlarda sizga reply qilingan yoki sizni belgilagan ovozlar. Natija keshlanadi, 10 daqiqadan uzuni o'girilmaydi.
+
+## 🛰 3D sahna — real hodisalar
+
+Sahna doimiy "o'yin" qilmaydi: faqat juda sekin nafas olish, tugunlar tebranishi va yulduzlar parallaksi. Qolgan hamma effekt — backend'dan WebSocket orqali keladigan **sahna hodisalari** (`{ type, agent, chatId?, timestamp, active? }`, xabar matni YO'Q):
+
+| Hodisa | Vizual |
+|---|---|
+| `message_received` | impuls agent sharidan yadroga (~1.2 s) |
+| `ai_thinking` (active true/false) | yadro va agent pulsatsiyasi, ular orasidagi ip yonadi |
+| `reply_sent` | impuls yadrodan agentga, so'ng sahna tashqarisiga |
+| `escalated` | shar bir marta to'q sariq miltillaydi |
+| `pending_approval` / `approval_resolved` | shar atrofida aylanuvchi halqa (tasdiq/rad bo'lguncha) |
+| `error` / `disconnected` | shar qizil va xira, ipi o'chadi |
+| sozlanmagan agent (snapshot) | shar kulrang, ipi deyarli ko'rinmaydi |
+
+Ko'p hodisa — impulslar parallel; yadro yorqinligi oxirgi 1 daqiqadagi hodisalar soniga proporsional.
+Sahifa ochilganda joriy holat (`/api/snapshot`: kutilayotganlar, xatolar, agent holatlari) olinadi; WS uzilsa avtomatik qayta ulanadi (LIVE → OFFLINE).
+Test paneli: **Shift+D** — faqat development'da yoki `?demo=1` da (`?demo=1&quiet=1` — soxta hodisalarsiz). Production'da o'chiq.

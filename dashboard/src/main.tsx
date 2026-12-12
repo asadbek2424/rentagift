@@ -5,6 +5,7 @@ import { AgentPanel } from "./ui/AgentPanel";
 import { ActivityFeed, Header, Legend, LockScreen } from "./ui/Hud";
 import { ConversationModal, Drawer } from "./ui/Control";
 import { NodeCard } from "./ui/NodeCard";
+import { DevPanel } from "./ui/DevPanel";
 import { useStore } from "./lib/store";
 import { useAres } from "./lib/useAres";
 import { setState } from "./lib/store";
@@ -31,6 +32,7 @@ function App() {
           <ActivityFeed />
           <Legend />
           <NodeCard />
+          <DevPanel />
           <AgentPanel />
           <Drawer />
           <ConversationModal />

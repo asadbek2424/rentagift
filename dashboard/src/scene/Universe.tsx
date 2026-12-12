@@ -7,11 +7,12 @@ import { AGENTS, AGENT_MAP } from "../lib/agents";
 import { getState, setState, useStore } from "../lib/store";
 import { Background } from "./Background";
 import { AgentNode } from "./AgentNode";
-import { Pulses } from "./Links";
+import { AgentLinks, Pulses } from "./Links";
 import { RealNodes } from "./RealNodes";
 import { Plexus } from "./Plexus";
 import { CoreCrystal } from "./CoreCrystal";
 import { ELLIPSE, PALETTE } from "./layout";
+import { devPanelAllowed } from "../ui/DevPanel";
 
 const FOV = 50;
 const IDLE_RETURN_SEC = 4.5;
@@ -19,8 +20,8 @@ const IDLE_RETURN_SEC = 4.5;
 /** Butun ellips ekranga sig'adigan masofa (old tomondan) */
 function homeDistance(aspect: number) {
   const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-  const byHeight = (ELLIPSE.b * 1.2) / t;
-  const byWidth = (ELLIPSE.a * (aspect < 1.3 ? 1.2 : 1.05)) / (t * aspect); // tishli chet va chetdagi sharlar ham sig'adi
+  const byHeight = (ELLIPSE.b * 1.28) / t;
+  const byWidth = (ELLIPSE.a * (aspect < 1.3 ? 1.25 : 1.1)) / (t * aspect); // chetdagi sharlar ham sig'adi // tishli chet va chetdagi sharlar ham sig'adi
   return Math.max(byHeight, byWidth);
 }
 
@@ -74,6 +75,18 @@ function CameraRig() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected, size.width, size.height]);
 
+  // Test uchun (faqat dev/demo): window.__aresView(azimut°, qiyalik°) — kamerani aniq burchakka qo'yadi
+  useEffect(() => {
+    if (!devPanelAllowed) return;
+    (window as any).__aresView = (az: number, tilt: number) => {
+      const c = controls.current;
+      if (!c) return;
+      c.rotateTo(THREE.MathUtils.degToRad(az), THREE.MathUtils.degToRad(90 - tilt), false);
+      away.current = true;
+      lastTouch.current = performance.now() + 60_000; // test paytida qaytmasin
+    };
+  }, []);
+
   useFrame(() => {
     if (getState().selected || !away.current || dragging.current) return;
     if (performance.now() - lastTouch.current > IDLE_RETURN_SEC * 1000) goHome();
@@ -90,6 +103,14 @@ function CameraRig() {
   );
 }
 
+function DevSceneHook() {
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    if (devPanelAllowed) (window as any).__aresScene = scene;
+  }, [scene]);
+  return null;
+}
+
 /** FPS o'lchagich: har 1 soniyada o'rtacha kadr tezligi. */
 function FpsMeter() {
   const acc = useRef({ frames: 0, t: 0 });
@@ -102,11 +123,6 @@ function FpsMeter() {
     }
   });
   return null;
-}
-
-function PulseLayer() {
-  const pulses = useStore((s) => s.pulses);
-  return <Pulses pulses={pulses} />;
 }
 
 export function Universe() {
@@ -123,6 +139,7 @@ export function Universe() {
       <color attach="background" args={[PALETTE.bg]} />
       <CameraRig />
       <FpsMeter />
+      <DevSceneHook />
       <Background low={low} />
       <Plexus low={low} />
       <CoreCrystal />
@@ -130,7 +147,8 @@ export function Universe() {
         <AgentNode key={a.id} agent={a} />
       ))}
       <RealNodes />
-      <PulseLayer />
+      <AgentLinks />
+      <Pulses />
       {/* Bloom yumshoq: markaz qattiq yonadi, to'r chiziqlari tiniq qoladi */}
       {!low && (
         <EffectComposer multisampling={0}>

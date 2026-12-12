@@ -1,7 +1,7 @@
 import { sql } from "./db.js";
 import { redact } from "./security.js";
 import { hqPost } from "./hq/hq.js";
-import { emitEvent } from "./events.js";
+import { emitEvent, emitScene } from "./events.js";
 import { errorAgent, errorNode } from "./universe.js";
 
 /**
@@ -43,6 +43,7 @@ export async function logError(source: string, e: unknown) {
   void hqPost("ERRORS", `Xatolik: ${source}`, msg).catch(() => {}); // HQ kanali ulangan bo'lsa
   const a = errorAgent(source);
   void emitEvent("error", a, a, `🚨 ${source}: ${msg}`, undefined, errorNode(source)); // koinotda qizil pulsatsiya
+  emitScene("error", a);
 }
 
 const TODAY = `date_trunc('day', now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent'`;

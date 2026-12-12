@@ -1,4 +1,4 @@
-import { E } from "../scene/layout";
+import { perimeterPoint } from "../scene/layout";
 
 export type AgentId =
   | "core"
@@ -24,7 +24,7 @@ export type AgentDef = {
   icon: string; // SVG path (24x24)
 };
 
-// Agentlar — to'r halqasining tashqi chetida, rasmdagidek (u, v ∈ ellips koordinatasi)
+// Agentlar — AYNAN ellips perimetrida, burchaklar bo'yicha teng (har 45°), tepa/pastdagi markaziy ustundan chetda
 
 export const AGENTS: AgentDef[] = [
   {
@@ -44,8 +44,8 @@ export const AGENTS: AgentDef[] = [
     kicker: "TELEGRAM AGENT",
     subtitle: "Xabarlar va javoblar",
     color: "#7fd4ff",
-    position: E(-0.94, 0.44),
-    size: 0.58,
+    position: perimeterPoint(157.5),
+    size: 1.2,
     functions: ["Qabul", "Tahlil", "Javob", "Spam filtr", "Bildirish"],
     icon: "M21.5 3.5 2.8 10.7c-1 .4-1 1.8.1 2.1l4.6 1.4 1.8 5.6c.2.7 1.1.9 1.6.4l2.6-2.4 4.7 3.5c.6.4 1.4.1 1.6-.6L23 4.9c.2-1-.6-1.8-1.5-1.4zM9.6 14.6l8.9-7.4",
   },
@@ -55,8 +55,8 @@ export const AGENTS: AgentDef[] = [
     kicker: "DEVELOPER AGENT",
     subtitle: "Kod va loyihalar",
     color: "#7fd4ff",
-    position: E(-0.55, 0.66),
-    size: 0.3,
+    position: perimeterPoint(112.5),
+    size: 0.82,
     functions: ["Kod", "Bug fix", "Deploy", "Git"],
     icon: "M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16",
   },
@@ -66,8 +66,8 @@ export const AGENTS: AgentDef[] = [
     kicker: "RESEARCH AGENT",
     subtitle: "Internet va tahlil",
     color: "#7fd4ff",
-    position: E(0.62, 0.7),
-    size: 0.32,
+    position: perimeterPoint(22.5),
+    size: 0.85,
     functions: ["Qidiruv", "O'qish", "Solishtirish", "Manbalar"],
     icon: "M10.5 3a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15zM16 16l5 5",
   },
@@ -77,8 +77,8 @@ export const AGENTS: AgentDef[] = [
     kicker: "SYSTEM AGENT",
     subtitle: "Kompyuter boshqaruvi",
     color: "#7fd4ff",
-    position: E(-0.8, -0.62),
-    size: 0.3,
+    position: perimeterPoint(-157.5),
+    size: 0.85,
     functions: ["Terminal", "Fayllar", "Jarayonlar", "Loglar"],
     icon: "M3 4h18v12H3zM8 20h8M12 16v4",
   },
@@ -88,8 +88,8 @@ export const AGENTS: AgentDef[] = [
     kicker: "BUSINESS AGENT",
     subtitle: "Biznes va mijozlar",
     color: "#7fd4ff",
-    position: E(0.24, 0.92),
-    size: 0.24,
+    position: perimeterPoint(67.5),
+    size: 0.75,
     functions: ["Mijozlar", "Narxlash", "Marketing", "Statistika"],
     icon: "M3 8h18v12H3zM8 8V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3M3 13h18",
   },
@@ -99,8 +99,8 @@ export const AGENTS: AgentDef[] = [
     kicker: "SECRETARY AGENT",
     subtitle: "Vaqt, reja, eslatmalar",
     color: "#7fd4ff",
-    position: E(-0.18, -0.98),
-    size: 0.27,
+    position: perimeterPoint(-112.5),
+    size: 0.8,
     functions: ["Reja", "Eslatma", "Kalendar"],
     icon: "M4 5h16v15H4zM4 10h16M9 3v4M15 3v4M9 15l2 2 4-4",
   },
@@ -110,8 +110,8 @@ export const AGENTS: AgentDef[] = [
     kicker: "SECURITY AGENT",
     subtitle: "Tekshiruv va xavfsizlik",
     color: "#7fd4ff",
-    position: E(0.7, -0.93),
-    size: 0.8,
+    position: perimeterPoint(-67.5),
+    size: 1.6,
     functions: ["Audit", "Sirlar", "CVE", "Tahdidlar"],
     icon: "M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5zM9 12l2 2 4-4",
   },
@@ -121,8 +121,8 @@ export const AGENTS: AgentDef[] = [
     kicker: "SHARED MEMORY",
     subtitle: "Xotira va ma'lumotlar",
     color: "#7fd4ff",
-    position: E(0.88, 0.1),
-    size: 0.8,
+    position: perimeterPoint(-22.5),
+    size: 1.6,
     functions: ["Loyihalar", "Qarorlar", "Ko'rsatmalar", "Tarix"],
     icon: "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
   },

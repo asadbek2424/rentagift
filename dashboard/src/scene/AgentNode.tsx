@@ -3,14 +3,17 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import type { AgentDef } from "../lib/agents";
-import { getState, setState, useStore } from "../lib/store";
+import { getState, isThinking, setState, useStore } from "../lib/store";
 import { Glow } from "./Glow";
-import { breatheJs } from "./layout";
+import { breatheJs, PALETTE } from "./layout";
+import { agentState } from "./Links";
 
 /**
- * Agent — halqa chetidagi shaffof shishasimon shar (pufakcha):
- * chetida yorqin moviy halqa (fresnel), o'rtasi shaffof, ichida yengil porlash va yaltiroq nuqta.
- * Faol agent kattaroq va yorqinroq.
+ * Agent — halqa chetidagi shaffof shishasimon shar (fresnel: chetlari yorqin moviy, o'rtasi shaffof).
+ * Holatlar (faqat real hodisalardan):
+ *   faol (o'ylayapti / yaqinda ishlagan) — sekin pulsatsiya; faol emas — xiraroq
+ *   escalated — bir marta to'q sariq miltillaydi; pending — atrofida aylanuvchi halqa
+ *   xato/uzilgan — qizil va xira; sozlanmagan — kulrang
  */
 const bubbleVertex = /* glsl */ `
   varying vec3 vN;
@@ -29,14 +32,32 @@ const bubbleFragment = /* glsl */ `
   varying vec3 vV;
   void main() {
     float ndv = abs(dot(vN, vV));
-    float rim = pow(1.0 - ndv, 2.4);
-    float inner = pow(ndv, 1.5) * 0.22;
+    float rim = pow(1.0 - ndv, 2.2);
+    float edge = pow(1.0 - ndv, 6.0);
+    float inner = pow(ndv, 1.6) * 0.07;
     float spec = pow(max(dot(vN, normalize(vec3(-0.55, 0.62, 0.56))), 0.0), 140.0) * 0.9;
-    vec3 c = uRim * (rim * 3.2 + inner) + vec3(0.6, 0.85, 1.0) * pow(rim, 5.0) * 1.5 + vec3(0.85, 0.95, 1.0) * spec;
-    float a = clamp(rim * 1.1 + inner + spec, 0.0, 1.0);
+    vec3 c = uRim * (rim * 3.6 + inner) + vec3(0.7, 0.9, 1.0) * edge * 1.8 + vec3(0.9, 0.97, 1.0) * spec;
+    float a = clamp(rim * 1.2 + edge + inner + spec, 0.0, 1.0);
     gl_FragColor = vec4(c * uIntensity, a * uIntensity);
   }
 `;
+
+const RIM = new THREE.Color("#4fb8ff");
+const ORANGE = new THREE.Color(PALETTE.escalated);
+const RED = new THREE.Color(PALETTE.error);
+const GREY = new THREE.Color(PALETTE.idleGrey);
+const STATE_LABEL = { ok: "", error: "xato / uzilgan", not_configured: "sozlanmagan" } as const;
+
+function todayNumbers(id: string): string[] {
+  const s = getState().snapshot;
+  if (!s) return [];
+  if (id === "telegram")
+    return [`Bugun: ${s.telegram.received} xabar`, `AI javob: ${s.telegram.replies}`, `Navbatda: ${s.telegram.queue?.total ?? 0}`];
+  if (id === "memory") return [`Xotira: ${s.telegram.memory} yozuv`, `Qoidalar: ${s.telegram.rules}`];
+  const a = s.agents?.[id];
+  if (!a) return [];
+  return [`24 soatda: ${a.tasks_24h} topshiriq`, `Jami: ${a.tasks}`];
+}
 
 export function AgentNode({ agent }: { agent: AgentDef }) {
   const group = useRef<THREE.Group>(null);
@@ -44,34 +65,59 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
   const mat = useRef<THREE.ShaderMaterial>(null);
   const glow = useRef<THREE.ShaderMaterial>(null);
   const ring = useRef<THREE.Mesh>(null);
+  const pendingRing = useRef<THREE.Group>(null);
   const [hover, setHover] = useState(false);
   const selected = useStore((s) => s.selected === agent.id);
-  const dim = useStore((s) => s.snapshot?.status?.[agent.id]?.state === "not_configured");
-  const seed = useMemo(() => agent.position[0] * 1.7 + agent.position[1], [agent]);
-  const uniforms = useMemo(() => ({ uRim: { value: new THREE.Color("#4fb8ff") }, uIntensity: { value: 1 } }), []);
+  const status = useStore((s) => s.snapshot?.status?.[agent.id]);
+  const uniforms = useMemo(() => ({ uRim: { value: RIM.clone() }, uIntensity: { value: 1 } }), []);
   const R = agent.size;
+  // yozuv sharning tashqi tomonida (markazdan uzoqroq)
+  const out = useMemo(() => new THREE.Vector3(...agent.position).normalize(), [agent]);
+  const labelPos: [number, number, number] = [out.x * (R + 0.75), out.y * (R + 0.75) - (Math.abs(out.y) < 0.4 ? R * 0.2 : 0), 0];
+  const st = useStore((s) => {
+    const sst = s.snapshot?.status?.[agent.id]?.state;
+    return sst === "error" ? "error" : sst === "not_configured" ? "not_configured" : "ok";
+  });
 
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    const last = getState().activity[agent.id];
-    const act = last === undefined ? 0 : Math.max(0, 1 - (performance.now() - last) / 4000);
-    const breathe = 0.5 + 0.5 * Math.sin(t * 1.3 + seed);
-    // to'r bilan birga "nafas oladi"
+    const now = performance.now();
+    const s = getState();
+    const state = agentState(agent.id);
+    const lastAct = s.scene.activeAt[agent.id];
+    const active = state === "ok" && (isThinking(agent.id) || (lastAct !== undefined && now - lastAct < 6000));
+    const flashT = s.scene.flash[agent.id];
+    const frozen = (window as any).__aresFlashFreeze as number | undefined; // faqat test
+    const flash = flashT === undefined ? 0 : Math.max(0, 1 - ((frozen ?? now - flashT)) / 1400);
+    const hot = hover || selected;
+
     if (group.current) {
       const [x, y, z] = breatheJs(agent.position[0], agent.position[1], agent.position[2], t);
       group.current.position.set(x, y, z);
     }
-    shell.current?.scale.setScalar(1 + breathe * 0.025 + act * 0.35 + (hover || selected ? 0.08 : 0));
-    const base = dim ? 0.45 : 1;
-    if (mat.current) mat.current.uniforms.uIntensity.value = base * (0.85 + breathe * 0.1 + act * 0.7 + (hover || selected ? 0.3 : 0));
+    const pulse = active ? 0.5 + 0.5 * Math.sin(t * 2.4) : 0;
+    shell.current?.scale.setScalar(1 + pulse * 0.07 + (hot ? 0.06 : 0) + flash * 0.12);
+
+    const m = mat.current;
+    if (m) {
+      const c = m.uniforms.uRim.value as THREE.Color;
+      c.copy(state === "error" ? RED : state === "not_configured" ? GREY : RIM);
+      if (flash > 0) c.lerp(ORANGE, Math.sin(flash * Math.PI)); // bir marta miltillash
+      const base = state === "error" ? 0.5 : state === "not_configured" ? 0.4 : active ? 1.0 + pulse * 0.25 : 0.62;
+      m.uniforms.uIntensity.value = base + (hot ? 0.25 : 0) + flash * 0.6;
+    }
     if (glow.current) {
       glow.current.uniforms.uTime.value = t;
-      glow.current.uniforms.uIntensity.value = base * (0.24 + breathe * 0.05 + act * 0.5 + (hover || selected ? 0.15 : 0));
+      glow.current.uniforms.uIntensity.value = state === "ok" ? (active ? 0.3 + pulse * 0.15 : 0.12) + (hot ? 0.12 : 0) + flash * 0.4 : 0.04;
     }
     if (ring.current) {
-      ring.current.rotation.z += 0.004;
-      const m = ring.current.material as THREE.MeshBasicMaterial;
-      m.opacity = THREE.MathUtils.lerp(m.opacity, selected ? 0.8 : hover ? 0.35 : 0, 0.12);
+      const rm = ring.current.material as THREE.MeshBasicMaterial;
+      rm.opacity = THREE.MathUtils.lerp(rm.opacity, selected ? 0.8 : hover ? 0.35 : 0, 0.12);
+    }
+    const pend = s.scene.pending[agent.id] ?? 0;
+    if (pendingRing.current) {
+      pendingRing.current.visible = pend > 0;
+      pendingRing.current.rotation.z -= 0.025;
     }
   });
 
@@ -94,37 +140,53 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
           document.body.style.cursor = "";
         }}
       >
-        <sphereGeometry args={[R * 1.35, 16, 16]} />
+        <sphereGeometry args={[R * 1.25, 16, 16]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
 
-      <Glow ref={glow} color="#4aa8ff" size={R * 4.2} rays={0} seed={seed} />
+      <Glow ref={glow} color="#4aa8ff" size={R * 4} rays={0} />
       <mesh ref={shell}>
         <sphereGeometry args={[R, 48, 32]} />
-        <shaderMaterial
-          ref={mat}
-          uniforms={uniforms}
-          vertexShader={bubbleVertex}
-          fragmentShader={bubbleFragment}
-          transparent
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-          toneMapped={false}
-        />
+        <shaderMaterial ref={mat} uniforms={uniforms} vertexShader={bubbleVertex} fragmentShader={bubbleFragment} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </mesh>
 
-      {/* tanlanganda ekranga parallel ingichka halqa */}
+      {/* tanlanganda ingichka halqa */}
       <mesh ref={ring}>
-        <torusGeometry args={[R * 1.4, 0.012, 8, 96]} />
+        <torusGeometry args={[R * 1.32, 0.015, 8, 96]} />
         <meshBasicMaterial color="#9fd8ff" transparent opacity={0} toneMapped={false} />
       </mesh>
 
-      <Html center position={[0, -R - 0.42, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
-        <div className={`node-label ${hover || selected ? "on" : ""} ${dim ? "dim" : ""}`}>
+      {/* tasdiq kutilmoqda: aylanuvchi (uzuq) halqa */}
+      <group ref={pendingRing} visible={false}>
+        {[0, 1, 2, 3].map((i) => (
+          <mesh key={i} rotation={[0, 0, (i * Math.PI) / 2]}>
+            <torusGeometry args={[R * 1.48, 0.035, 6, 32, Math.PI / 3]} />
+            <meshBasicMaterial color="#cfeeff" transparent opacity={0.9} toneMapped={false} />
+          </mesh>
+        ))}
+      </group>
+
+      <Html center position={labelPos} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
+        <div className={`node-label ${hover || selected ? "on" : ""} ${st !== "ok" ? "dim" : ""}`}>
           {agent.name}
-          {dim && <small> · ulanmagan</small>}
+          {st !== "ok" && <small> · {STATE_LABEL[st]}</small>}
         </div>
       </Html>
+
+      {hover && (
+        <Html center position={[0, R + 1.1, 0]} style={{ pointerEvents: "none" }} zIndexRange={[30, 0]}>
+          <div className="agent-tip">
+            <b>{agent.name}</b>
+            <span className={`st st-${status?.state ?? "idle"}`}>
+              {status?.state === "active" ? "faol" : status?.state === "error" ? "xato" : status?.state === "not_configured" ? "sozlanmagan" : "tayyor"}
+            </span>
+            {todayNumbers(agent.id).map((l) => (
+              <small key={l}>{l}</small>
+            ))}
+            {status?.reason && <small className="why">{status.reason}</small>}
+          </div>
+        </Html>
+      )}
     </group>
   );
 }

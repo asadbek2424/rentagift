@@ -77,6 +77,7 @@ export function demoUniverse() {
   );
   setState({ universe: nodes });
 
+  if (new URL(location.href).searchParams.has("quiet")) return () => {};
   let n = 100;
   const loop = window.setInterval(() => {
     const u = [...getState().universe];
@@ -97,8 +98,6 @@ export function demoUniverse() {
       const id = `task:${n++}`;
       setState({ universe: [...getState().universe, { id, type: "task", name: DEMO_TASKS[n % DEMO_TASKS.length], status: "active", parent: "agent:secretary", links: [] }] });
       nodeFx(id, "new");
-    } else if (r < 0.75) {
-      nodeFx(Math.random() < 0.5 ? "int:userbot" : "agent:telegram", "error");
     }
   }, 4200);
   return () => window.clearInterval(loop);

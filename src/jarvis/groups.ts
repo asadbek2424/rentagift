@@ -1,7 +1,7 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import type { Message, MessageEntity } from "grammy/types";
 import { sql } from "../db.js";
-import { emitEvent } from "../events.js";
+import { emitEvent, emitScene } from "../events.js";
 import { askStructured, jarvisEnabled } from "./brain.js";
 import { getMode, getReplyMode, getRules, guardOutbound } from "./handlers.js";
 import { isHqGroup } from "../hq/hq.js";
@@ -301,6 +301,7 @@ async function handleTrigger(
     if (n >= MAX_TRIGGERS_PER_HOUR) return;
 
     void emitEvent("message_in", "telegram", "core", `👥 ${chat.title}: ${fromName}: ${text}`);
+    emitScene("message_received", "telegram", { chatId: chat.id });
     const context = (
       await sql(`SELECT from_name, text FROM group_messages WHERE chat_id=$1 ORDER BY id DESC LIMIT 15`, [chat.id])
     )
@@ -340,6 +341,7 @@ async function handleTrigger(
         [chat.id, -1, `[→ ${fromName}] ${d.reply}`]
       );
       void emitEvent("reply", "core", "telegram", `👥 ${chat.title}: ${fromName}ga javob`);
+      emitScene("reply_sent", "telegram", { chatId: chat.id });
     }
 
     void emitEvent("notify", "telegram", "core", `👥 ${chat.title}: ${d.owner_summary}`);

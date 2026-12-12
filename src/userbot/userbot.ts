@@ -3,7 +3,7 @@ import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions/index.js";
 import { NewMessage, type NewMessageEvent } from "telegram/events/index.js";
 import { sql } from "../db.js";
-import { emitEvent } from "../events.js";
+import { emitEvent, emitScene } from "../events.js";
 import { logError } from "../usage.js";
 import { groupDecide } from "../jarvis/groups.js";
 import { getMode, getReplyMode, guardOutbound } from "../jarvis/handlers.js";
@@ -154,6 +154,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
     text = voiceLine(m.videoNote ? "video_note" : m.audio ? "audio" : "voice", seconds, t);
   }
   void emitEvent("message_in", "telegram", "core", `👤 ${title}: ${fromName}: ${text}`);
+  emitScene("message_received", "telegram");
 
   // ARES shu guruhda akkauntingizdan yuborgan xabarlar (ularni "siz yozdingiz" deb hisoblamaymiz)
   const aresIds = new Set(
@@ -228,6 +229,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
       const out = await m.reply({ message: reply });
       await sql(`INSERT INTO userbot_replies (chat_id, user_id, text, msg_id) VALUES ($1,$2,$3,$4)`, [chatId, senderId, reply, out?.id ?? null]);
       void emitEvent("reply", "core", "telegram", `👤 ${title}: ${fromName}ga javob (akkauntingizdan)`);
+      emitScene("reply_sent", "telegram");
       sent = reply;
     }
   }

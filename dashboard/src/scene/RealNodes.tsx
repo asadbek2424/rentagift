@@ -113,13 +113,14 @@ export function RealNodes() {
       const out = P.clone().setZ(0);
       if (out.lengthSq() < 0.01) out.copy(b.p).setZ(0);
       f.addScaledVector(out.normalize(), parentBody || b.node.parent === "core" ? 0.9 : -2.2);
-      // to'r ellipsidan tashqariga chiqmasin
+      // hajmli to'r (ellipsoid) ichida qolsin
       const ru = b.p.x / ELLIPSE.a;
       const rv = b.p.y / ELLIPSE.b;
-      const re = Math.sqrt(ru * ru + rv * rv);
-      if (re > 0.9) f.addScaledVector(d.set(-ru, -rv * (ELLIPSE.a / ELLIPSE.b), 0).normalize(), (re - 0.9) * 40);
-      // to'r tekisligida (XY) qoladi
-      f.z += -(b.p.z - P.z) * 0.9;
+      const rw = b.p.z / ELLIPSE.c;
+      const re = Math.sqrt(ru * ru + rv * rv + rw * rw);
+      if (re > 0.9) f.addScaledVector(d.set(-ru / ELLIPSE.a, -rv / ELLIPSE.b, -rw / ELLIPSE.c).normalize(), (re - 0.9) * 40);
+      // chuqurlik bo'yicha otasiga yaqin (lekin hajmda erkin)
+      f.z += -(b.p.z - P.z) * 0.15;
       // qo'shimcha bog'lanishlar — kuchsiz
       for (const l of b.node.links) {
         const L = bodies.current.get(l)?.p ?? anchorPos(l);
@@ -300,42 +301,6 @@ export function RealNodes() {
           </Html>
         )}
       </group>
-      <AgentAlarms />
     </group>
-  );
-}
-
-/** Agent yoki Core'da xato bo'lsa — atrofida qizil pulsatsiya */
-function AgentAlarms() {
-  const refs = useRef<Record<string, THREE.Mesh | null>>({});
-  const ids = useMemo(() => Object.keys(AGENT_MAP).map((a) => (a === "core" ? "core" : `agent:${a}`)), []);
-  useFrame(({ clock }) => {
-    const now = performance.now();
-    const s = getState();
-    for (const id of ids) {
-      const mesh = refs.current[id];
-      if (!mesh) continue;
-      const status = s.universe.find((n) => n.id === id)?.status;
-      const k = status === "error" ? 1 : fxAmount(id, "error", 6000, now);
-      mesh.visible = k > 0;
-      if (!k) continue;
-      const a = AGENT_MAP[(id === "core" ? "core" : id.slice(6)) as AgentId];
-      const pulse = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 6);
-      mesh.scale.setScalar(a.size * (1.6 + pulse * 0.8));
-      (mesh.material as THREE.MeshBasicMaterial).opacity = 0.12 + 0.25 * pulse * k;
-    }
-  });
-  return (
-    <>
-      {ids.map((id) => {
-        const a = AGENT_MAP[(id === "core" ? "core" : id.slice(6)) as AgentId];
-        return (
-          <mesh key={id} ref={(r) => void (refs.current[id] = r)} position={a.position} visible={false} raycast={() => null}>
-            <sphereGeometry args={[1, 24, 18]} />
-            <meshBasicMaterial color={RED} transparent opacity={0.2} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-          </mesh>
-        );
-      })}
-    </>
   );
 }

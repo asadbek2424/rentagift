@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events";
 import { sql, kvGet } from "./db.js";
 import { agents } from "./agents.js";
+import { errorAgent } from "./universe.js";
+import { pendingApprovals } from "./permissions.js";
 
 /** Shaxsiy agentning subagentlari — agents.ts dagi haqiqiy ro'yxatdan */
 const SUBAGENTS = Object.keys(agents);
@@ -54,6 +56,27 @@ export type AresEvent = {
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(100);
+
+/**
+ * 3D sahna uchun yengil hodisalar (bazaga yozilmaydi, xabar matni YO'Q — faqat tur):
+ *   { type, agent, chatId?, timestamp, active? }
+ */
+export type SceneType =
+  | "message_received" // agent → yadro impulsi
+  | "ai_thinking" // active: true/false — yadro va agent orasidagi ip yonib turadi
+  | "reply_sent" // yadro → agent → tashqariga
+  | "escalated" // tushunarsiz/muhim: shar to'q sariq miltillaydi
+  | "pending_approval" // tasdiq kutilmoqda: shar atrofida aylanuvchi halqa
+  | "approval_resolved"
+  | "error" // shar qizil va xira
+  | "disconnected";
+export type SceneEvent = { type: SceneType; agent: AgentId; chatId?: number | null; timestamp: string; active?: boolean };
+export function emitScene(type: SceneType, agent: AgentId, opts: { chatId?: number; active?: boolean } = {}) {
+  const ev: SceneEvent = { type, agent, timestamp: new Date().toISOString() };
+  if (opts.chatId !== undefined) ev.chatId = opts.chatId;
+  if (opts.active !== undefined) ev.active = opts.active;
+  bus.emit("scene", ev);
+}
 
 export async function emitEvent(kind: EventKind, from: AgentId, to: AgentId, text: string, chatId?: number, node?: string) {
   const short = text.replace(/\s+/g, " ").slice(0, 200);
@@ -137,9 +160,17 @@ export async function snapshot() {
   const recentlyActive = new Set(
     (await sql(`SELECT DISTINCT unnest(ARRAY[src, dst]) AS a FROM events WHERE created_at > now() - interval '2 minutes'`)).map((r) => r.a)
   );
-  const status: Record<string, { state: "active" | "idle" | "not_configured"; reason?: string }> = {};
+  const status: Record<string, { state: "active" | "idle" | "not_configured" | "error"; reason?: string }> = {};
+  // So'nggi 10 daqiqadagi xatolar → tegishli agent "error" (qizil)
+  const errRows = await sql(`SELECT source, max(message) AS message FROM error_log WHERE created_at > now() - interval '10 minutes' GROUP BY source`);
+  const erroring = new Map<string, string>();
+  for (const r of errRows) erroring.set(errorAgent(r.source), String(r.message).slice(0, 160));
   for (const id of AGENT_IDS) {
     let reason: string | undefined;
+    if (id === "telegram" && conn && !conn.enabled) {
+      status[id] = { state: "error", reason: "Telegram Business uzilgan" };
+      continue;
+    }
     if (id === "telegram") {
       if (!conn?.enabled) reason = "Telegram Business ulanmagan";
       else if (!conn.canReply) reason = "Business'da \"Xabarlarga javob berish\" ruxsati yo'q";
@@ -147,8 +178,14 @@ export async function snapshot() {
     } else if (id !== "memory" && !hasSub) {
       reason = "CLAUDE_CODE_OAUTH_TOKEN yo'q (shaxsiy agent ishlamaydi)";
     }
-    status[id] = reason ? { state: "not_configured", reason } : { state: recentlyActive.has(id) ? "active" : "idle" };
+    status[id] = reason
+      ? { state: "not_configured", reason }
+      : erroring.has(id)
+        ? { state: "error", reason: erroring.get(id) }
+        : { state: recentlyActive.has(id) ? "active" : "idle" };
   }
+  // Tasdiq kutayotganlar: qoralamalar (Telegram) + ruxsat so'rovlari (Core)
+  const pending: Record<string, number> = { telegram: queue.drafts, core: pendingApprovals() };
 
   const agents: Record<string, { tasks: number; tasks_24h: number; last_active: string | null }> = {};
   for (const r of perAgent)
@@ -170,6 +207,7 @@ export async function snapshot() {
       queue,
       ...today,
     },
+    pending,
     core: {
       subscription: Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN),
       subagents: SUBAGENTS,
