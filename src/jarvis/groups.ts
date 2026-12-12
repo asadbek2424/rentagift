@@ -162,7 +162,10 @@ Sen "${title}" guruhidasan. ${from} ${TRIGGER_LABEL[trigger]} — ${OWNER_NAME} 
 ${
   introduced
     ? `Bu odamga yaqinda o'zingni tanishtirgansan — qayta tanishtirma, to'g'ridan-to'g'ri masalaga javob ber. reply har doim kerak (faqat spamga null).`
-    : NO_INTRO_RULE
+    : ownerMessage
+      ? `O'zingni tanishtirma va salomlashma — tanishtiruvni tizim o'zi qo'shadi. reply HAR DOIM kerak (faqat spamga null):
+odam ${OWNER_NAME}ning xabariga javob yozgan — shu gapga mos, tabiiy javob yoz (hazil bo'lsa hazil bilan, oddiy gap bo'lsa oddiy).`
+      : NO_INTRO_RULE
 }
 Savol bo'lsa — qoidalar va tasdiqlangan ma'lumotlar asosida javob ber; bilmasang to'qima, "${OWNER_NAME}ga yetkazaman" de.${
     ownerMessage

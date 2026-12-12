@@ -25,7 +25,9 @@ const COOLDOWN_SEC = Number(process.env.USERBOT_COOLDOWN_SEC ?? 30); // bir guru
 const PER_CHAT_HOUR = Number(process.env.USERBOT_MAX_PER_CHAT_HOUR ?? 15);
 const GLOBAL_HOUR = Number(process.env.USERBOT_MAX_PER_HOUR ?? 40);
 const FOLLOWUP_COOLDOWN_SEC = 3; // ARES xabariga javob — davom etayotgan suhbat
-const OWNER_ACTIVE_MIN = 3; // siz shu guruhda oxirgi 3 daqiqada yozgan bo'lsangiz — ARES jim
+const OWNER_ACTIVE_MIN = 60; // siz shu guruhda oxirgi 60 daqiqada yozgan bo'lsangiz — bu sizning suhbatingiz
+// ...unda ARES shuncha kutadi; shu orada o'zingiz javob bersangiz — aralashmaydi (shaxsiy chatdagidek)
+const OWNER_GRACE_MIN = Number(process.env.JARVIS_OWNER_GRACE_MIN ?? 1.5);
 
 type Mode = "reply" | "notify" | "off";
 const MODE_LABEL: Record<Mode, string> = { reply: "💬 Javob beradi", notify: "🔔 Faqat bildiradi", off: "⏹ O'chiq" };
@@ -151,9 +153,16 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
     else if (r?.out && r.text) ownerMessage = r.text; // sizning asl xabaringizga javob
   }
 
-  // Kontekst: oxirgi 20 xabar
-  const recent = await client!.getMessages(m.peerId, { limit: 20 });
-  const ownerActive = recent.some((x) => x.out && !aresIds.has(x.id) && Date.now() / 1000 - x.date < OWNER_ACTIVE_MIN * 60);
+  // Siz shu guruhda yaqinda yozgan bo'lsangiz — avval kutamiz: balki o'zingiz javob berarsiz
+  const mine = (list: any[], after: number) => list.some((x) => x.out && !aresIds.has(x.id) && x.date >= after);
+  let recent = await client!.getMessages(m.peerId, { limit: 20 });
+  const ownerActive = mine(recent, Date.now() / 1000 - OWNER_ACTIVE_MIN * 60);
+  let ownerAnswered = false;
+  if (ownerActive) {
+    await sleep(OWNER_GRACE_MIN * 60_000);
+    recent = await client!.getMessages(m.peerId, { limit: 20 });
+    ownerAnswered = mine(recent, m.date); // shu xabardan keyin o'zingiz yozdingizmi
+  }
   const context = recent
     .slice()
     .reverse()
@@ -164,7 +173,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   const reasons: string[] = [];
   if (mode !== "reply") reasons.push("rejim: faqat bildirish");
   if ((await getMode()) === "off") reasons.push("avto-javob o'chiq");
-  if (ownerActive) reasons.push("siz shu guruhda hozir faolsiz");
+  if (ownerAnswered) reasons.push("o'zingiz javob berdingiz");
   const last = lastReplyAt.get(chatId) ?? 0;
   if (Date.now() - last < (followUp ? FOLLOWUP_COOLDOWN_SEC : COOLDOWN_SEC) * 1000) reasons.push("juda tez-tez");
   const [{ perChat, total }] = await sql(
