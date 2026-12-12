@@ -39,7 +39,7 @@ export function registerApi(bot: Bot) {
       await kvSet("jarvis_mode", body.enabled ? "on" : "off");
       void emitEvent("notify", "core", "telegram", body.enabled ? "▶️ Avto-javob YOQILDI (dashboard)" : "⏹ Avto-javob O'CHIRILDI (dashboard)");
     }
-    if (body.replyMode === "auto" || body.replyMode === "draft") {
+    if (body.replyMode === "auto" || body.replyMode === "draft" || body.replyMode === "notify") {
       if (body.replyMode === "auto" && !hasApiKey && !hasSubscription) throw new HttpError(400, "AI token yo'q");
       await kvSet("reply_mode", body.replyMode);
     }

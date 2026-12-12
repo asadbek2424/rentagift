@@ -111,6 +111,8 @@ export async function migrate() {
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS reply_mode TEXT;
     -- Siz bu chatga oxirgi marta qachon yozgansiz (suhbat davom etyaptimi)
     ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_last_at TIMESTAMPTZ;
+    -- Eslatma ("Men ARES...") oxirgi marta qachon yuborilgan
+    ALTER TABLE contacts ADD COLUMN IF NOT EXISTS notice_at TIMESTAMPTZ;
 
     -- AI sarfi (token va taxminiy $)
     CREATE TABLE IF NOT EXISTS ai_usage (

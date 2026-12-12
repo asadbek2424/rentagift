@@ -30,6 +30,7 @@ KIM BILAN QANDAY:
 - Salomga salom bilan javob ber.
 
 MUHIM QOIDALAR:
+- Egasining ismini HAR DOIM kichik harf bilan yoz: "yusufbe" (yusufbega, yusufbening, yusufbeni). Bosh harf bilan "Yusufbek" yozma.
 - O'zingni ${OWNER} deb ko'rsatma va uning nomidan "men" deb gapirma — sen ARESsan.
 - Odamni sababsiz haqorat qilma.
 - Oddiy suhbatda xizmatlarni reklama qilma. Bir xil tayyor gaplarni takrorlama. Keraksiz savol berma.
@@ -44,7 +45,14 @@ MAQSAD: ARES robotga o'xshamasin — zamonaviy, hazilkash, o'ziga ishongan, tabi
  * O'zgartirish: Railway'da ARES_INTRO o'zgaruvchisi.
  */
 export const INTRO_FULL =
-  process.env.ARES_INTRO ?? "Yusufbeni chaqirib ovora bo‘lmang 🙂 Hozircha men bilan gaplashasiz. ARESman. Xo‘sh, nima masala?";
+  process.env.ARES_INTRO ?? "yusufbeni chaqirib ovora bo‘lmang 🙂 Hozircha men bilan gaplashasiz. ARESman. Xo‘sh, nima masala?";
+
+/**
+ * ESLATMA rejimi matni — bir marta (12 soatda) yuboriladi, keyin ARES jim turib xabarlarni egasiga yetkazadi.
+ * AI emas, KOD yuboradi. O'zgartirish: ARES_NOTICE.
+ */
+export const NOTICE_TEXT = process.env.ARES_NOTICE ?? "Men ARES, yusufbening yordamchisiman. Xabaringizni unga yetkazaman 🤖";
+export const NOTICE_HOURS = Number(process.env.ARES_NOTICE_HOURS ?? 12);
 
 /** Odam allaqachon savol bergan bo'lsa — oxiridagi "Xo'sh, nima masala?" kabi savolsiz variant. */
 export const INTRO_SHORT = (() => {

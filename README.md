@@ -307,3 +307,13 @@ dashboard/
   src/ui/             panel, Live activity, legend
 Dockerfile · railway.json · .env.example
 ```
+
+## 🔔 Eslatma rejimi (asosiy)
+
+`/jarvis notify` — standart rejim. Shaxsiy chatlarda, guruhda sizni @ bilan belgilashganda yoki reply qilishganda:
+
+- **Birinchi xabar:** ARES bir marta qat'iy matn yuboradi: "Men ARES, yusufbening yordamchisiman. Xabaringizni unga yetkazaman 🤖" (`ARES_NOTICE`). Uni AI emas, kod yozadi.
+- **Keyingi xabarlar:** javob yo'q, har biri tahlil qilinib sizga karta bo'lib keladi (kim, nima dedi, muhimligi, tarjima, vazifa).
+- **Qayta eslatish:** 12 soatdan keyin (`ARES_NOTICE_HOURS`). Shu orada o'zingiz javob bergan bo'lsangiz, eslatma chiqmaydi.
+- **Spam:** javob ham, bildirishnoma ham yo'q.
+- Boshqa rejimlar ham bor: `/jarvis auto` (o'zi javob beradi), `/jarvis draft` (qoralama).

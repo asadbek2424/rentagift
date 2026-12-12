@@ -6,8 +6,8 @@ import { sql } from "../db.js";
 import { emitEvent } from "../events.js";
 import { logError } from "../usage.js";
 import { groupDecide } from "../jarvis/groups.js";
-import { getMode, guardOutbound } from "../jarvis/handlers.js";
-import { withIntro, withMark } from "../jarvis/style.js";
+import { getMode, getReplyMode, guardOutbound } from "../jarvis/handlers.js";
+import { withIntro, withMark, NOTICE_TEXT, NOTICE_HOURS } from "../jarvis/style.js";
 
 /**
  * USERBOT — botni qo'shib bo'lmaydigan guruhlar uchun.
@@ -195,8 +195,17 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   if (d.category === "spam") return;
 
   let sent: string | null = null;
+  const notifyMode = (await getReplyMode()) === "notify";
+  if (notifyMode) {
+    // ESLATMA: shu odamga 12 soatda bir marta "Men ARES..." — boshqa javob yo'q, faqat sizga karta
+    const [{ noticed }] = await sql(
+      `SELECT EXISTS (SELECT 1 FROM userbot_replies WHERE chat_id=$1 AND user_id=$2 AND created_at > now() - ($3 || ' hours')::interval) AS noticed`,
+      [chatId, senderId, String(NOTICE_HOURS)]
+    );
+    if (noticed) reasons.push("eslatma bu odamga allaqachon yuborilgan");
+  }
   if (!reasons.length) {
-    const raw = introduced ? d.reply : withIntro(d.reply);
+    const raw = notifyMode ? NOTICE_TEXT : introduced ? d.reply : withIntro(d.reply);
     const reply = raw ? withMark(raw) : raw; // akkauntingizdan ketadi — 🤖 belgisi bilan
     if (reply && (await guardOutbound(bot, reply, title))) {
       lastReplyAt.set(`${chatId}:${senderId}`, Date.now());
@@ -217,7 +226,7 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
       `👤 <b>${esc(fromName)}</b>: <i>${esc(text.slice(0, 800))}</i>\n\n📝 ${esc(d.owner_summary)}` +
       (sent
         ? `\n\n🤖 ARES akkauntingizdan javob berdi:\n${esc(sent)}`
-        : `\n\n⏸ Javob berilmadi: ${esc(reasons.join(", ") || "javob kerak emas")}` + (d.reply ? `\n💡 Taklif: ${esc(d.reply)}` : "")),
+        : `\n\n⏸ Javob berilmadi: ${esc(reasons.join(", ") || "javob kerak emas")}` + (d.reply && !notifyMode ? `\n💡 Taklif: ${esc(d.reply)}` : "")),
     { parse_mode: "HTML", reply_markup: kb }
   );
 }

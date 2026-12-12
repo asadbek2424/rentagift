@@ -3,9 +3,9 @@ import type { Message, MessageEntity } from "grammy/types";
 import { sql } from "../db.js";
 import { emitEvent } from "../events.js";
 import { askStructured, jarvisEnabled } from "./brain.js";
-import { getMode, getRules, guardOutbound } from "./handlers.js";
+import { getMode, getReplyMode, getRules, guardOutbound } from "./handlers.js";
 import { logError } from "../usage.js";
-import { ARES_STYLE, NO_INTRO_RULE, withIntro } from "./style.js";
+import { ARES_STYLE, NO_INTRO_RULE, withIntro, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 
 /**
  * ARES guruhlarda (bot guruhga qo'shiladi; Business ulanish guruhlarda ishlamaydi).
@@ -312,8 +312,15 @@ async function handleTrigger(
     }
 
     let replied: string | null = null;
-    // Birinchi marta: tanishtiruv matni (kod qo'shadi, har doim bir xil)
-    if (!introduced) d.reply = withIntro(d.reply); // spam yuqorida qaytib ketgan
+    if ((await getReplyMode()) === "notify") {
+      // ESLATMA: shu odamga 12 soatda bir marta "Men ARES..." — boshqa javob yo'q, faqat sizga karta
+      const [{ noticed }] = await sql(
+        `SELECT EXISTS (SELECT 1 FROM group_messages WHERE chat_id=$1 AND from_id=-1 AND text LIKE $2
+                         AND created_at > now() - ($3 || ' hours')::interval) AS noticed`,
+        [chat.id, `[→ ${fromName}]%`, String(NOTICE_HOURS)]
+      );
+      d.reply = noticed ? null : NOTICE_TEXT;
+    } else if (!introduced) d.reply = withIntro(d.reply); // tanishtiruv matni (kod qo'shadi); spam yuqorida qaytib ketgan
     // Kill switch: avto-javob o'chiq bo'lsa guruhga ham yozmaymiz (sizga bildirish davom etadi)
     if (mode === "reply" && d.reply && (await getMode()) === "on" && (await guardOutbound(bot, d.reply, chat.title))) {
       await ctx.reply(d.reply, { reply_parameters: { message_id: ctx.message!.message_id } });

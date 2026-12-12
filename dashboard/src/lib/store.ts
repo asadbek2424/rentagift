@@ -23,7 +23,7 @@ export type Snapshot = {
     canReply: boolean;
     mode: string;
     aiKey: boolean;
-    replyMode?: "auto" | "draft";
+    replyMode?: "auto" | "draft" | "notify";
     /** Yagona "Navbat": tasdiq kutayotgan qoralamalar + javobingizni kutayotgan xabarlar */
     queue: { drafts: number; waiting: number; total: number };
     received: number;
@@ -58,7 +58,7 @@ type State = {
   /** To'liq suhbat oynasi ochilgan kontakt */
   convo: number | null;
   /** Kill switch holati */
-  control: { enabled: boolean; replyMode: "auto" | "draft"; canAuto: boolean } | null;
+  control: { enabled: boolean; replyMode: "auto" | "draft" | "notify"; canAuto: boolean } | null;
   /** Har bir hodisada oshadi — ochiq ro'yxatlar yangilanishi uchun */
   tick: number;
   /** Grafika sifati: mobilda standart "low" */

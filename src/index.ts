@@ -10,7 +10,7 @@ import { memoryServer, memorySummary } from "./tools/memory.js";
 import { remindersServer, startReminderLoop } from "./tools/reminders.js";
 import { jarvisServer } from "./tools/jarvis.js";
 import { makeCanUseTool, registerApprovalHandlers, TAINT_TOOLS, type AgentSession } from "./permissions.js";
-import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply } from "./jarvis/handlers.js";
+import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
 import { registerReports } from "./jarvis/reports.js";
@@ -45,6 +45,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 await migrate();
 await migrateAuth();
 await migrateFiles();
+await migrateNotifyMode();
 console.log("🗄  Baza tayyor");
 startServer();
 startEventsCleanup();

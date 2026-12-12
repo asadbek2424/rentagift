@@ -3,7 +3,7 @@ import { sql, kvGet, kvSet } from "../db.js";
 import { decide, jarvisEnabled, hasApiKey, hasSubscription, type Category, type HistoryItem, type ReplyMode } from "./brain.js";
 import { emitEvent, queueStats } from "../events.js";
 import { getSettings } from "./settings.js";
-import { withIntro, withMark } from "./style.js";
+import { withIntro, withMark, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 import { describeMessage, fileTag, recentFiles, saveFile, toAttachment } from "./files.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
@@ -53,12 +53,24 @@ const ICON: Record<Category, string> = {
 // ---------- Yordamchilar ----------
 export const getMode = () => kvGet<Mode>("jarvis_mode", "on");
 
-/** Javob rejimi: "draft" — siz tasdiqlaysiz (Pro obuna), "auto" — o'zi yuboradi (faqat API key bilan). */
+/**
+ * Javob rejimi:
+ *  "notify" — ESLATMA (asosiy): bir marta "Men ARES..." deydi, qolgan xabarlarni sizga yetkazadi
+ *  "draft"  — qoralama: javobni siz tasdiqlaysiz
+ *  "auto"   — o'zi to'liq javob beradi
+ */
 export async function getReplyMode(): Promise<ReplyMode> {
   const m = await kvGet<ReplyMode | null>("reply_mode", null);
   if (m === "auto" && (hasApiKey || hasSubscription)) return "auto";
   if (m === "draft") return "draft";
-  return hasApiKey ? "auto" : "draft"; // standart: key bo'lsa avto, bo'lmasa qoralama
+  return "notify";
+}
+
+/** Bir martalik o'tish: yangi asosiy rejim — eslatma (keyin /jarvis auto|draft bilan qaytarish mumkin). */
+export async function migrateNotifyMode() {
+  if (await kvGet<boolean>("notify_mode_v1", false)) return;
+  await kvSet("reply_mode", "notify");
+  await kvSet("notify_mode_v1", true);
 }
 const getConn = () => kvGet<Conn | null>("business_connection", null);
 
@@ -333,13 +345,14 @@ async function processChat(bot: Bot, chatId: number) {
       return;
     }
 
-    // Ustuvorlik: kontaktning o'z rejimi > tanishlar sozlamasi > umumiy rejim
+    // Ustuvorlik: kontaktning o'z rejimi > (eslatma bo'lmasa) tanishlar sozlamasi > umumiy rejim
+    const globalMode = await getReplyMode();
     let mode: ReplyMode =
       contact?.reply_mode === "auto" || contact?.reply_mode === "draft"
         ? contact.reply_mode
-        : contact?.kind === "friend"
+        : contact?.kind === "friend" && globalMode !== "notify"
           ? (settings.friends as ReplyMode)
-          : await getReplyMode();
+          : globalMode;
     if (mode === "auto") {
       const [{ today }] = await sql(
         `SELECT count(*)::int AS today FROM messages WHERE direction='ai'
@@ -397,7 +410,31 @@ async function processChat(bot: Bot, chatId: number) {
 
     if (d.category === "spam") {
       await sql(`UPDATE contacts SET is_spam=true WHERE chat_id=$1`, [chatId]);
-      await notifyOwner(bot, chatId, p.name, p.username, "spam", incoming, d.owner_summary, null);
+      // Eslatma rejimida spam: javob ham, bildirishnoma ham yo'q
+      if (mode !== "notify") await notifyOwner(bot, chatId, p.name, p.username, "spam", incoming, d.owner_summary, null);
+      return;
+    }
+
+    // ---- ESLATMA rejimi: bir marta "Men ARES..." (12 soatda), qolgani — faqat sizga karta ----
+    if (mode === "notify") {
+      const [c2] = await sql(
+        `SELECT (notice_at IS NOT NULL AND notice_at > now() - ($2 || ' hours')::interval) AS noticed,
+                (owner_last_at IS NOT NULL AND owner_last_at > now() - ($2 || ' hours')::interval) AS owner_recent
+           FROM contacts WHERE chat_id=$1`,
+        [chatId, String(NOTICE_HOURS)]
+      );
+      let noticeSent = false;
+      if (!c2?.noticed && !c2?.owner_recent && conn.canReply) {
+        await bot.api.sendMessage(chatId, NOTICE_TEXT, {
+          business_connection_id: conn.id,
+          reply_parameters: { message_id: p.replyTo, allow_sending_without_reply: true },
+        });
+        await logMsg(chatId, "ai", NOTICE_TEXT, d.category);
+        await sql(`UPDATE contacts SET notice_at=now(), introduced=true WHERE chat_id=$1`, [chatId]);
+        void emitEvent("reply", "core", "telegram", `${p.name}: eslatma yuborildi`, chatId);
+        noticeSent = true;
+      }
+      await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, noticeSent ? NOTICE_TEXT : null, extra);
       return;
     }
 
@@ -616,6 +653,7 @@ export function registerJarvisOwner(bot: Bot) {
     const arg = ctx.match.trim();
     if (arg === "on" || arg === "off") await kvSet("jarvis_mode", arg);
     if (arg === "draft") await kvSet("reply_mode", "draft");
+    if (arg === "notify") await kvSet("reply_mode", "notify");
     if (arg === "auto") {
       if (!hasApiKey && !hasSubscription) return ctx.reply("❌ AI token yo'q (CLAUDE_CODE_OAUTH_TOKEN yoki API key).");
       await kvSet("reply_mode", "auto");
@@ -629,10 +667,16 @@ export function registerJarvisOwner(bot: Bot) {
     await ctx.reply(
       `🤖 ARES: ${mode === "on" ? "🟢 AI Active" : "🔴 o'chiq"}\n` +
         `🔗 Business ulanish: ${conn?.enabled ? (conn.canReply ? "✅" : "⚠️ javob ruxsati yo'q") : "❌ ulanmagan"}\n` +
-        `✍️ Javob rejimi: ${replyMode === "draft" ? "📝 Qoralama — siz tasdiqlaysiz" : `⚡ Avto — o'zi yuboradi (${hasApiKey ? "API" : "Pro"}, kuniga ${DAILY_AUTO_LIMIT})`}\n` +
+        `✍️ Javob rejimi: ${
+          replyMode === "notify"
+            ? "🔔 Eslatma — bir marta tanishtiradi, qolganini sizga yetkazadi"
+            : replyMode === "draft"
+              ? "📝 Qoralama — siz tasdiqlaysiz"
+              : `⚡ Avto — o'zi yuboradi (${hasApiKey ? "API" : "Pro"}, kuniga ${DAILY_AUTO_LIMIT})`
+        }\n` +
         `🔑 AI: ${hasApiKey ? "API key ✅" : hasSubscription ? "Pro obuna ✅" : "❌ token yo'q"}\n` +
         `📚 Qoidalar/ma'lumotlar: ${rows.length}\n📥 Navbatda: ${q.total} (📝 ${q.drafts} tasdiq kutmoqda · 💬 ${q.waiting} javobingizni kutmoqda)\n\n` +
-        `/jarvis on · /jarvis off · /jarvis draft · /jarvis auto\n/rule <matn> · /fact <matn> · /rules · /delrule <id>\n/inbox`
+        `/jarvis on · /jarvis off\n/jarvis notify · /jarvis draft · /jarvis auto\n/rule <matn> · /fact <matn> · /rules · /delrule <id>\n/inbox`
     );
   });
 

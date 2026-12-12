@@ -121,8 +121,7 @@ export async function snapshot() {
   const storedReply = await kvGet<string | null>("reply_mode", null);
   const hasKey = Boolean(process.env.JARVIS_ANTHROPIC_API_KEY);
   const hasSub = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);
-  const replyMode =
-    storedReply === "auto" && (hasKey || hasSub) ? "auto" : storedReply === "draft" || !hasKey ? "draft" : "auto";
+  const replyMode = storedReply === "auto" && (hasKey || hasSub) ? "auto" : storedReply === "draft" ? "draft" : "notify";
   const queue = await queueStats();
   const [proc] = await sql(
     `SELECT count(*)::int AS n FROM ai_usage WHERE source IN ('telegram','group','digest','report') AND created_at > now() - interval '24 hours'`

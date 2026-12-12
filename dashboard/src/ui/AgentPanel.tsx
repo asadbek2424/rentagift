@@ -28,7 +28,7 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
           ["Navbatda", tg?.queue?.total ?? 0],
           ["Kontaktlar", tg?.contacts ?? 0],
           ["Spam bloklangan", tg?.spam ?? 0],
-          ["Javob rejimi", tg?.mode === "off" ? "o'chiq" : tg?.replyMode === "auto" ? "avto" : "qoralama"],
+          ["Javob rejimi", tg?.mode === "off" ? "o'chiq" : tg?.replyMode === "auto" ? "avto" : tg?.replyMode === "draft" ? "qoralama" : "eslatma"],
         ],
         modules: [
           ["Telegram Business", tg?.connected ? (tg.canReply ? "ok" : "pending") : "off", tg?.connected ? (tg.canReply ? undefined : "Javob ruxsati yo'q") : "Ulanmagan"],
