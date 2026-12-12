@@ -8,6 +8,7 @@
  */
 import { Bot, Context } from "grammy";
 import { kvGet, kvSet, sql } from "../db.js";
+import { voiceEnabled, voiceText } from "../jarvis/voice.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 
@@ -187,7 +188,17 @@ export function registerHq(bot: Bot, onCommand: (chatId: number, text: string) =
       if (!m.caption) return;
     }
 
-    const cmd = (text || m.caption || "").replace(/^\s*ares[\s,:!]*/i, "").trim();
+    let spoken = "";
+    if (m.voice || m.video_note || m.audio) {
+      const v = await voiceText(bot, m);
+      if (!v?.text) {
+        await ctx.reply(voiceEnabled ? "🎤 Ovozni tushuna olmadim — qaytadan yoki yozib yuboring." : "🎤 Ovozli buyruq uchun Railway'ga GROQ_API_KEY qo'shing.");
+        return;
+      }
+      spoken = v.text;
+      await ctx.reply(`🎤 «${spoken}»`, { reply_parameters: { message_id: m.message_id } });
+    }
+    const cmd = (spoken || text || m.caption || "").replace(/^\s*ares[\s,:!]*/i, "").trim();
     if (cmd) onCommand(chat.id, cmd);
   });
 

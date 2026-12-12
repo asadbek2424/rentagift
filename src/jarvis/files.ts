@@ -125,6 +125,8 @@ export async function recentFiles(chatId: number): Promise<FileRef[]> {
   );
 }
 
+export const downloadTelegramFile = (bot: Bot, fileId: string) => download(bot, fileId);
+
 async function download(bot: Bot, fileId: string): Promise<Buffer> {
   const f = await bot.api.getFile(fileId);
   if (!f.file_path) throw new Error("fayl yo'li yo'q");
@@ -196,7 +198,7 @@ export async function toAttachment(bot: Bot, f: FileRef): Promise<Attachment> {
   const unsupported: Partial<Record<FileKind, string>> = {
     video: "video — ko'ra olmayman",
     audio: "audio — eshita olmayman",
-    voice: "ovozli xabar — eshita olmayman",
+    voice: "ovozli xabar — matnga o'girilmagan bo'lsa eshita olmayman",
     archive: "arxiv — ochmayman (xavfsizlik)",
     other: "bu turdagi faylni ocha olmayman",
   };

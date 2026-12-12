@@ -344,3 +344,9 @@ ARES pochtani **faqat o'qiydi** (yubormaydi, o'chirmaydi, "o'qildi" belgisini qo
 muhim xat → darhol Telegram'da karta ("Gmail'da ochish" tugmasi bilan); rassilka/reklama AI'siz ajratiladi; hammasi kunlik hisobotda (`/report`).
 Ulash: Railway Variables → `MAIL_USER`, `MAIL_APP_PASSWORD` (Google ilova paroli). Holat: `/mail`, darhol tekshirish: `/mail check`.
 Orkestrator: "ARES, bugun qanday muhim xatlar keldi?" (`mail_recent`).
+
+## 🎤 Ovozli xabarlar
+
+`GROQ_API_KEY` (bepul, tavsiya) yoki `OPENAI_API_KEY` qo'shilsa, ARES ovozli xabar, dumaloq video va audioni Whisper bilan matnga o'giradi:
+shaxsiy chatlarda (kartada «matn» ko'rinadi, ARES unga javob beradi), botga va HQ guruhga ovozli buyruq ("🎤 «...»" deb ko'rsatib bajaradi),
+guruhlarda sizga reply qilingan yoki sizni belgilagan ovozlar. Natija keshlanadi, 10 daqiqadan uzuni o'girilmaydi.

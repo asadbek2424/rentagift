@@ -25,6 +25,7 @@ import { startUserbot, registerUserbotCommands } from "./userbot/userbot.js";
 import { registerHq } from "./hq/hq.js";
 import { migrateUniverse } from "./universe.js";
 import { migrateMail, startMail, registerMailCommands } from "./mail/mail.js";
+import { migrateVoice, voiceEnabled, voiceText } from "./jarvis/voice.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -51,6 +52,7 @@ await migrateFiles();
 await migrateNotifyMode();
 await migrateUniverse();
 await migrateMail();
+await migrateVoice();
 console.log("🗄  Baza tayyor");
 startServer();
 startEventsCleanup();
@@ -132,6 +134,18 @@ bot.command("stop", async (ctx) => {
 
 // Navbat: bir vaqtda bitta topshiriq
 let chain = Promise.resolve();
+
+// Ovozli buyruq: "🎤 «...»" deb ko'rsatib, matn sifatida bajaramiz
+bot.on(["message:voice", "message:video_note", "message:audio"], async (ctx) => {
+  if (ctx.chat.type !== "private") return;
+  const v = await voiceText(bot, ctx.message);
+  if (!v?.text) {
+    await ctx.reply(voiceEnabled ? "🎤 Ovozni tushuna olmadim — qaytadan yoki yozib yuboring." : "🎤 Ovozli xabarlar uchun Railway Variables'ga GROQ_API_KEY qo'shing (console.groq.com — bepul).");
+    return;
+  }
+  await ctx.reply(`🎤 «${v.text}»`, { reply_parameters: { message_id: ctx.message.message_id } });
+  enqueue(ctx.chat.id, v.text);
+});
 
 bot.on("message:text", async (ctx) => {
   if (await tryOwnerManualReply(ctx)) return; // "✍️ Javob yozish" rejimi

@@ -8,6 +8,7 @@ import { logError } from "../usage.js";
 import { groupDecide } from "../jarvis/groups.js";
 import { getMode, getReplyMode, guardOutbound } from "../jarvis/handlers.js";
 import { withIntro, withMark, NOTICE_TEXT, NOTICE_HOURS } from "../jarvis/style.js";
+import { cachedTranscript, voiceLine } from "../jarvis/voice.js";
 
 /**
  * USERBOT — botni qo'shib bo'lmaydigan guruhlar uchun.
@@ -137,7 +138,21 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   const [{ mode }] = await sql(`SELECT mode FROM userbot_chats WHERE chat_id=$1`, [chatId]);
   if (mode === "off") return;
 
-  const text = m.text ?? "";
+  let text = m.text ?? "";
+  // Ovozli xabar (reply yoki @mention bo'lsa) — matnga o'giramiz
+  const media: any = m.media;
+  const doc = media?.document;
+  const isVoice = Boolean(doc && (m.voice || m.videoNote || m.audio));
+  if (!text && isVoice && (m.mentioned || m.isReply)) {
+    const attr: any = doc.attributes?.find((a: any) => a.duration !== undefined);
+    const seconds = Math.round(Number(attr?.duration ?? 0));
+    const t = await cachedTranscript(`ub:${String(doc.id)}`, seconds, async () => ({
+      buf: (await client!.downloadMedia(m, {})) as Buffer,
+      name: m.videoNote ? "video_note.mp4" : "voice.ogg",
+      mime: doc.mimeType ?? "audio/ogg",
+    }));
+    text = voiceLine(m.videoNote ? "video_note" : m.audio ? "audio" : "voice", seconds, t);
+  }
   void emitEvent("message_in", "telegram", "core", `👤 ${title}: ${fromName}: ${text}`);
 
   // ARES shu guruhda akkauntingizdan yuborgan xabarlar (ularni "siz yozdingiz" deb hisoblamaymiz)

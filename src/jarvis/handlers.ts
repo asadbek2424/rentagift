@@ -5,6 +5,7 @@ import { emitEvent, queueStats } from "../events.js";
 import { getSettings } from "./settings.js";
 import { withIntro, withMark, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 import { hqPost } from "../hq/hq.js";
+import { voiceKind, voiceLine, voiceText } from "./voice.js";
 import { describeMessage, fileTag, recentFiles, saveFile, toAttachment } from "./files.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
@@ -232,7 +233,11 @@ export function registerJarvisBusiness(bot: Bot) {
     // Fayl bo'lsa: "[📎 report.pdf — PDF hujjat, 120 KB]" + caption
     const file = describeMessage(m);
     const caption = m.text ?? m.caption ?? "";
-    const text = file ? [fileTag(file), caption].filter(Boolean).join("\n") : caption;
+    // Ovozli xabar / dumaloq video / audio — matnga o'giramiz (GROQ_API_KEY yoki OPENAI_API_KEY bo'lsa)
+    const vk = voiceKind(m);
+    const voice = vk ? await voiceText(bot, m) : null;
+    const head = vk && voice ? voiceLine(vk, voice.seconds, voice.text) : file ? fileTag(file) : "";
+    const text = [head, caption].filter(Boolean).join("\n");
 
     // Siz o'zingiz yozdingiz → ARES bu chatda jim turadi
     if (m.from?.id === OWNER_ID) {

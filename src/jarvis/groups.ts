@@ -5,6 +5,7 @@ import { emitEvent } from "../events.js";
 import { askStructured, jarvisEnabled } from "./brain.js";
 import { getMode, getReplyMode, getRules, guardOutbound } from "./handlers.js";
 import { isHqGroup } from "../hq/hq.js";
+import { voiceKind, voiceLine, voiceText } from "./voice.js";
 import { logError } from "../usage.js";
 import { ARES_STYLE, NO_INTRO_RULE, withIntro, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 
@@ -255,7 +256,13 @@ export function registerGroups(bot: Bot) {
     if (chat.type !== "group" && chat.type !== "supergroup") return next();
     if (await isHqGroup(chat.id)) return next(); // HQ boshqaruv guruhi — oddiy guruh emas
     const m = ctx.message;
-    const text = m.text ?? m.caption ?? "";
+    let text = m.text ?? m.caption ?? "";
+    // Ovozli xabar: faqat sizga reply qilingan bo'lsa matnga o'giramiz (limitni tejash)
+    const vk = voiceKind(m);
+    if (!text && vk && m.reply_to_message?.from?.id === OWNER_ID && !(await isHqGroup(chat.id))) {
+      const v = await voiceText(bot, m);
+      if (v) text = voiceLine(vk, v.seconds, v.text);
+    }
     if (!text || m.from?.is_bot) return;
 
     if (!ownerLoaded) ownerLoaded = loadOwner(bot, ctx.me.username ?? "").catch(() => {});
