@@ -373,4 +373,5 @@ Test paneli: **Shift+D** — faqat development'da yoki `?demo=1` da (`?demo=1&qu
 
 Kimdir sizga shaxsiy chatda yoki guruhda (reply / @mention bilan) sokinsa, ARES o'sha joyning o'zida qat'iy ogohlantirish matnini yuboradi (kod yuboradi, AI emas; `ARES_ABUSE_WARNING` bilan o'zgartiriladi).
 Har qanday so'kinishga javob beradi (hazil yoki "bla" bo'lsa ham); AI faqat so'z begunoh ma'noda ishlatilganini (ruscha "кот" — mushuk) o'tkazib yuboradi. Profil, username, vaqt va matn `abuse_log`ga dalil sifatida saqlanadi, sizga karta keladi.
-Bir odamga bir chatda 5 daqiqada bitta ogohlantirish (flood himoyasi), oradagilar ham saqlanadi. `/abuse` — holat, `/abuse on|off`, `/abuse log` — dalillar.
+Bir odamga bir chatda 5 daqiqada bitta ogohlantirish (flood himoyasi), oradagilar ham saqlanadi. Ogohlantirishdan keyin ham davom etsa — ARES qo'pol, masxaraomuz qisqa javob qaytaradi (so'kinishsiz; oila/millat/din/jinsiy haqoratsiz; do'q-po'pisasiz; 🤖 belgisi bilan). Flood himoyasi: bir odamga 20 s da bitta, chatda soatiga 15 ta (`ARES_RETORT_GAP_SEC`, `ARES_RETORT_PER_HOUR`).
+`/abuse` — holat, `/abuse on|off`, `/abuse log` — dalillar.
