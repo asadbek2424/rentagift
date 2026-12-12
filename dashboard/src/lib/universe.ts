@@ -15,12 +15,13 @@ export type UNode = {
 
 /** Yulduz turi → rang va nom (legend jadvali bilan bir xil) */
 export const NODE_TYPES: Record<NodeType, { color: string; label: string; desc: string; size: number }> = {
-  core: { color: "#5cc8ff", label: "Core", desc: "Markaziy AI", size: 0 },
-  agent: { color: "#a78bfa", label: "Agent", desc: "AI agent", size: 0 },
-  project: { color: "#34d399", label: "Project", desc: "Loyiha", size: 0.2 },
-  memory: { color: "#fbbf24", label: "Memory", desc: "Saqlangan xotira", size: 0.09 },
-  task: { color: "#f472b6", label: "Task", desc: "Vazifa", size: 0.1 },
-  integration: { color: "#60a5fa", label: "Integration", desc: "Telegram, GitHub, Railway va boshqalar", size: 0.14 },
+  // faqat ko'k-binafsha tuslar: turlar yorqinlik va kattalik bilan ajraladi
+  core: { color: "#ffffff", label: "Core", desc: "Markaziy AI", size: 0 },
+  agent: { color: "#7fd4ff", label: "Agent", desc: "AI agent (shishasimon shar)", size: 0 },
+  project: { color: "#bfe8ff", label: "Project", desc: "Loyiha", size: 0.13 },
+  memory: { color: "#a58bff", label: "Memory", desc: "Saqlangan xotira", size: 0.075 },
+  task: { color: "#5fb2ff", label: "Task", desc: "Vazifa", size: 0.08 },
+  integration: { color: "#3a8fff", label: "Integration", desc: "Telegram, GitHub, Railway va boshqalar", size: 0.1 },
 };
 
 export const STATUS_LABEL: Record<NodeStatus, string> = {

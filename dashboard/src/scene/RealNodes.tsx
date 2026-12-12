@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { AGENT_MAP, type AgentId } from "../lib/agents";
 import { getState, setState, useStore } from "../lib/store";
 import { NODE_TYPES, type UNode } from "../lib/universe";
+import { ELLIPSE } from "./layout";
 
 /**
  * Dynamic Neural Universe: bazadagi HAQIQIY yulduzlar (loyiha, xotira, vazifa, integratsiya).
@@ -15,10 +16,11 @@ import { NODE_TYPES, type UNode } from "../lib/universe";
 
 const MAX = 400;
 const MAX_EDGES = MAX * 3;
-const GREEN = new THREE.Color("#4ade80");
-const RED = new THREE.Color("#ff4d6a");
+// Rasm palitrasi: faqat ko'k va binafsha. Xato — kuchli binafsha-oq miltillash, bajarildi — oq-moviy chaqnash.
+const GREEN = new THREE.Color("#dff4ff"); // "bajarildi" chaqnashi
+const RED = new THREE.Color("#c08cff"); // "xato" pulsatsiyasi
 const WHITE = new THREE.Color("#ffffff");
-const GREY = new THREE.Color("#5a6478");
+const GREY = new THREE.Color("#33415e");
 
 type Body = { node: UNode; p: THREE.Vector3; v: THREE.Vector3; born: number; dying: number | null };
 
@@ -107,12 +109,17 @@ export function RealNodes() {
       const dist = Math.max(0.001, d.length());
       const rest = b.node.parent === "core" ? 2.6 : REST[b.node.type] ?? 1.5;
       f.addScaledVector(d, (-(dist - rest) * 4) / dist);
-      // markazdan tashqariga (Core'ga yopishmasin)
-      const out = (parentBody ? P : P.clone()).clone().setY(0);
-      if (out.lengthSq() < 0.01) out.copy(b.p).setY(0);
-      f.addScaledVector(out.normalize(), 0.9);
-      // yassi koinot: ota balandligiga yaqin
-      f.y += -(b.p.y - P.y) * 0.7;
+      // agent sharlari halqa chetida — ularning yulduzlari to'r ichkarisiga tortiladi; Core'nikilar tashqariga
+      const out = P.clone().setZ(0);
+      if (out.lengthSq() < 0.01) out.copy(b.p).setZ(0);
+      f.addScaledVector(out.normalize(), parentBody || b.node.parent === "core" ? 0.9 : -2.2);
+      // to'r ellipsidan tashqariga chiqmasin
+      const ru = b.p.x / ELLIPSE.a;
+      const rv = b.p.y / ELLIPSE.b;
+      const re = Math.sqrt(ru * ru + rv * rv);
+      if (re > 0.9) f.addScaledVector(d.set(-ru, -rv * (ELLIPSE.a / ELLIPSE.b), 0).normalize(), (re - 0.9) * 40);
+      // to'r tekisligida (XY) qoladi
+      f.z += -(b.p.z - P.z) * 0.9;
       // qo'shimcha bog'lanishlar — kuchsiz
       for (const l of b.node.links) {
         const L = bodies.current.get(l)?.p ?? anchorPos(l);
@@ -132,7 +139,7 @@ export function RealNodes() {
       // agentlar va Core'dan itarilish
       for (const id of ["core", ...Object.keys(AGENT_MAP).filter((a) => a !== "core").map((a) => `agent:${a}`)]) {
         const A = anchorPos(id)!;
-        const R = id === "core" ? 2.3 : 0.95;
+        const R = id === "core" ? 2.3 : AGENT_MAP[id.slice(6) as AgentId].size * 1.9;
         d.subVectors(b.p, A);
         const ad = d.length();
         if (ad < R) f.addScaledVector(d, ((R - ad) * 6) / Math.max(ad, 0.001));
@@ -258,7 +265,7 @@ export function RealNodes() {
       </lineSegments>
       <instancedMesh ref={halo} args={[undefined, undefined, MAX]} frustumCulled={false} raycast={() => null}>
         <sphereGeometry args={[1, 12, 10]} />
-        <meshBasicMaterial transparent opacity={0.14} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        <meshBasicMaterial transparent opacity={0.1} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </instancedMesh>
       <instancedMesh
         ref={core}

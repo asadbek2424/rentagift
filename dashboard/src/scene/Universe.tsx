@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Canvas, useFrame } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { CameraControls } from "@react-three/drei";
 import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
 import * as THREE from "three";
@@ -7,59 +7,85 @@ import { AGENTS, AGENT_MAP } from "../lib/agents";
 import { getState, setState, useStore } from "../lib/store";
 import { Background } from "./Background";
 import { AgentNode } from "./AgentNode";
-import { Links, Pulses } from "./Links";
+import { Pulses } from "./Links";
 import { RealNodes } from "./RealNodes";
+import { Plexus } from "./Plexus";
+import { CoreCrystal } from "./CoreCrystal";
+import { ELLIPSE, PALETTE } from "./layout";
 
-const HOME = { pos: new THREE.Vector3(0, 6, 15.5), target: new THREE.Vector3(0, 0, 0) };
+const FOV = 50;
+const IDLE_RETURN_SEC = 4.5;
 
-/** Kamera: bosilgan yulduzga uchib boradi, bo'sh vaqtda koinot sekin aylanadi. */
+/** Butun ellips ekranga sig'adigan masofa (old tomondan) */
+function homeDistance(aspect: number) {
+  const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  const byHeight = (ELLIPSE.b * 1.2) / t;
+  const byWidth = (ELLIPSE.a * (aspect < 1.3 ? 1.2 : 1.05)) / (t * aspect); // tishli chet va chetdagi sharlar ham sig'adi
+  return Math.max(byHeight, byWidth);
+}
+
+/**
+ * Kamera: boshida rasmdagidek to'g'ridan-to'g'ri old ko'rinish.
+ * Sichqoncha bilan aylantirish mumkin; bir necha soniya harakatsizlikdan keyin old ko'rinishga silliq qaytadi.
+ * Agent bosilsa — unga uchib boradi.
+ */
 function CameraRig() {
   const controls = useRef<CameraControls>(null);
   const selected = useStore((s) => s.selected);
-  const busy = useRef(0);
+  const size = useThree((s) => s.size);
+  const dom = useThree((s) => s.gl.domElement);
+  const away = useRef(false);
+  const dragging = useRef(false);
+  const lastTouch = useRef(0);
+
+  // Foydalanuvchi harakatini o'zimiz kuzatamiz: sudrash/aylantirish/zoom
+  useEffect(() => {
+    const down = () => ((dragging.current = true), (away.current = true), (lastTouch.current = performance.now()));
+    const up = () => ((dragging.current = false), (lastTouch.current = performance.now()));
+    const wheel = () => ((away.current = true), (lastTouch.current = performance.now()));
+    dom.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    dom.addEventListener("wheel", wheel, { passive: true });
+    return () => {
+      dom.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      dom.removeEventListener("wheel", wheel);
+    };
+  }, [dom]);
+
+  const goHome = (smooth = true) => {
+    const c = controls.current;
+    if (!c) return;
+    const d = homeDistance(size.width / size.height);
+    c.setLookAt(0, 0, d, 0, 0, 0, smooth);
+    c.setFocalOffset(0, 0, 0, smooth);
+    away.current = false;
+  };
 
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
-    if (!selected) {
-      // Tor (telefon) ekranda butun koinot sig'ishi uchun uzoqroqdan
-      const k = Math.max(1, Math.min(1.9, 1.25 / Math.max(0.4, window.innerWidth / window.innerHeight)));
-      c.setLookAt(HOME.pos.x * k, HOME.pos.y * k, HOME.pos.z * k, 0, 0, 0, true);
-      c.setFocalOffset(0, 0, 0, true);
-      return;
-    }
+    if (!selected) return goHome();
     const p = new THREE.Vector3(...AGENT_MAP[selected].position);
-    let eye: THREE.Vector3;
-    if (selected === "core") {
-      eye = new THREE.Vector3(0, 3.5, 10.5);
-    } else {
-      // tashqaridan, yon tomondan qaraymiz — Core orqada qolib ko'rinishni yoritib yubormasin
-      const out = p.clone().setY(0).normalize();
-      const side = out.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), 1.05);
-      eye = p.clone().add(out.multiplyScalar(2.6)).add(side.multiplyScalar(3.4)).add(new THREE.Vector3(0, 1.6, 0));
-    }
+    const eye = selected === "core" ? new THREE.Vector3(0, 0.4, 11) : p.clone().multiplyScalar(0.82).add(new THREE.Vector3(0, 0.3, 7.5));
     c.setLookAt(eye.x, eye.y, eye.z, p.x, p.y, p.z, true);
-    // o'ng tomonda panel bor — yulduzni ekranning chap-markaziga suramiz
-    // Telefonda panel pastda — siljitish kerak emas
     const narrow = window.innerWidth < 860;
-    c.setFocalOffset(narrow ? 0 : selected === "core" ? 2.4 : 1.5, narrow ? -1.2 : 0, 0, true);
-  }, [selected]);
+    c.setFocalOffset(narrow ? 0 : selected === "core" ? 2.4 : 1.6, narrow ? -1.2 : 0, 0, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, size.width, size.height]);
 
-  useFrame((_, dt) => {
-    const c = controls.current;
-    if (!c) return;
-    busy.current = Math.max(0, busy.current - dt);
-    if (!getState().selected && busy.current === 0) c.azimuthAngle += dt * 0.035;
+  useFrame(() => {
+    if (getState().selected || !away.current || dragging.current) return;
+    if (performance.now() - lastTouch.current > IDLE_RETURN_SEC * 1000) goHome();
   });
 
   return (
     <CameraControls
       ref={controls}
       minDistance={3}
-      maxDistance={45}
-      smoothTime={0.6}
+      maxDistance={110}
+      smoothTime={0.8}
       draggingSmoothTime={0.15}
-      onStart={() => (busy.current = 6)}
     />
   );
 }
@@ -85,30 +111,31 @@ function PulseLayer() {
 
 export function Universe() {
   const low = useStore((s) => s.quality === "low");
+  const aspect = typeof window === "undefined" ? 1.6 : window.innerWidth / window.innerHeight;
   return (
     <Canvas
       key={low ? "low" : "high"}
       dpr={low ? [1, 1.25] : [1, 2]}
-      camera={{ position: HOME.pos.toArray(), fov: 50, near: 0.1, far: 600 }}
-      gl={{ antialias: false, powerPreference: "high-performance" }}
+      camera={{ position: [0, 0, homeDistance(aspect)], fov: FOV, near: 0.1, far: 300 }}
+      gl={{ antialias: !low, powerPreference: "high-performance" }}
       onPointerMissed={() => setState({ selected: null, selectedNode: null })}
     >
-      <color attach="background" args={["#02030a"]} />
-      <fog attach="fog" args={["#02030a", 40, 160]} />
+      <color attach="background" args={[PALETTE.bg]} />
       <CameraRig />
       <FpsMeter />
       <Background low={low} />
-      <Links />
-      {AGENTS.map((a) => (
+      <Plexus low={low} />
+      <CoreCrystal />
+      {AGENTS.filter((a) => a.id !== "core").map((a) => (
         <AgentNode key={a.id} agent={a} />
       ))}
       <RealNodes />
       <PulseLayer />
-      {/* Past sifatda bloom o'chiq */}
+      {/* Bloom yumshoq: markaz qattiq yonadi, to'r chiziqlari tiniq qoladi */}
       {!low && (
         <EffectComposer multisampling={0}>
-          <Bloom mipmapBlur intensity={0.6} luminanceThreshold={0.3} luminanceSmoothing={0.35} radius={0.7} />
-          <Vignette offset={0.25} darkness={0.75} />
+          <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.6} luminanceSmoothing={0.2} radius={0.65} />
+          <Vignette offset={0.35} darkness={0.45} />
         </EffectComposer>
       )}
     </Canvas>

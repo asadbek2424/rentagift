@@ -114,17 +114,18 @@ export function useStore<T>(sel: (s: State) => T): T {
   return useSyncExternalStore(subscribe, () => sel(state));
 }
 
+// Faqat ko'k va binafsha palitra
 const PULSE_COLOR: Partial<Record<EventKind, string>> = {
-  message_in: "#5cc8ff",
-  reply: "#9dffcf",
-  notify: "#ffd36e",
-  spam: "#ff5f7a",
-  delegate: "#c9a6ff",
-  agent_done: "#9dffcf",
-  memory: "#e0b3ff",
-  reminder: "#7dffb3",
-  error: "#ff4d6a",
-  task_done: "#4ade80",
+  message_in: "#7fd4ff",
+  reply: "#cfeeff",
+  notify: "#9fc4ff",
+  spam: "#6a5cff",
+  delegate: "#a070ff",
+  agent_done: "#7fd4ff",
+  memory: "#b49cff",
+  reminder: "#5aa8ff",
+  error: "#c08cff",
+  task_done: "#e6f6ff",
   node: "#ffffff",
 };
 

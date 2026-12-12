@@ -1,3 +1,4 @@
+import { Icon } from "./Icon";
 import { NODE_TYPES } from "../lib/universe";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -107,7 +108,7 @@ export function ActivityFeed() {
                 onClick={() => (e.chatId ? setState({ convo: e.chatId }) : setState({ selected: e.from }))}
                 title={e.chatId ? "To'liq suhbatni ochish" : e.text}
               >
-                <span className="dot" style={{ background: a.color, boxShadow: `0 0 8px ${a.color}` }} />
+                <span className="ic"><Icon path={a.icon} size={15} /></span>
                 <div>
                   <div className="row">
                     <b>{a.name}</b>
@@ -157,7 +158,7 @@ export function Legend() {
             onClick={() => setState({ selected: a.id })}
             title={status?.[a.id]?.reason}
           >
-            <span className="dot" style={{ background: a.color, boxShadow: `0 0 8px ${a.color}` }} />
+            <span className="agent-ic"><Icon path={a.icon} size={17} /></span>
             <span>
               <b>{a.name}</b>
               <small>{status?.[a.id]?.state === "not_configured" ? "⚠️ ulanmagan" : a.subtitle}</small>

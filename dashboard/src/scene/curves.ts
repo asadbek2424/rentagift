@@ -14,17 +14,18 @@ export function linkCurve(a: AgentId, b: AgentId): THREE.QuadraticBezierCurve3 {
   const mid = A.clone().add(B).multiplyScalar(0.5);
   const dist = A.distanceTo(B);
 
+  // Hamma narsa ekran tekisligida (XY): egri chiziq tekislik ichida yon tomonga egiladi
+  const d = B.clone().sub(A);
+  const perp = new THREE.Vector3(-d.y, d.x, 0).normalize();
   if (a === "core" || b === "core") {
-    // core'dan chiqadigan nur: biroz yuqoriga egiladi
-    mid.y += dist * 0.12;
+    // markazdan chiqadigan iplar kabi: avval tepaga/pastga, keyin yon tomonga
+    mid.y += Math.sign((a === "core" ? B : A).y || 1) * dist * 0.22;
   } else {
-    // agentlar orasidagi aloqa: markazdan tashqariga va yuqoriga
-    const outward = mid.clone().setY(0);
-    if (outward.length() < 0.5) outward.set(0, 0, 1);
-    outward.normalize().multiplyScalar(dist * 0.35);
-    mid.add(outward);
-    mid.y += dist * 0.25;
+    // agentlar orasida: markazdan tashqariga egiladi
+    if (perp.dot(mid) < 0) perp.negate();
+    mid.add(perp.multiplyScalar(dist * 0.25));
   }
+  mid.z += dist * 0.05;
   const c = new THREE.QuadraticBezierCurve3(A, mid, B);
   cache.set(key, c);
   return c;
