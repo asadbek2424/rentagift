@@ -23,6 +23,7 @@ import { recordUsage, logError } from "./usage.js";
 import { registerApi } from "./api.js";
 import { startUserbot, registerUserbotCommands } from "./userbot/userbot.js";
 import { registerHq } from "./hq/hq.js";
+import { migrateUniverse } from "./universe.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -47,6 +48,7 @@ await migrate();
 await migrateAuth();
 await migrateFiles();
 await migrateNotifyMode();
+await migrateUniverse();
 console.log("🗄  Baza tayyor");
 startServer();
 startEventsCleanup();

@@ -186,13 +186,14 @@ async function saveTasks(chatId: number, who: string, source: "chat" | "group", 
     const due = t.due ? new Date(t.due) : null;
     const valid = due && !isNaN(due.getTime()) && due.getTime() > Date.now();
     void hqPost("TASKS", `Yangi vazifa — ${who}`, t.text + (valid ? `\n⏰ Muddat: ${fmtDue(due!)}` : "")).catch(() => {});
-    await sql(`INSERT INTO tasks (source, chat_id, who, text, due_at) VALUES ($1,$2,$3,$4,$5)`, [
+    const [row] = await sql(`INSERT INTO tasks (source, chat_id, who, text, due_at) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [
       source,
       chatId,
       who,
       t.text,
       valid ? due!.toISOString() : null,
     ]);
+    void emitEvent("node", "telegram", "secretary", `✅ Yangi vazifa: ${t.text}`, chatId, `task:${row.id}`);
     if (valid) {
       const at = new Date(Math.max(Date.now() + 60_000, due!.getTime() - 30 * 60_000));
       await sql(`INSERT INTO reminders (id, text, at) VALUES ($1,$2,$3)`, [

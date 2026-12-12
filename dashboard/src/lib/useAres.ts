@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { getState, pushEvent, setState, type AresEvent, type EventKind, type Snapshot } from "./store";
 import type { AgentId } from "./agents";
+import { demoUniverse, loadUniverse, scheduleUniverse } from "./universe";
 
 /**
  * Backend bilan bog'lanish (cookie sessiya orqali — URL'da token YO'Q):
@@ -10,7 +11,11 @@ import type { AgentId } from "./agents";
  */
 export function useAres() {
   useEffect(() => {
-    if (new URL(location.href).searchParams.has("demo")) return startDemo();
+    if (new URL(location.href).searchParams.has("demo")) {
+      const a = startDemo();
+      const b = demoUniverse();
+      return () => (a(), b());
+    }
 
     let ws: WebSocket | null = null;
     let closed = false;
@@ -43,7 +48,9 @@ export function useAres() {
       ws.onmessage = (m) => {
         const data = JSON.parse(m.data);
         if (data.type === "event") {
-          pushEvent(data.event as AresEvent);
+          const ev = data.event as AresEvent;
+          pushEvent(ev);
+          if (["node", "memory", "task_done", "error", "agent_done"].includes(ev.kind)) scheduleUniverse();
           window.clearTimeout(snapTimer);
           snapTimer = window.setTimeout(loadSnapshot, 1200);
         }
@@ -61,7 +68,8 @@ export function useAres() {
     loadSnapshot().then((ok) => {
       if (!ok || closed) return;
       connect();
-      poll = window.setInterval(loadSnapshot, 20000);
+      loadUniverse();
+      poll = window.setInterval(() => (loadSnapshot(), loadUniverse()), 20000);
     });
     return () => {
       closed = true;

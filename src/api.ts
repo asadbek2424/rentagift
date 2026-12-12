@@ -5,6 +5,7 @@ import { getMode, getReplyMode, rejectDraftById, sendDraftById } from "./jarvis/
 import { hasApiKey, hasSubscription } from "./jarvis/brain.js";
 import { usageSummary } from "./usage.js";
 import { emitEvent } from "./events.js";
+import { buildUniverse } from "./universe.js";
 
 /**
  * Dashboard boshqaruv API'si. Hammasi server.ts da sessiya + (POST uchun) Origin tekshiruvidan o'tadi.
@@ -17,6 +18,7 @@ import { emitEvent } from "./events.js";
  *   GET  /api/contacts?q=
  *   GET  /api/contacts/:chatId         — to'liq suhbat
  *   POST /api/contacts/:chatId         — { reply_mode?, kind?, custom_rule?, is_spam? }
+ *   GET  /api/universe                 — koinot: haqiqiy yulduzlar (agent, loyiha, xotira, vazifa, integratsiya)
  *   GET  /api/status                   — sarf, xatolar, uptime, ulanish
  */
 
@@ -27,6 +29,9 @@ const id = (s: string) => {
 };
 
 export function registerApi(bot: Bot) {
+  // ---------- Dynamic Neural Universe: bazadagi haqiqiy yulduzlar ----------
+  api("GET", /^\/api\/universe$/, async () => buildUniverse());
+
   // ---------- Kill switch ----------
   api("GET", /^\/api\/control$/, async () => ({
     enabled: (await getMode()) === "on",

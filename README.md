@@ -331,3 +331,9 @@ Dockerfile · railway.json · .env.example
 
 Avtomatik: xatolar → #ERRORS (takrorlar 30 daqiqada bir marta), yangi vazifalar → #TASKS.
 Xavfsizlik: faqat siz qo'shgan kanal/guruh qabul qilinadi (begona qo'shsa ARES chiqib ketadi), guruhda faqat sizning buyruqlaringiz bajariladi. Holat: `/hqstatus`.
+
+## 🌌 Dynamic Neural Universe
+
+Dashboard'dagi koinot bazadagi **haqiqiy** narsalardan quriladi (`GET /api/universe`): agentlar, loyihalar (`projects`), xotira, vazifalar, integratsiyalar (Telegram Business, userbot, HQ, GitHub, Railway, guruhlar). Narsa qo'shilsa — yangi yulduz tug'iladi, o'chirilsa — so'nadi. Fondagi xira yulduzlar faqat dekorativ.
+Jonli: xato → yulduz pulsatsiya qiladi, vazifa bajarildi → bog'langan iplar yonadi, yangi xotira/loyiha → markazdan nur tortiladi.
+Loyiha qo'shish: guruh yoki botda "ARES, GiftRent loyihamni qo'sh" (`project_upsert`).

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sql } from "../db.js";
 import { untrusted } from "../security.js";
 import { hqPost, getHq, SECTION_IDS, type Section } from "../hq/hq.js";
+import { emitEvent } from "../events.js";
 
 /** Boshqa odamlar yozgan matnni qaytaradigan tool'lar — natijasi <untrusted_data> ichida beriladi. */
 const UNTRUSTED = new Set(["telegram_people", "contact_profile", "group_messages", "jarvis_conversation", "jarvis_inbox"]);
@@ -156,8 +157,45 @@ export const jarvisServer = createSdkMcpServer({
       }
     ),
     tool("task_done", "Vazifani bajarildi deb belgilash.", { id: z.number().int() }, async ({ id }) => {
-      await sql(`UPDATE tasks SET status='done' WHERE id=$1`, [id]);
-      return text("✅");
+      const [t] = await sql(`UPDATE tasks SET status='done' WHERE id=$1 RETURNING text`, [id]);
+      if (t) {
+        void emitEvent("task_done", "secretary", "core", `✅ ${t.text}`, undefined, `task:${id}`);
+        void hqPost("TASKS", "Vazifa bajarildi ✅", t.text).catch(() => {});
+      }
+      return text(t ? "✅" : "Bunday vazifa yo'q");
+    }),
+
+    tool(
+      "project_upsert",
+      "Loyiha qo'shish yoki yangilash (Project Manager). Koinotda yangi yashil yulduz paydo bo'ladi. status: active | paused | done | idea.",
+      {
+        name: z.string().min(2).max(60),
+        status: z.enum(["active", "paused", "done", "idea"]).default("active"),
+        description: z.string().max(1000).default(""),
+        tech: z.string().max(300).default(""),
+      },
+      async ({ name, status, description, tech }) => {
+        const [p] = await sql(
+          `INSERT INTO projects (name, status, description, tech) VALUES ($1,$2,$3,$4)
+           ON CONFLICT (name) DO UPDATE SET status=$2,
+             description=CASE WHEN $3='' THEN projects.description ELSE $3 END,
+             tech=CASE WHEN $4='' THEN projects.tech ELSE $4 END, updated_at=now()
+           RETURNING id, (xmax = 0) AS created`,
+          [name.trim(), status, description, tech]
+        );
+        void emitEvent("node", "developer", "core", `📁 ${p.created ? "Yangi loyiha" : "Loyiha yangilandi"}: ${name}`, undefined, `project:${p.id}`);
+        void hqPost("PROJECTS", `${p.created ? "Yangi loyiha" : "Yangilandi"}: ${name}`, [description, tech && `Texnologiyalar: ${tech}`, `Holat: ${status}`].filter(Boolean).join("\n")).catch(() => {});
+        return text(`${p.created ? "Qo'shildi" : "Yangilandi"}: ${name} (#${p.id})`);
+      }
+    ),
+    tool("project_list", "Barcha loyihalar va holati.", {}, async () => {
+      const rows = await sql(`SELECT id, name, status, description, tech, updated_at FROM projects ORDER BY id`);
+      return text(rows.length ? JSON.stringify(rows) : "Hali loyiha qo'shilmagan.");
+    }),
+    tool("project_delete", "Loyihani o'chirish (faqat Yusufbek aniq so'raganda).", { id: z.number().int() }, async ({ id }) => {
+      const [p] = await sql(`DELETE FROM projects WHERE id=$1 RETURNING name`, [id]);
+      if (p) void emitEvent("node", "developer", "core", `🗑 Loyiha o'chirildi: ${p.name}`, undefined, `project:${id}`);
+      return text(p ? `O'chirildi: ${p.name}` : "Topilmadi");
     }),
 
     tool(

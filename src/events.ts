@@ -34,7 +34,10 @@ export type EventKind =
   | "agent_done" // agent → core: natija qaytdi
   | "result" // core: yakuniy javob
   | "memory" // agent → memory: xotiraga yozildi
-  | "reminder"; // secretary: eslatma
+  | "reminder" // secretary: eslatma
+  | "error" // xatolik: tegishli yulduz qizil pulsatsiya qiladi
+  | "task_done" // vazifa bajarildi: bog'langan yulduzlar yashil yonadi
+  | "node"; // koinotda yangi yulduz (loyiha, xotira, vazifa...)
 
 export type AresEvent = {
   id: number;
@@ -45,19 +48,21 @@ export type AresEvent = {
   text: string;
   /** Telegram suhbati (to'liq suhbatni ochish uchun) */
   chatId?: number | null;
+  /** Koinotdagi aniq yulduz (masalan "task:12", "project:3") */
+  node?: string | null;
 };
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(100);
 
-export async function emitEvent(kind: EventKind, from: AgentId, to: AgentId, text: string, chatId?: number) {
+export async function emitEvent(kind: EventKind, from: AgentId, to: AgentId, text: string, chatId?: number, node?: string) {
   const short = text.replace(/\s+/g, " ").slice(0, 200);
   try {
     const [row] = await sql(
-      `INSERT INTO events (kind, src, dst, text, chat_id) VALUES ($1,$2,$3,$4,$5) RETURNING id, created_at`,
-      [kind, from, to, short, chatId ?? null]
+      `INSERT INTO events (kind, src, dst, text, chat_id, node) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, created_at`,
+      [kind, from, to, short, chatId ?? null, node ?? null]
     );
-    const ev: AresEvent = { id: row.id, ts: row.created_at.toISOString(), kind, from, to, text: short, chatId: chatId ?? null };
+    const ev: AresEvent = { id: row.id, ts: row.created_at.toISOString(), kind, from, to, text: short, chatId: chatId ?? null, node: node ?? null };
     bus.emit("event", ev);
   } catch (e) {
     console.error("emitEvent:", e);
@@ -111,9 +116,9 @@ export async function snapshot() {
       FROM events WHERE src='core' OR dst='core'`);
 
   const recent = (
-    await sql(`SELECT id, created_at, kind, src, dst, text, chat_id FROM events ORDER BY id DESC LIMIT 40`)
+    await sql(`SELECT id, created_at, kind, src, dst, text, chat_id, node FROM events ORDER BY id DESC LIMIT 40`)
   ).map(
-    (r): AresEvent => ({ id: r.id, ts: r.created_at.toISOString(), kind: r.kind, from: r.src, to: r.dst, text: r.text, chatId: r.chat_id ? Number(r.chat_id) : null })
+    (r): AresEvent => ({ id: r.id, ts: r.created_at.toISOString(), kind: r.kind, from: r.src, to: r.dst, text: r.text, chatId: r.chat_id ? Number(r.chat_id) : null, node: r.node ?? null })
   );
 
   const conn = await kvGet<{ enabled: boolean; canReply: boolean } | null>("business_connection", null);

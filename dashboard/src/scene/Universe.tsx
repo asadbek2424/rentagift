@@ -8,6 +8,7 @@ import { getState, setState, useStore } from "../lib/store";
 import { Background } from "./Background";
 import { AgentNode } from "./AgentNode";
 import { Links, Pulses } from "./Links";
+import { RealNodes } from "./RealNodes";
 
 const HOME = { pos: new THREE.Vector3(0, 6, 15.5), target: new THREE.Vector3(0, 0, 0) };
 
@@ -90,7 +91,7 @@ export function Universe() {
       dpr={low ? [1, 1.25] : [1, 2]}
       camera={{ position: HOME.pos.toArray(), fov: 50, near: 0.1, far: 600 }}
       gl={{ antialias: false, powerPreference: "high-performance" }}
-      onPointerMissed={() => setState({ selected: null })}
+      onPointerMissed={() => setState({ selected: null, selectedNode: null })}
     >
       <color attach="background" args={["#02030a"]} />
       <fog attach="fog" args={["#02030a", 40, 160]} />
@@ -101,6 +102,7 @@ export function Universe() {
       {AGENTS.map((a) => (
         <AgentNode key={a.id} agent={a} />
       ))}
+      <RealNodes />
       <PulseLayer />
       {/* Past sifatda bloom o'chiq */}
       {!low && (

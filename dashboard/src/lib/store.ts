@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { AgentId } from "./agents";
 import { isMobile, loadPref } from "./prefs";
+import type { UNode } from "./universe";
 
 export type EventKind =
   | "message_in"
@@ -12,9 +13,12 @@ export type EventKind =
   | "agent_done"
   | "result"
   | "memory"
-  | "reminder";
+  | "reminder"
+  | "error"
+  | "task_done"
+  | "node";
 
-export type AresEvent = { id: number; ts: string; kind: EventKind; from: AgentId; to: AgentId; text: string; chatId?: number | null };
+export type AresEvent = { id: number; ts: string; kind: EventKind; from: AgentId; to: AgentId; text: string; chatId?: number | null; node?: string | null };
 
 export type Snapshot = {
   ts: string;
@@ -66,6 +70,12 @@ type State = {
   fps: number;
   feedCollapsed: boolean;
   legendCollapsed: boolean;
+  /** Dynamic Neural Universe: bazadagi haqiqiy yulduzlar */
+  universe: UNode[];
+  selectedNode: string | null;
+  hoveredNode: string | null;
+  /** yulduz → effekt (xato / bajarildi / yangi) */
+  nodeFx: Record<string, { kind: "error" | "done" | "new"; at: number }>;
 };
 
 let state: State = {
@@ -84,6 +94,10 @@ let state: State = {
   fps: 0,
   feedCollapsed: loadPref("feedCollapsed", isMobile()),
   legendCollapsed: loadPref("legendCollapsed", isMobile()),
+  universe: [],
+  selectedNode: null,
+  hoveredNode: null,
+  nodeFx: {},
 };
 
 const listeners = new Set<() => void>();
@@ -109,6 +123,9 @@ const PULSE_COLOR: Partial<Record<EventKind, string>> = {
   agent_done: "#9dffcf",
   memory: "#e0b3ff",
   reminder: "#7dffb3",
+  error: "#ff4d6a",
+  task_done: "#4ade80",
+  node: "#ffffff",
 };
 
 let pulseId = 0;
@@ -122,6 +139,9 @@ export function pushEvent(ev: AresEvent) {
     if (ev.from !== ev.to) {
       pulses.push({ id: ++pulseId, from: ev.from, to: ev.to, color: PULSE_COLOR[ev.kind] ?? "#ffffff", born: now });
     }
-    return { events: [ev, ...s.events].slice(0, 60), activity, pulses, tick: s.tick + 1 };
+    // Living Universe: hodisa aniq yulduzga tegishli bo'lsa — o'sha yulduz effekt oladi
+    const fxKind: "error" | "done" | "new" | null = ev.kind === "error" ? "error" : ev.kind === "task_done" ? "done" : ev.kind === "node" ? "new" : null;
+    const nodeFx = ev.node && fxKind ? { ...s.nodeFx, [ev.node]: { kind: fxKind, at: now } } : s.nodeFx;
+    return { events: [ev, ...s.events].slice(0, 60), activity, pulses, nodeFx, tick: s.tick + 1 };
   });
 }

@@ -1,3 +1,4 @@
+import { NODE_TYPES } from "../lib/universe";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AGENTS, AGENT_MAP } from "../lib/agents";
@@ -133,6 +134,9 @@ export function Legend() {
   const drawer = useStore((s) => s.drawer);
   const collapsed = useStore((s) => s.legendCollapsed);
   const [open, setOpen] = useState(false);
+  const universe = useStore((s) => s.universe);
+  const counts: Record<string, number> = {};
+  for (const n of universe) counts[n.type] = (counts[n.type] ?? 0) + 1;
   const toggle = () => {
     savePref("legendCollapsed", !collapsed);
     setState({ legendCollapsed: !collapsed });
@@ -161,6 +165,15 @@ export function Legend() {
           </button>
         ))}
       </div>
+      <div className="types">
+        {(Object.keys(NODE_TYPES) as (keyof typeof NODE_TYPES)[]).map((k) => (
+          <span key={k} title={NODE_TYPES[k].desc}>
+            <i className="dot" style={{ background: NODE_TYPES[k].color, boxShadow: `0 0 6px ${NODE_TYPES[k].color}` }} />
+            <b>{NODE_TYPES[k].label}</b>
+            {k !== "core" && k !== "agent" && <em>{counts[k] ?? 0}</em>}
+          </span>
+        ))}
+      </div>
       <button className="legend-toggle" onClick={() => setOpen((o) => !o)}>
         {open ? "Yopish" : "Yulduzlar nimani bildiradi?"}
       </button>
@@ -175,6 +188,11 @@ export function Legend() {
               <tr><td>Katta markaziy yulduz</td><td>ARES Core</td></tr>
               <tr><td>O'rtacha yulduz</td><td>AI agent</td></tr>
               <tr><td>Kichik yulduzlar</td><td>Agent ichidagi funksiyalar</td></tr>
+              <tr><td>Yashil / sariq / pushti / ko'k</td><td>Haqiqiy loyiha / xotira / vazifa / integratsiya (bazadan)</td></tr>
+              <tr><td>Markazdan tortilgan nur</td><td>Yangi yulduz tug'ildi</td></tr>
+              <tr><td>Qizil pulsatsiya</td><td>Xatolik aniqlandi</td></tr>
+              <tr><td>Yashil chaqnash</td><td>Vazifa bajarildi</td></tr>
+              <tr><td>Fondagi xira yulduzlar</td><td>Dekorativ (ma'lumot emas)</td></tr>
               <tr><td>Ingichka iplar</td><td>Agentlar orasidagi aloqa</td></tr>
               <tr><td>Harakatlanuvchi nur</td><td>Ma'lumot uzatish</td></tr>
               <tr><td>Yorqin pulsatsiya</td><td>Agent faol ishlayapti</td></tr>
