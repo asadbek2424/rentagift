@@ -175,7 +175,11 @@ async function onMessage(bot: Bot, e: NewMessageEvent) {
   if (
     await handleAbuse(
       bot,
-      { place: "userbot", chatId, chatTitle: title, userId: senderId, username: (sender as any).username ?? null, name: fromName, messageId: m.id, text, msgTime: new Date(m.date * 1000), ownerMessage },
+      {
+        place: "userbot", chatId, chatTitle: title, userId: senderId, username: (sender as any).username ?? null, name: fromName, messageId: m.id, text, msgTime: new Date(m.date * 1000), ownerMessage,
+        // "Saqlangan xabarlar"ga forward — sender o'chirsa ham sizda qoladi
+        forward: () => client!.forwardMessages("me", { messages: [m.id], fromPeer: m.peerId }),
+      },
       async (t) => {
         const out = await m.reply({ message: t });
         await sql(`INSERT INTO userbot_replies (chat_id, user_id, text, msg_id) VALUES ($1,$2,$3,$4)`, [chatId, senderId, t, out?.id ?? null]);

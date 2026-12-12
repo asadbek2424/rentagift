@@ -17,6 +17,9 @@ import { askStructured } from "./brain.js";
 import { getMode, guardOutbound } from "./handlers.js";
 import { emitEvent, emitScene } from "../events.js";
 import { logError } from "../usage.js";
+import { InputFile } from "grammy";
+import { evidenceHash, renderEvidence } from "./evidence.js";
+import { getHq } from "../hq/hq.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 const OWNER_NAME = process.env.OWNER_NAME ?? "Yusufbek";
@@ -82,6 +85,9 @@ export async function migrateAbuse() {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS abuse_log_user ON abuse_log (chat_id, user_id, created_at);
+    ALTER TABLE abuse_log ADD COLUMN IF NOT EXISTS hash TEXT;              -- SHA-256 (matn + vaqt + id'lar)
+    ALTER TABLE abuse_log ADD COLUMN IF NOT EXISTS evidence_file_id TEXT;  -- dalil kartasi rasmi (Telegram file_id)
+    ALTER TABLE abuse_log ADD COLUMN IF NOT EXISTS forwarded BOOLEAN NOT NULL DEFAULT false;
   `);
 }
 
@@ -136,6 +142,8 @@ export type AbuseInfo = {
   msgTime?: Date;
   /** guruhda: egasining qaysi xabariga javob yozilgani (kontekst) */
   ownerMessage?: string | null;
+  /** asl xabarni o'chirilsa ham qoladigan joyga forward qilish (guruh: sizga; userbot: "Saqlangan xabarlar") */
+  forward?: () => Promise<unknown>;
 };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -193,12 +201,41 @@ export async function handleAbuse(bot: Bot, info: AbuseInfo, send: (text: string
       }
     }
     emitScene("escalated", "security");
-    await sql(
-      `INSERT INTO abuse_log (place, chat_id, chat_title, user_id, username, name, message_id, text, reason, warned, msg_time)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [info.place, chatId, info.chatTitle ?? null, userId, info.username ?? null, info.name, info.messageId ?? null, info.text.slice(0, 4000), retort ? `[javob] ${retort}` : j.reason, warned, (info.msgTime ?? new Date()).toISOString()]
+    const msgTime = info.msgTime ?? new Date();
+    const text = info.text.slice(0, 4000);
+    const hash = evidenceHash({ chatId, userId, messageId: info.messageId ?? null, text, msgTime });
+    const [row] = await sql(
+      `INSERT INTO abuse_log (place, chat_id, chat_title, user_id, username, name, message_id, text, reason, warned, msg_time, hash)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+      [info.place, chatId, info.chatTitle ?? null, userId, info.username ?? null, info.name, info.messageId ?? null, text, retort ? `[javob] ${retort}` : j.reason, warned, msgTime.toISOString(), hash]
     );
-    const when = (info.msgTime ?? new Date()).toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" });
+    // 1) Asl xabarni forward — sender o'chirsa ham nusxa qoladi
+    let forwarded = false;
+    if (info.forward) forwarded = await info.forward().then(() => true, (e) => (console.error("[abuse] forward:", e?.message ?? e), false));
+    const when = msgTime.toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" });
+    const caption =
+      `🛡 <b>Haqorat qayd etildi #${row.id}</b>${warned ? " — ogohlantirish yuborildi" : retort ? " — qattiq javob berildi" : " — takror (javob limiti)"}\n` +
+      `📍 ${info.place === "chat" ? "Shaxsiy chat" : esc(info.chatTitle ?? "Guruh")}\n` +
+      `👤 ${esc(info.name)}${info.username ? ` (@${esc(info.username)})` : ""}${userId ? ` · id ${userId}` : ""}\n` +
+      `🕒 ${when}\n💬 «${esc(info.text.slice(0, 300))}»` +
+      (retort ? `\n↩️ ARES: «${esc(retort)}»` : "") +
+      (forwarded ? `\n📎 Asl xabar forward qilindi${info.place === "userbot" ? " (Saqlangan xabarlar)" : ""}` : "") +
+      `\n🔐 SHA-256: <code>${hash.slice(0, 16)}…</code>\n\nDalillar: /abuse log`;
+    // 2) Dalil kartasi (rasm) → sizga va HQ kanalga
+    try {
+      const png = renderEvidence(
+        { id: row.id, place: info.place, chatTitle: info.chatTitle, chatId, name: info.name, username: info.username, userId, messageId: info.messageId, text, msgTime, warned },
+        hash
+      );
+      const msg = await bot.api.sendPhoto(OWNER_ID, new InputFile(png, `dalil-${row.id}.png`), { caption: caption.slice(0, 1024), parse_mode: "HTML" });
+      const fileId = msg.photo?.[msg.photo.length - 1]?.file_id ?? null;
+      await sql(`UPDATE abuse_log SET evidence_file_id=$2, forwarded=$3 WHERE id=$1`, [row.id, fileId, forwarded]);
+      const { channelId } = await getHq();
+      if (channelId && fileId) await bot.api.sendPhoto(channelId, fileId, { caption: `🛡 #DALIL #${row.id}\n${caption.split("\n").slice(1, 5).join("\n")}`.slice(0, 1024), parse_mode: "HTML" }).catch(() => {});
+      return true;
+    } catch (e) {
+      console.error("[abuse] dalil rasmi:", (e as Error).message); // rasm chiqmasa ham matnli karta yuboriladi
+    }
     await bot.api
       .sendMessage(
         OWNER_ID,

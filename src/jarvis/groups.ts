@@ -296,6 +296,7 @@ export function registerGroups(bot: Bot) {
           text,
           msgTime: new Date(m.date * 1000),
           ownerMessage: rt?.from?.id === OWNER_ID ? rt.text ?? rt.caption ?? null : null,
+          forward: () => bot.api.forwardMessage(OWNER_ID, chat.id, m.message_id),
         },
         async (t) => {
           await ctx.reply(t, { reply_parameters: { message_id: m.message_id } });
