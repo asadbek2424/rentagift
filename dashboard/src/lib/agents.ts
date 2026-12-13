@@ -9,7 +9,8 @@ export type AgentId =
   | "business"
   | "secretary"
   | "security"
-  | "memory";
+  | "memory"
+  | "studio";
 
 export type AgentDef = {
   id: AgentId;
@@ -24,7 +25,7 @@ export type AgentDef = {
   icon: string; // SVG path (24x24)
 };
 
-// Agentlar — AYNAN ellips perimetrida, burchaklar bo'yicha teng (har 45°), tepa/pastdagi markaziy ustundan chetda
+// Agentlar — shar (sayora) siluetida, burchaklar bo'yicha teng (har 45°); Studio — tepada (90°)
 
 export const AGENTS: AgentDef[] = [
   {
@@ -125,6 +126,17 @@ export const AGENTS: AgentDef[] = [
     size: 1.6,
     functions: ["Loyihalar", "Qarorlar", "Ko'rsatmalar", "Tarix"],
     icon: "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
+  },
+  {
+    id: "studio",
+    name: "Stick War Video Studio",
+    kicker: "VIDEO PRODUCTION AGENT",
+    subtitle: "Stick War: Legacy → YouTube",
+    color: "#7fd4ff",
+    position: perimeterPoint(90),
+    size: 1.05,
+    functions: ["Tahlil", "Janglar", "Montaj", "Ovoz", "Thumbnail", "YouTube"],
+    icon: "M4 6h16v12H4zM4 9h16M4 15h16M8 6v3M12 6v3M16 6v3M8 15v3M12 15v3M16 15v3M10.5 10.8v2.4l2.2-1.2z",
   },
 ];
 

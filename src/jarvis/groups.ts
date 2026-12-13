@@ -8,6 +8,7 @@ import { isHqGroup } from "../hq/hq.js";
 import { voiceKind, voiceLine, voiceText } from "./voice.js";
 import { handleAbuse } from "./abuse.js";
 import { logError } from "../usage.js";
+import { beginTask, endTask } from "../neural/runtime.js";
 import { ARES_STYLE, NO_INTRO_RULE, withIntro, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
 
 /**
@@ -318,6 +319,9 @@ async function handleTrigger(
   fromName: string,
   text: string
 ) {
+  const flowId = `grp:${chat.id}:${ctx.message?.message_id ?? 0}`;
+  let opTask: number | null = null;
+  let failed: string | null = null;
   try {
     const [{ n }] = await sql(
       `SELECT count(*)::int AS n FROM events WHERE kind='notify' AND text LIKE $1 AND created_at > now() - interval '1 hour'`,
@@ -325,7 +329,8 @@ async function handleTrigger(
     );
     if (n >= MAX_TRIGGERS_PER_HOUR) return;
 
-    void emitEvent("message_in", "telegram", "core", `👥 ${chat.title}: ${fromName}: ${text}`);
+    opTask = await beginTask("telegram", "group_mention", `👥 ${chat.title}: ${fromName}`, { flowId, ref: `group:${chat.id}` });
+    void emitEvent("message_in", "telegram", "core", `👥 ${chat.title}: ${fromName}: ${text}`, undefined, undefined, { flowId, taskId: opTask, size: Buffer.byteLength(text) });
     emitScene("message_received", "telegram", { chatId: chat.id });
     const context = (
       await sql(`SELECT from_name, text FROM group_messages WHERE chat_id=$1 ORDER BY id DESC LIMIT 15`, [chat.id])
@@ -365,11 +370,11 @@ async function handleTrigger(
         `INSERT INTO group_messages (chat_id, msg_id, from_id, from_name, text, is_owner) VALUES ($1,0,$2,'ARES',$3,false)`,
         [chat.id, -1, `[→ ${fromName}] ${d.reply}`]
       );
-      void emitEvent("reply", "core", "telegram", `👥 ${chat.title}: ${fromName}ga javob`);
+      void emitEvent("reply", "core", "telegram", `👥 ${chat.title}: ${fromName}ga javob`, undefined, undefined, { flowId, taskId: opTask, size: Buffer.byteLength(d.reply) });
       emitScene("reply_sent", "telegram", { chatId: chat.id });
     }
 
-    void emitEvent("notify", "telegram", "core", `👥 ${chat.title}: ${d.owner_summary}`);
+    void emitEvent("notify", "telegram", "core", `👥 ${chat.title}: ${d.owner_summary}`, undefined, undefined, { flowId, taskId: opTask });
     const link = messageLink(chat, ctx.message!.message_id);
     const kb = new InlineKeyboard();
     if (link) kb.url("↗️ Xabarga o'tish", link);
@@ -382,8 +387,12 @@ async function handleTrigger(
       { parse_mode: "HTML", reply_markup: link ? kb : undefined }
     );
   } catch (e: any) {
+    failed = String(e?.message ?? e);
     console.error("Guruh trigger:", e);
     void logError("guruh", e);
+    void emitEvent("process", "core", "telegram", `👥 ${chat.title}: xatolik — ${failed}`, undefined, undefined, { flowId, taskId: opTask, status: "error" });
+  } finally {
+    await endTask(opTask, !failed, failed ?? undefined);
   }
 }
 

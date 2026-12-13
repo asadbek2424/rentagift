@@ -376,3 +376,106 @@ Har qanday so'kinishga javob beradi (hazil yoki "bla" bo'lsa ham); AI faqat so'z
 Bir odamga bir chatda 5 daqiqada bitta ogohlantirish (flood himoyasi), oradagilar ham saqlanadi. Ogohlantirishdan keyin ham davom etsa — ARES qo'pol, masxaraomuz qisqa javob qaytaradi (so'kinishsiz; oila/millat/din/jinsiy haqoratsiz; do'q-po'pisasiz; 🤖 belgisi bilan). Flood himoyasi: bir odamga 20 s da bitta, chatda soatiga 15 ta (`ARES_RETORT_GAP_SEC`, `ARES_RETORT_PER_HOUR`).
 **Dalil (o'chirilsa ham qoladi):** asl xabar forward qilinadi (bot guruhida — sizga, userbot guruhida — "Saqlangan xabarlar"ga) va **dalil kartasi** rasm qilib chiziladi: kim, @username, Telegram ID, joy, vaqt, matn va SHA-256 kod. Rasm sizga va HQ kanaliga (#DALIL) yuboriladi. Guruhda nusxa olish/skrinshot taqiqlangan bo'lsa ham karta ishlaydi.
 `/abuse` — holat, `/abuse on|off`, `/abuse log` — dalillar.
+
+## 🎬 Stick War Video Studio
+
+Bu ARES'dagi alohida agent: u **faqat Stick War: Legacy** uchun YouTube **long-form** videolarini tayyorlaydi. Natija har doim **16:9** formatda (1920×1080 yoki 1280×720) chiqadi.
+Kodi alohida modulda joylashgan: `src/studio/`. Ma'lumotlar `studio_videos` jadvalida, fayllar esa `/data/studio/videos/<id>/` papkasida saqlanadi.
+Telegram, sayt va koinot bitta backend bilan ishlaydi. Har bir hodisa jonli yetkaziladi.
+
+### Ish tartibi
+1. **Qabul qilish.** Gameplay uch yo'l bilan keladi: sayt (Studio → Video Upload, 8 GB gacha, bo'lib-bo'lib yuklanadi), studio kanali yoki botga shaxsiy xabar.
+2. **Tahlil.** Har 0,5 soniyada harakat (qo'shni kadrlar farqi) va ovoz (RMS) o'lchanadi. Shu asosda qismlar ajratiladi:
+   - **jang** — faollik yuqori bo'lgan joylar;
+   - **kutish** — o'rtacha faollik;
+   - **statik** — menyu, pauza yoki yuklanish ekrani.
+3. **AI tahlili.** Claude 12 ta kadrni ko'radi va quyidagilarni bajaradi: video haqiqatan Stick War ekanini tekshiradi, janglarni nomlaydi, thumbnail uchun eng yaxshi kadrni tanlaydi, title, description, teglar va thumbnail matnini yozadi. AI ulanmagan bo'lsa, matnlar shablon asosida yoziladi.
+4. **Montaj.** Janglar o'z holicha qoladi, uzun kutishlar x4 tezlashtiriladi (oxirgi 8 soniyasi qoladi), statik qismlar kesiladi. Video boshiga eng zo'r jangdan 8 soniyalik "hook" qo'yiladi.
+5. **Ovoz ishlovi.** Ketma-ket qo'llanadi: highpass, shovqinni kamaytirish, kompressor va loudnorm (−14 LUFS).
+6. **Tayyor fayllar.** `final.mp4` (H.264 + AAC, faststart), `thumb.jpg` (1280×720, 2 MB dan kichik), boblar (00:00 dan, kamida 3 ta, har biri ≥ 10 s) va `meta.json` (arxiv).
+7. **YouTube'ga yuklash.** Video **PRIVATE** holatda yuklanadi. Siz tasdiqlaganingizdan keyingina PUBLIC bo'ladi. Tasdiqni Telegram tugmasi yoki saytdagi YouTube Manager orqali berasiz. Tasdiqsiz public qilish kodda taqiqlangan.
+
+Koinotda **oltin shar** paydo bo'ladi: bu Stick War Video Studio. U CORE bilan bog'langan va atrofida aylanuvchi oltin halqalar bor. Birinchi ochilishda shar CORE'dan chiqadigan nur bilan "tug'iladi". Har bir video shu sharga bog'langan kichik oltin yulduz bo'lib ko'rinadi. Sharni bossangiz, uning statistikasi, ulanishlari va "Studio'ni ochish" tugmasi chiqadi.
+
+### 1. Railway
+- Yangi `Dockerfile` ffmpeg'ni o'rnatadi, shuning uchun shunchaki qayta deploy qiling.
+- Volume (`/data`) hajmini **kamida 20–50 GB** qiling. Asl gameplay ham, tayyor video ham shu yerda saqlanadi. Bo'sh joyni Dashboard'dagi "Disk" ko'rsatkichidan kuzatib boring.
+- Montaj protsessorni ko'p ishlatadi. 20 daqiqalik tayyor video 1080p'da, Railway'ning oddiy rejasida taxminan 15–40 daqiqa davom etadi. Tezroq bo'lishi uchun Settings → "720p" yoki "Tez" kodlashni tanlang.
+
+### 2. Telegram kanal
+Telegram Bot API **kanal yarata olmaydi**, shuning uchun kanalni o'zingiz ochasiz:
+1. Botga `/studio connect` yozing. Shundan keyin 10 daqiqalik ulash oynasi ochiladi. Xuddi shu ishni saytdagi Dashboard → "Kanalni ulash" tugmasi ham qiladi.
+2. Telegram'da yangi **private kanal** oching.
+3. Kanal → Administrators → Add Admin → ARES botini qo'shing. Unga **Post messages, Edit messages, Delete messages** huquqlarini bering.
+4. Bot kanalga bo'limlar ro'yxatini yozib, pin qiladi: `#RAW_GAMEPLAY #ANALYSIS #EDITING #APPROVAL #PUBLISHED #ARCHIVE`.
+
+Agar kanal allaqachon bo'lsa va ARES unda admin bo'lsa: `/studio connect @kanal` (yoki `-100…` id) yozing.
+**Fayl hajmi cheklovi:** Telegram bot API faqat **20 MB gacha** bo'lgan faylni yuklab olishga ruxsat beradi. Uzun gameplay'ni ikki yo'l bilan yuborish mumkin:
+- saytdan yuklash;
+- userbot ulangan bo'lsa (`TG_SESSION`), kanalga tashlash (2 GB gacha).
+
+### 3. YouTube Data API
+1. **console.cloud.google.com** → yangi loyiha oching → APIs & Services → Library → **YouTube Data API v3** → Enable.
+2. **OAuth consent screen:** External → ilova nomi → Scopes'ga `.../auth/youtube` ni qo'shing → **Publish app ("In production")**.
+   "Testing" holatida refresh token **7 kunda** eskiradi.
+3. **Credentials** → Create credentials → OAuth client ID → **Web application** → Authorized redirect URIs: `https://<domeningiz>/studio/oauth/callback`.
+4. Railway Variables'ga `YT_CLIENT_ID`, `YT_CLIENT_SECRET` va `STUDIO_SECRET` ni qo'shing.
+   `STUDIO_SECRET` kamida 32 belgili tasodifiy satr bo'lishi kerak. Uni shunday yaratasiz: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
+5. ARES sayti → Studio → **YouTube Manager** → "Google bilan ulash" → o'z kanalingizni tanlang.
+
+**YouTube API cheklovlari:**
+- **Audit kerak.** YouTube audit'dan o'tmagan Google loyihasidan yuklangan videolarni **PRIVATE holatda qulflaydi**. Bunday videoni ommaga chiqarib bo'lmaydi.
+  - ARES bu holatni aniqlaydi va sizga yozadi ("Qulflangan").
+  - Yechim: YouTube API Services Audit formasini yuboring. Hozircha esa `final.mp4` ni Archive'dan yuklab olib, YouTube Studio orqali qo'lda yuklang.
+- **Maxsus thumbnail** qo'yish uchun kanal telefon raqam bilan tasdiqlangan bo'lishi kerak (youtube.com/verify).
+- **Kunlik limit:** standart holatda kuniga 100 ta yuklash.
+
+### Buyruqlar
+| Buyruq | Vazifasi |
+|---|---|
+| `/studio` | Holat va statistika, Studio havolasi |
+| `/studio connect` · `/studio connect @kanal` · `/studio disconnect` | Studio kanalini ulash yoki uzish |
+| Tasdiq kartasidagi tugmalar | ✅ Tasdiqlash — Public · 🔒 Private qolsin |
+
+## 🧠 ARES Neural Engine
+
+Koinot sayyoradek **shar** shaklida chiziladi. Sahnadagi har bir funksional element bazadagi haqiqiy yozuvga tayanadi.
+
+| Element | Manba (baza) | Holati |
+|---|---|---|
+| Markaziy yadro | `events` + `agent_tasks` | Faqat real hodisa kelganda yoki ish bajarilayotganda yorishadi |
+| Agent sharlari (9 ta) | `agents`, `agent_tasks` | `status`: online, idle, working, error, offline |
+| Agent ↔ Core iplari | `neural_connections` | Faqat bazadagi bog'lanish uchun chiziladi. Bossangiz: manba, nishon, tur, holat va hodisalar chiqadi |
+| Impulslar | `events.id` | Bitta impuls bitta hodisa. Kattaligi ma'lumot hajmiga bog'liq (`size`), xato bo'lsa qizil. Bossangiz hodisa kartasi ochiladi |
+| Data yulduzlari | `neural_nodes`: `tasks`, `memory`, `projects`, `studio_videos` va integratsiyalar | Joylashuvi bazada saqlanadi, yangilanganda o'zgarmaydi |
+| Fondagi neyron to'r va yulduzlar | — | **Dekorativ** (ma'lumot emas) |
+
+**Hodisa quvuri.** Har bir hodisa `emitEvent()` orqali o'tadi va quyidagi maydonlarga ega:
+- `id` — hodisa raqami;
+- `src` va `dst` — manba va nishon;
+- `kind` — turi;
+- `created_at` — vaqti;
+- `status` — holati;
+- `task_id` — tegishli agent ishi;
+- `flow_id` — bir jarayonga tegishli hodisalarni bog'laydi;
+- `connection_id` — hodisa o'tgan bog'lanish;
+- `size` — ma'lumot hajmi.
+
+Misol (bitta `flow_id` ostidagi Telegram xabari):
+
+`message_in` (Telegram → Core) → `process` (Core ishlaydi) → `memory` (Core → Memory, kontekst) → `node` (Core → Secretary, vazifa) → `reply` (Core → Telegram)
+
+**API:**
+- `/api/neural/agents[/:id]`
+- `/api/neural/connections[?node=…|?between=a,b]`
+- `/api/neural/connections/:id`
+- `/api/neural/events/:id`
+- `/api/neural/tasks/:id`
+
+**WebSocket xabarlari:**
+- `event` — yangi hodisa;
+- `agent` — agent holati o'zgardi;
+- `scene` — sahna effektlari;
+- `studio` — Studio progressi.
+
+**Migratsiya.** Faqat qo'shuvchi (mavjud ma'lumot o'chirilmaydi). Birinchi ishga tushishda `events`, `tasks` va `memory` jadvallarining nusxasi `_bak_neural_v1_*` jadvallariga olinadi.

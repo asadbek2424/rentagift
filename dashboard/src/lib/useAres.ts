@@ -1,7 +1,34 @@
 import { useEffect } from "react";
-import { applySceneEvent, getState, pushEvent, setState, syncSceneFromSnapshot, type AresEvent, type EventKind, type SceneEvent, type SceneType, type Snapshot } from "./store";
+import { applySceneEvent, getState, pushEvent, setState, syncSceneFromSnapshot, type AresEvent, type EventKind, type SceneEvent, type SceneType, type Snapshot, type StudioLive } from "./store";
 import type { AgentId } from "./agents";
 import { demoUniverse, loadUniverse, scheduleUniverse } from "./universe";
+import { AGENTS } from "./agents";
+import type { AgentRuntime, Connection } from "./store";
+
+/** NEURAL ENGINE: agentlarning real holati va bazadagi bog'lanishlar (WS bilan yangilanadi, polling yo'q) */
+let connTimer: number | undefined;
+export async function loadNeural() {
+  try {
+    const [a, c] = await Promise.all([
+      fetch("/api/neural/agents", { cache: "no-store", credentials: "same-origin" }),
+      fetch("/api/neural/connections", { cache: "no-store", credentials: "same-origin" }),
+    ]);
+    if (a.ok) {
+      const list = (await a.json()) as AgentRuntime[];
+      setState({ agentsRt: Object.fromEntries(list.map((x) => [x.agent_id, x])) });
+    }
+    if (c.ok) setState({ connections: (await c.json()) as Connection[] });
+  } catch {
+    /* keyinroq */
+  }
+}
+const scheduleConnections = () => {
+  window.clearTimeout(connTimer);
+  connTimer = window.setTimeout(async () => {
+    const r = await fetch("/api/neural/connections", { cache: "no-store", credentials: "same-origin" }).catch(() => null);
+    if (r?.ok) setState({ connections: (await r.json()) as Connection[] });
+  }, 800);
+};
 
 /**
  * Backend bilan bog'lanish (cookie sessiya orqali — URL'da token YO'Q):
@@ -51,6 +78,7 @@ export function useAres() {
         first = true; // qayta ulanganda holat to'liq tiklanadi
         loadSnapshot();
         loadUniverse();
+        loadNeural();
       };
       ws.onmessage = (m) => {
         const data = JSON.parse(m.data);
@@ -61,9 +89,20 @@ export function useAres() {
             snapTimer = window.setTimeout(loadSnapshot, 1200);
           }
         }
+        if (data.type === "agent") {
+          const rt = data.agent as AgentRuntime;
+          setState((s) => ({ agentsRt: { ...s.agentsRt, [rt.agent_id]: rt } }));
+        }
+        if (data.type === "studio") {
+          const ev = data.event as Omit<StudioLive, "at">;
+          setState((s) => ({ studioLive: { ...s.studioLive, [ev.id]: { ...ev, at: Date.now() } } }));
+        }
         if (data.type === "event") {
           const ev = data.event as AresEvent;
           pushEvent(ev);
+          // yangi bog'lanish paydo bo'ldi — ro'yxatni yangilaymiz (ip chiziladi)
+          if (ev.connectionId && !getState().connections.some((c) => c.connection_id === ev.connectionId)) scheduleConnections();
+          if (ev.from === "studio" || ev.to === "studio") setState((s) => ({ studioTick: s.studioTick + 1 }));
           if (["node", "memory", "task_done", "error", "agent_done"].includes(ev.kind)) scheduleUniverse();
           window.clearTimeout(snapTimer);
           snapTimer = window.setTimeout(loadSnapshot, 1200);
@@ -82,6 +121,7 @@ export function useAres() {
       if (!ok || closed) return;
       connect();
       loadUniverse();
+      loadNeural();
     });
     return () => {
       closed = true;
@@ -129,7 +169,7 @@ function startDemo() {
     telegram: { connected: true, canReply: true, mode: "on", aiKey: false, replyMode: "draft", queue: { drafts: 2, waiting: 1, total: 3 }, ...counts },
     core: { subscription: true, subagents: ["developer", "research", "computer", "business", "secretary", "security"], processed_24h: 41 },
     status: Object.fromEntries(
-      ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory"].map((id) => [
+      ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio"].map((id) => [
         id,
         id === "computer" ? { state: "not_configured", reason: "Demo: misol uchun ulanmagan" } : { state: "idle" },
       ])
@@ -141,9 +181,17 @@ function startDemo() {
       ])
     ),
     recent: [],
+    studio: { total: 3, working: 1, awaiting: 1, published: 1, failed: 0, today: 1, src_sec: 5400, out_sec: 2100, on_youtube: 2, youtube: "Demo kanal", channel: "Demo studio", ffmpeg: true },
   });
 
   setState({ link: "demo", snapshot: snap() });
+  // Demo: yadro ↔ agent iplari (DEMO deb belgilangan, bazadan emas)
+  setState({
+    connections: AGENTS.filter((a) => a.id !== "core").map((a, i) => ({
+      connection_id: -(i + 1), source_node_id: "core", target_node_id: `agent:${a.id}`, connection_type: "demo", origin: "code" as const,
+      status: "idle" as const, note: "DEMO", event_count: 0, last_event_id: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    })),
+  });
 
   const timers: number[] = [];
   const later = (ms: number, fn: () => void) => timers.push(window.setTimeout(fn, ms));

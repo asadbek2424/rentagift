@@ -1,8 +1,9 @@
 /**
- * Koinot geometriyasi: HAJMLI ellipsoid. Kenglik (X) : balandlik (Y) : chuqurlik (Z) = 2 : 1 : 0.95.
- * Old tomondan rasmdagi ellips ko'rinadi, yondan ham qalin bo'ladi.
+ * Koinot geometriyasi: SHAR (sayora). Kenglik = balandlik = chuqurlik.
+ * Nom (ELLIPSE) moslik uchun qoldi — a = b = c.
  */
-export const ELLIPSE = { a: 13, b: 6.6, c: 6.2 };
+export const SPHERE_R = 8.6;
+export const ELLIPSE = { a: SPHERE_R, b: SPHERE_R, c: SPHERE_R };
 
 /** Faqat ko'k va binafsha + oq markaz (holat ranglari alohida) */
 export const PALETTE = {
@@ -44,10 +45,7 @@ export function boundary(theta: number) {
 }
 
 /** Ikki "ko'z": chap va o'ngda ichi bo'sh SHARsimon hajm (dunyo koordinatasida) */
-export const EYES = [
-  { x: -6.0, y: 0.15, z: 0, r: 2.75 },
-  { x: 6.0, y: 0.55, z: 0, r: 2.6 },
-];
+export const EYES: { x: number; y: number; z: number; r: number }[] = []; // sharda "ko'z" bo'shliqlari yo'q
 /** 0 — ko'zdan tashqarida, 1 — ko'z markazida (sfera) */
 export function eyeDepth3(x: number, y: number, z: number) {
   let d = 0;
@@ -87,10 +85,10 @@ export function density3(x: number, y: number, z: number) {
   const w = z / ELLIPSE.c;
   const lateral = Math.hypot(u, v) || 1e-6;
   const topness = Math.abs(v) / lateral; // 1 — tepada/pastda, 0 — chap/o'ng chetda
-  const inner = 0.8 - 0.2 * topness; // qobiq ichki chegarasi: tepada qalinroq
+  const inner = 0.8 - 0.05 * topness; // qobiq qalinligi hamma tomonda deyarli bir xil (shar)
   let d = 0.035;
   const shell = smooth(inner, inner + 0.14, re);
-  const cap = 1 - 0.9 * smooth(0.32, 0.7, Math.abs(w) / Math.max(re, 1e-6)); // old/orqa "qopqoq" siyrak
+  const cap = 1 - 0.55 * smooth(0.32, 0.8, Math.abs(w) / Math.max(re, 1e-6)); // old/orqa qobiq biroz siyrakroq — sayora yuzasi ko'rinadi, yadro ham ko'rinib turadi
   d += 0.95 * shell * cap;
   d += 0.75 * Math.exp(-(((rc - 2.5) / 0.95) ** 2)); // yadro atrofidagi sharsimon qatlam
   d += 0.6 * Math.exp(-(x * x + (z * 0.8) ** 2) / (1.7 * 1.7)) * smooth(0.2, 0.5, Math.abs(v)); // markaziy ustun

@@ -10,6 +10,7 @@ import { handleAbuse } from "./abuse.js";
 import { describeMessage, fileTag, recentFiles, saveFile, toAttachment } from "./files.js";
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
+import { beginTask, endTask, withTask } from "../neural/runtime.js";
 
 /** Begonaga ketadigan matnni tekshiradi. Xavfli bo'lsa — yubormaydi va egasini ogohlantiradi. */
 export async function guardOutbound(bot: Bot, text: string, where: string): Promise<boolean> {
@@ -162,7 +163,7 @@ export async function rejectDraftById(id: number): Promise<DraftResult> {
 
 // ---------- Debounce: ketma-ket xabarlarni yig'ish ----------
 /** replyTo — suhbatdoshning oxirgi xabari (Telegram message_id): ARES javobi shu xabarga reply bo'ladi */
-type Pending = { timer: NodeJS.Timeout; texts: string[]; firstMsgId: number; name: string; username?: string; replyTo: number };
+type Pending = { timer: NodeJS.Timeout; texts: string[]; firstMsgId: number; name: string; username?: string; replyTo: number; flowId: string; size: number };
 const pending = new Map<number, Pending>();
 
 // Siz qo'lda javob yozayotgan chat
@@ -186,9 +187,11 @@ const contactRow = (kb: InlineKeyboard, chatId: number) =>
 const fmtDue = (d: Date) => d.toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Vazifalarni saqlash; muddati bo'lsa — 30 daqiqa oldin eslatma. */
-async function saveTasks(chatId: number, who: string, source: "chat" | "group", tasks: { text: string; due: string | null }[]) {
+async function saveTasks(chatId: number, who: string, source: "chat" | "group", tasks: { text: string; due: string | null }[], flowId?: string) {
   const out: string[] = [];
   for (const t of tasks.slice(0, 5)) {
+    // NEURAL: Secretary AI vazifa yaratadi (alohida agent ishi, oqimga bog'langan)
+    const secTask = await beginTask("secretary", "create_task", `Vazifa: ${t.text}`, { flowId, ref: `chat:${chatId}` });
     const due = t.due ? new Date(t.due) : null;
     const valid = due && !isNaN(due.getTime()) && due.getTime() > Date.now();
     void hqPost("TASKS", `Yangi vazifa — ${who}`, t.text + (valid ? `\n⏰ Muddat: ${fmtDue(due!)}` : "")).catch(() => {});
@@ -199,7 +202,7 @@ async function saveTasks(chatId: number, who: string, source: "chat" | "group", 
       t.text,
       valid ? due!.toISOString() : null,
     ]);
-    void emitEvent("node", "telegram", "secretary", `✅ Yangi vazifa: ${t.text}`, chatId, `task:${row.id}`);
+    await emitEvent("node", "core", "secretary", `✅ Yangi vazifa: ${t.text}`, chatId, `task:${row.id}`, { taskId: secTask, flowId, size: t.text.length });
     if (valid) {
       const at = new Date(Math.max(Date.now() + 60_000, due!.getTime() - 30 * 60_000));
       await sql(`INSERT INTO reminders (id, text, at) VALUES ($1,$2,$3)`, [
@@ -209,8 +212,9 @@ async function saveTasks(chatId: number, who: string, source: "chat" | "group", 
       ]);
       out.push(`${t.text} — ${fmtDue(due!)} ⏰`);
     } else out.push(t.text);
+    await endTask(secTask, true);
   }
-  if (out.length) void emitEvent("reminder", "telegram", "secretary", `${who}: ${out.length} ta vazifa`);
+  if (out.length) void emitEvent("reminder", "secretary", "core", `${who}: ${out.length} ta vazifa saqlandi`, chatId, undefined, { flowId });
   return out;
 }
 
@@ -283,7 +287,9 @@ export function registerJarvisBusiness(bot: Bot) {
     }
 
     const msgId = await logMsg(chatId, "in", text);
-    void emitEvent("message_in", "telegram", "core", `${name}: ${text}`, chatId);
+    // NEURAL: bitta debounce to'plami = bitta oqim (flow)
+    const flowId = pending.get(chatId)?.flowId ?? `tg:${chatId}:${msgId}`;
+    void emitEvent("message_in", "telegram", "core", `${name}: ${text}`, chatId, undefined, { flowId, size: Buffer.byteLength(text) });
     emitScene("message_received", "telegram", { chatId });
 
     // Haqorat → o'sha zahoti qat'iy ogohlantirish (AI javob jarayoni to'xtaydi)
@@ -317,6 +323,7 @@ export function registerJarvisBusiness(bot: Bot) {
     if (p) {
       clearTimeout(p.timer);
       p.texts.push(text);
+      p.size += Buffer.byteLength(text);
       p.replyTo = m.message_id;
       p.timer = setTimeout(() => processChat(bot, chatId), delay);
     } else {
@@ -324,6 +331,8 @@ export function registerJarvisBusiness(bot: Bot) {
         texts: [text],
         replyTo: m.message_id,
         firstMsgId: msgId,
+        flowId,
+        size: Buffer.byteLength(text),
         name,
         username,
         timer: setTimeout(() => processChat(bot, chatId), delay),
@@ -346,6 +355,11 @@ async function processChatInner(bot: Bot, chatId: number) {
   const p = pending.get(chatId);
   pending.delete(chatId);
   if (!p) return;
+  const flowId = p.flowId;
+  // NEURAL: Telegram AI ishi (xabarni qayta ishlash) — tugaganda done/failed
+  const tgTask = await beginTask("telegram", "message", `Xabar: ${p.name}`, { flowId, ref: `chat:${chatId}` });
+  let coreTask: number | null = null;
+  let failed: string | null = null;
 
   try {
     const conn = await getConn();
@@ -415,6 +429,8 @@ async function processChatInner(bot: Bot, chatId: number) {
     const files = await recentFiles(chatId);
     const attachments = files.length ? await Promise.all(files.map((f) => toAttachment(bot, f))) : [];
 
+    coreTask = await beginTask("core", "analyze", `Tahlil: ${p.name}`, { flowId, ref: `chat:${chatId}` });
+    void emitEvent("process", "core", "core", `${p.name}: xabar tahlil qilinmoqda`, chatId, undefined, { status: "running", taskId: coreTask, flowId, size: p.size });
     const d = await decide({
       mode,
       attachments,
@@ -432,8 +448,22 @@ async function processChatInner(bot: Bot, chatId: number) {
     // Siz o'zingiz gaplashgan suhbatda ARES shunchaki mavzuni davom ettiradi (oxirida 🤖 belgisi).
     if (!contact?.introduced && !contact?.owner_talked && d.category !== "spam") d.reply = withIntro(d.reply);
 
+    await endTask(coreTask, true);
+    void emitEvent("process", "core", "core", `${p.name}: tahlil tugadi (${d.category})`, chatId, undefined, { status: "ok", taskId: coreTask, flowId });
+
     // Contact Intelligence: odam haqidagi xulosani yangilash
     if (d.contact_note) await sql(`UPDATE contacts SET notes=$2 WHERE chat_id=$1`, [chatId, d.contact_note.slice(0, 400)]);
+    // NEURAL: Memory AI kontekstni saqlaydi (bir kontakt — bitta yozuv, yangilanadi). Teg "contact" — orkestrator prompt'iga kirmaydi.
+    if (d.contact_note && d.category !== "spam") {
+      await withTask("memory", "store_context", `Kontekst: ${p.name}`, { flowId, ref: `chat:${chatId}` }, async (memTask) => {
+        await sql(
+          `INSERT INTO memory (id, category, title, content, tags, agent_id) VALUES ($1,'history',$2,$3,$4,'memory')
+           ON CONFLICT (id) DO UPDATE SET title=$2, content=$3, updated_at=now()`,
+          [`contact-${chatId}`, `Kontakt: ${p.name}`.slice(0, 120), d.contact_note.slice(0, 400), ["contact", "telegram"]]
+        );
+        await emitEvent("memory", "core", "memory", `Kontekst saqlandi: ${p.name}`, chatId, `memory:contact-${chatId}`, { taskId: memTask, flowId, size: d.contact_note.length });
+      });
+    }
 
     // Muhim/tushunarsiz xabar — avto rejimda ham sizning tasdig'ingiz bilan
     // Faqat haqiqatan muhim (pul, shartnoma, uchrashuv, shoshilinch) xabar — avto rejimda ham tasdiq bilan.
@@ -442,7 +472,7 @@ async function processChatInner(bot: Bot, chatId: number) {
 
     const extra: Extra = {
       translation: settings.translate && d.language !== "uz" ? d.translation : null,
-      tasks: settings.tasks && d.category !== "spam" ? await saveTasks(chatId, p.name, "chat", d.tasks) : [],
+      tasks: settings.tasks && d.category !== "spam" ? await saveTasks(chatId, p.name, "chat", d.tasks, flowId) : [],
     };
 
     await sql(`UPDATE messages SET category=$2 WHERE chat_id=$1 AND id >= $3 AND direction='in'`, [
@@ -474,7 +504,7 @@ async function processChatInner(bot: Bot, chatId: number) {
         });
         await logMsg(chatId, "ai", NOTICE_TEXT, d.category);
         await sql(`UPDATE contacts SET notice_at=now(), introduced=true WHERE chat_id=$1`, [chatId]);
-        void emitEvent("reply", "core", "telegram", `${p.name}: eslatma yuborildi`, chatId);
+        void emitEvent("reply", "core", "telegram", `${p.name}: eslatma yuborildi`, chatId, undefined, { flowId, size: Buffer.byteLength(NOTICE_TEXT) });
         emitScene("reply_sent", "telegram", { chatId });
         noticeSent = true;
       }
@@ -505,7 +535,7 @@ async function processChatInner(bot: Bot, chatId: number) {
         reply_parameters: { message_id: p.replyTo, allow_sending_without_reply: true },
       });
       await logMsg(chatId, "ai", d.reply, d.category);
-      void emitEvent("reply", "core", "telegram", `${p.name}ga javob: ${d.reply}`, chatId);
+      void emitEvent("reply", "core", "telegram", `${p.name}ga javob: ${d.reply}`, chatId, undefined, { flowId, size: Buffer.byteLength(d.reply) });
       emitScene("reply_sent", "telegram", { chatId });
       await sql(`UPDATE contacts SET introduced=true, language=$2 WHERE chat_id=$1`, [chatId, d.language]);
       sent = d.reply;
@@ -515,9 +545,15 @@ async function processChatInner(bot: Bot, chatId: number) {
       await notifyOwner(bot, chatId, p.name, p.username, d.category, incoming, d.owner_summary, sent, extra);
     }
   } catch (e: any) {
+    failed = String(e?.message ?? e);
     console.error("ARES xatosi:", e);
     void logError("telegram", e);
+    await endTask(coreTask, false, failed);
+    // NEURAL: xato aynan shu bog'lanishda (yadro → Telegram) — ip vaqtincha qizil bo'ladi
+    void emitEvent("process", "core", "telegram", `${p.name}: xatolik — ${failed}`, chatId, undefined, { status: "error", taskId: tgTask, flowId });
     await bot.api.sendMessage(OWNER_ID, `⚠️ ARES xatosi (${p.name}): ${e?.message ?? e}`).catch(() => {});
+  } finally {
+    await endTask(tgTask, !failed, failed ?? undefined);
   }
 }
 

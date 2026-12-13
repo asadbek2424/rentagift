@@ -14,6 +14,7 @@ export const KIND_LABEL: Record<EventKind, string> = {
   error: "Xatolik",
   task_done: "Bajarildi",
   node: "Yangi yulduz",
+  process: "Qayta ishlash",
 };
 
 export function timeAgo(iso: string): string {

@@ -1,6 +1,6 @@
 import { getState, setState } from "./store";
 
-export type NodeType = "core" | "agent" | "project" | "memory" | "task" | "integration";
+export type NodeType = "core" | "agent" | "project" | "memory" | "task" | "integration" | "video";
 export type NodeStatus = "ok" | "active" | "error" | "done" | "off";
 export type UNode = {
   id: string;
@@ -11,6 +11,10 @@ export type UNode = {
   links: string[];
   detail?: string;
   created_at?: string;
+  /** Bazada saqlangan doimiy joylashuv (otaga nisbatan) */
+  pos?: { dist: number; az: number; el: number };
+  parentConn?: number | null;
+  ref?: { table: string; id: string } | null;
 };
 
 /** Yulduz turi → rang va nom (legend jadvali bilan bir xil) */
@@ -22,6 +26,7 @@ export const NODE_TYPES: Record<NodeType, { color: string; label: string; desc: 
   memory: { color: "#a58bff", label: "Memory", desc: "Saqlangan xotira", size: 0.075 },
   task: { color: "#5fb2ff", label: "Task", desc: "Vazifa", size: 0.08 },
   integration: { color: "#3a8fff", label: "Integration", desc: "Telegram, GitHub, Railway va boshqalar", size: 0.1 },
+  video: { color: "#8fc8ff", label: "Video", desc: "Stick War Studio videosi (har biri alohida yulduz)", size: 0.085 },
 };
 
 export const STATUS_LABEL: Record<NodeStatus, string> = {
@@ -67,13 +72,16 @@ const DEMO_TASKS = ["Landing sahifani tugatish", "Botga to'lov qo'shish", "Ertag
 
 export function demoUniverse() {
   const nodes: UNode[] = [{ id: "core", type: "core", name: "ARES Core", status: "ok", parent: null, links: [] }];
-  for (const a of ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory"])
+  for (const a of ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio"])
     nodes.push({ id: `agent:${a}`, type: "agent", name: a, status: "ok", parent: "core", links: [] });
   DEMO_PROJECTS.forEach((n, i) => nodes.push({ id: `project:${i}`, type: "project", name: n, status: "ok", parent: "agent:developer", links: ["core"], detail: "Demo loyiha" }));
   DEMO_MEM.forEach((n, i) => nodes.push({ id: `memory:${i}`, type: "memory", name: n, status: "ok", parent: i % 2 ? `project:${i % 5}` : "agent:memory", links: [], detail: "Demo xotira" }));
   DEMO_TASKS.forEach((n, i) => nodes.push({ id: `task:${i}`, type: "task", name: n, status: i === 0 ? "done" : "active", parent: i % 2 ? "agent:secretary" : `project:${i}`, links: [] }));
   [["int:business", "Telegram Business", "agent:telegram"], ["int:userbot", "Userbot", "agent:telegram"], ["int:github", "GitHub", "agent:developer"], ["int:railway", "Railway", "agent:computer"], ["int:hq", "ARES HQ", "core"]].forEach(
     ([id, name, parent]) => nodes.push({ id, type: "integration", name, status: "ok", parent, links: [] })
+  );
+  ["Stick War #1 — 12 jang", "Stick War #2 — Final boss", "Stick War #3 — Giant rush"].forEach((n, i) =>
+    nodes.push({ id: `video:${i}`, type: "video", name: n, status: i === 0 ? "done" : i === 1 ? "ok" : "active", parent: "agent:studio", links: [], detail: "Demo video" })
   );
   setState({ universe: nodes });
 

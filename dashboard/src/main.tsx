@@ -6,6 +6,8 @@ import { ActivityFeed, Header, Legend, LockScreen } from "./ui/Hud";
 import { ConversationModal, Drawer } from "./ui/Control";
 import { NodeCard } from "./ui/NodeCard";
 import { DevPanel } from "./ui/DevPanel";
+import { Studio, useStudioRoute } from "./ui/studio/Studio";
+import { EventCard, LinkCard } from "./ui/Neural";
 import { useStore } from "./lib/store";
 import { useAres } from "./lib/useAres";
 import { setState } from "./lib/store";
@@ -13,8 +15,10 @@ import "./styles.css";
 
 function App() {
   useAres();
+  useStudioRoute();
+  const studio = useStore((s) => s.studio);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setState({ selected: null, drawer: null, selectedNode: null });
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setState({ selected: null, drawer: null, selectedNode: null, selectedEvent: null, selectedLink: null });
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
@@ -32,12 +36,15 @@ function App() {
           <ActivityFeed />
           <Legend />
           <NodeCard />
+          <EventCard />
+          <LinkCard />
           <DevPanel />
           <AgentPanel />
           <Drawer />
           <ConversationModal />
         </div>
       )}
+      {!locked && studio && <Studio />}
     </>
   );
 }

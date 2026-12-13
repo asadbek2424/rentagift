@@ -7,12 +7,14 @@ import { setState, useStore } from "../lib/store";
 import { KIND_LABEL, clock } from "./format";
 import { ControlBar } from "./Control";
 import { savePref } from "../lib/prefs";
+import { isDemo as isDemoMode } from "../lib/api";
 
 const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO — soxta ma'lumot", locked: "KIRISH KERAK" } as const;
 
 export function Header() {
   const link = useStore((s) => s.link);
   const tg = useStore((s) => s.snapshot?.telegram);
+  const tgStudio = useStore((s) => s.snapshot?.studio);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -34,6 +36,9 @@ export function Header() {
           {LINK_LABEL[link]}
         </span>
         <ControlBar />
+        <button className="tab studio-tab" onClick={() => (location.hash = "#studio/dashboard")} title="Stick War Video Studio">
+          🎬 Studio{(tgStudio?.awaiting ?? 0) > 0 ? <b className="count">{tgStudio!.awaiting}</b> : null}
+        </button>
       </div>
       <div className="stats">
         <Stat label="Bugun keldi" value={tg?.received} />
@@ -105,8 +110,8 @@ export function ActivityFeed() {
                 animate={{ opacity: 1, x: 0, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
                 transition={{ duration: 0.35 }}
-                onClick={() => (e.chatId ? setState({ convo: e.chatId }) : setState({ selected: e.from }))}
-                title={e.chatId ? "To'liq suhbatni ochish" : e.text}
+                onClick={() => (e.id > 0 && !isDemoMode() ? setState({ selectedEvent: e.id, selectedLink: null, selectedNode: null }) : e.chatId ? setState({ convo: e.chatId }) : setState({ selected: e.from }))}
+                title={`Hodisa #${e.id} — tafsilot`}
               >
                 <span className="ic"><Icon path={a.icon} size={15} /></span>
                 <div>
@@ -131,7 +136,12 @@ export function ActivityFeed() {
 /** Pastki o'ng: agentlar ro'yxati (bosilsa tanlanadi) va elementlar ma'nosi. */
 export function Legend() {
   const selected = useStore((s) => s.selected);
-  const status = useStore((s) => s.snapshot?.status);
+  const snapStatus = useStore((s) => s.snapshot?.status);
+  const rts = useStore((s) => s.agentsRt);
+  // Real holat (neural runtime) ustun
+  const status: Record<string, { state: string; reason?: string }> | undefined = snapStatus
+    ? Object.fromEntries(Object.keys(snapStatus).map((k) => [k, rts[k as keyof typeof rts] ? { state: rts[k as keyof typeof rts]!.status === "offline" ? "not_configured" : "ok", reason: rts[k as keyof typeof rts]!.reason ?? undefined } : snapStatus[k]]))
+    : undefined;
   const drawer = useStore((s) => s.drawer);
   const collapsed = useStore((s) => s.legendCollapsed);
   const [open, setOpen] = useState(false);
@@ -186,7 +196,11 @@ export function Legend() {
             exit={{ opacity: 0, height: 0 }}
           >
             <tbody>
-              <tr><td>Katta markaziy yulduz</td><td>ARES Core</td></tr>
+              <tr><td>Katta markaziy yulduz</td><td>ARES Core — faqat real hodisalarda yorishadi</td></tr>
+              <tr><td>Shar shaklidagi neyron to'r (fon nuqtalari va chiziqlari)</td><td>Dekorativ — ma'lumot emas</td></tr>
+              <tr><td>Agent ↔ Core qalin iplar</td><td>Bazadagi real bog'lanish (bosing: manba, nishon, tur, holat, hodisalar)</td></tr>
+              <tr><td>Impuls (uchayotgan nur)</td><td>Bitta real hodisa (event ID) — bosing; kattaligi = ma'lumot hajmi; qizil = xato</td></tr>
+              <tr><td>Qizil ip (2 daqiqa)</td><td>Shu bog'lanishda xato hodisasi bo'ldi</td></tr>
               <tr><td>O'rtacha yulduz</td><td>AI agent</td></tr>
               <tr><td>Kichik yulduzlar</td><td>Agent ichidagi funksiyalar</td></tr>
               <tr><td>Yashil / sariq / pushti / ko'k</td><td>Haqiqiy loyiha / xotira / vazifa / integratsiya (bazadan)</td></tr>
@@ -194,8 +208,8 @@ export function Legend() {
               <tr><td>Qizil pulsatsiya</td><td>Xatolik aniqlandi</td></tr>
               <tr><td>Yashil chaqnash</td><td>Vazifa bajarildi</td></tr>
               <tr><td>Fondagi xira yulduzlar</td><td>Dekorativ (ma'lumot emas)</td></tr>
-              <tr><td>Ingichka iplar</td><td>Agentlar orasidagi aloqa</td></tr>
-              <tr><td>Harakatlanuvchi nur</td><td>Ma'lumot uzatish</td></tr>
+              <tr><td>Ingichka iplar (yulduzlar orasida)</td><td>Ma'lumotlar bog'lanishi (vazifa → agent, video → YouTube)</td></tr>
+
               <tr><td>Yorqin pulsatsiya</td><td>Agent faol ishlayapti</td></tr>
             </tbody>
           </motion.table>

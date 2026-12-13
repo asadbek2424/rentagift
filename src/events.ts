@@ -3,6 +3,10 @@ import { sql, kvGet } from "./db.js";
 import { agents } from "./agents.js";
 import { errorAgent } from "./universe.js";
 import { pendingApprovals } from "./permissions.js";
+import { studioStats } from "./studio/store.js";
+import { ffmpegAvailable } from "./studio/ffmpeg.js";
+import { linkEvent, touchConnection } from "./neural/connections.js";
+import { nodeOf } from "./neural/model.js";
 
 /** Shaxsiy agentning subagentlari — agents.ts dagi haqiqiy ro'yxatdan */
 const SUBAGENTS = Object.keys(agents);
@@ -23,6 +27,7 @@ export const AGENT_IDS = [
   "secretary",
   "security",
   "memory",
+  "studio",
 ] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
@@ -39,7 +44,8 @@ export type EventKind =
   | "reminder" // secretary: eslatma
   | "error" // xatolik: tegishli yulduz qizil pulsatsiya qiladi
   | "task_done" // vazifa bajarildi: bog'langan yulduzlar yashil yonadi
-  | "node"; // koinotda yangi yulduz (loyiha, xotira, vazifa...)
+  | "node" // koinotda yangi yulduz (loyiha, xotira, vazifa...)
+  | "process"; // yadro/agent ma'lumotni qayta ishlayapti (status: running → ok/error)
 
 export type AresEvent = {
   id: number;
@@ -52,7 +58,15 @@ export type AresEvent = {
   chatId?: number | null;
   /** Koinotdagi aniq yulduz (masalan "task:12", "project:3") */
   node?: string | null;
+  /** NEURAL ENGINE: holat (ok | running | error), bog'liq agent ishi, oqim (bir jarayonning hodisalari), bog'lanish, hajm (bayt) */
+  status?: string;
+  taskId?: number | null;
+  flowId?: string | null;
+  connectionId?: number | null;
+  size?: number | null;
 };
+
+export type EventOpts = { status?: "ok" | "running" | "error"; taskId?: number | null; flowId?: string | null; size?: number | null };
 
 export const bus = new EventEmitter();
 bus.setMaxListeners(100);
@@ -78,17 +92,43 @@ export function emitScene(type: SceneType, agent: AgentId, opts: { chatId?: numb
   bus.emit("scene", ev);
 }
 
-export async function emitEvent(kind: EventKind, from: AgentId, to: AgentId, text: string, chatId?: number, node?: string) {
+/**
+ * YAGONA HODISA QUVURI. Har bir hodisa: unikal id (events.id), manba, nishon, tur, vaqt, holat, agent ishi (task_id), oqim (flow_id).
+ * Manba ≠ nishon bo'lsa — neural_connections dagi bog'lanish topiladi/yaratiladi va hodisa unga bog'lanadi;
+ * frontenddagi yorug'lik impulsi aynan shu event id va connection id bilan uchadi.
+ */
+export async function emitEvent(kind: EventKind, from: AgentId, to: AgentId, text: string, chatId?: number, node?: string, opts: EventOpts = {}): Promise<number | null> {
   const short = text.replace(/\s+/g, " ").slice(0, 200);
+  const status = opts.status ?? (kind === "error" ? "error" : "ok");
   try {
+    const connectionId = await touchConnection(nodeOf(from), nodeOf(to), kind, status).catch(() => null);
     const [row] = await sql(
-      `INSERT INTO events (kind, src, dst, text, chat_id, node) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id, created_at`,
-      [kind, from, to, short, chatId ?? null, node ?? null]
+      `INSERT INTO events (kind, src, dst, text, chat_id, node, status, task_id, flow_id, connection_id, size)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, created_at`,
+      [kind, from, to, short, chatId ?? null, node ?? null, status, opts.taskId ?? null, opts.flowId ?? null, connectionId, opts.size ?? null]
     );
-    const ev: AresEvent = { id: row.id, ts: row.created_at.toISOString(), kind, from, to, text: short, chatId: chatId ?? null, node: node ?? null };
+    if (connectionId) await linkEvent(connectionId, row.id).catch(() => {});
+    await sql(`UPDATE agents SET last_activity=now() WHERE agent_id = ANY($1)`, [[from, to]]).catch(() => {});
+    const ev: AresEvent = {
+      id: row.id,
+      ts: row.created_at.toISOString(),
+      kind,
+      from,
+      to,
+      text: short,
+      chatId: chatId ?? null,
+      node: node ?? null,
+      status,
+      taskId: opts.taskId ?? null,
+      flowId: opts.flowId ?? null,
+      connectionId,
+      size: opts.size ?? null,
+    };
     bus.emit("event", ev);
+    return row.id as number;
   } catch (e) {
     console.error("emitEvent:", e);
+    return null;
   }
 }
 
@@ -139,9 +179,12 @@ export async function snapshot() {
       FROM events WHERE src='core' OR dst='core'`);
 
   const recent = (
-    await sql(`SELECT id, created_at, kind, src, dst, text, chat_id, node FROM events ORDER BY id DESC LIMIT 40`)
+    await sql(`SELECT id, created_at, kind, src, dst, text, chat_id, node, status, task_id, flow_id, connection_id, size FROM events ORDER BY id DESC LIMIT 40`)
   ).map(
-    (r): AresEvent => ({ id: r.id, ts: r.created_at.toISOString(), kind: r.kind, from: r.src, to: r.dst, text: r.text, chatId: r.chat_id ? Number(r.chat_id) : null, node: r.node ?? null })
+    (r): AresEvent => ({
+      id: r.id, ts: r.created_at.toISOString(), kind: r.kind, from: r.src, to: r.dst, text: r.text, chatId: r.chat_id ? Number(r.chat_id) : null, node: r.node ?? null,
+      status: r.status, taskId: r.task_id, flowId: r.flow_id, connectionId: r.connection_id, size: r.size,
+    })
   );
 
   const conn = await kvGet<{ enabled: boolean; canReply: boolean } | null>("business_connection", null);
@@ -161,6 +204,8 @@ export async function snapshot() {
     (await sql(`SELECT DISTINCT unnest(ARRAY[src, dst]) AS a FROM events WHERE created_at > now() - interval '2 minutes'`)).map((r) => r.a)
   );
   const status: Record<string, { state: "active" | "idle" | "not_configured" | "error"; reason?: string }> = {};
+  const studio = await studioStats().catch(() => null) ?? { total: 0, working: 0, awaiting: 0, published: 0, failed: 0, today: 0, src_sec: 0, out_sec: 0, on_youtube: 0 };
+  const [ytCh, stCh] = await Promise.all([kvGet<{ title: string } | null>("yt_channel", null), kvGet<{ title: string } | null>("studio_channel", null)]);
   // So'nggi 10 daqiqadagi xatolar → tegishli agent "error" (qizil)
   const errRows = await sql(`SELECT source, max(message) AS message FROM error_log WHERE created_at > now() - interval '10 minutes' GROUP BY source`);
   const erroring = new Map<string, string>();
@@ -169,6 +214,15 @@ export async function snapshot() {
     let reason: string | undefined;
     if (id === "telegram" && conn && !conn.enabled) {
       status[id] = { state: "error", reason: "Telegram Business uzilgan" };
+      continue;
+    }
+    if (id === "studio") {
+      if (!ffmpegAvailable()) reason = "Serverda ffmpeg yo'q (Dockerfile)";
+      status[id] = reason
+        ? { state: "not_configured", reason }
+        : erroring.has(id)
+          ? { state: "error", reason: erroring.get(id) }
+          : { state: studio.working > 0 || recentlyActive.has(id) ? "active" : "idle" };
       continue;
     }
     if (id === "telegram") {
@@ -185,7 +239,7 @@ export async function snapshot() {
         : { state: recentlyActive.has(id) ? "active" : "idle" };
   }
   // Tasdiq kutayotganlar: qoralamalar (Telegram) + ruxsat so'rovlari (Core)
-  const pending: Record<string, number> = { telegram: queue.drafts, core: pendingApprovals() };
+  const pending: Record<string, number> = { telegram: queue.drafts, core: pendingApprovals(), studio: studio.awaiting };
 
   const agents: Record<string, { tasks: number; tasks_24h: number; last_active: string | null }> = {};
   for (const r of perAgent)
@@ -216,5 +270,6 @@ export async function snapshot() {
     status,
     agents,
     recent,
+    studio: { ...studio, youtube: ytCh?.title ?? null, channel: stCh?.title ?? null, ffmpeg: ffmpegAvailable() },
   };
 }

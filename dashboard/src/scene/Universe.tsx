@@ -20,7 +20,7 @@ const IDLE_RETURN_SEC = 4.5;
 /** Butun ellips ekranga sig'adigan masofa (old tomondan) */
 function homeDistance(aspect: number) {
   const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-  const byHeight = (ELLIPSE.b * 1.28) / t;
+  const byHeight = (ELLIPSE.b * 1.5) / t; // shar + tepa/pastdagi agent yozuvlari sig'sin
   const byWidth = (ELLIPSE.a * (aspect < 1.3 ? 1.25 : 1.1)) / (t * aspect); // chetdagi sharlar ham sig'adi // tishli chet va chetdagi sharlar ham sig'adi
   return Math.max(byHeight, byWidth);
 }
@@ -134,7 +134,7 @@ export function Universe() {
       dpr={low ? [1, 1.25] : [1, 2]}
       camera={{ position: [0, 0, homeDistance(aspect)], fov: FOV, near: 0.1, far: 300 }}
       gl={{ antialias: !low, powerPreference: "high-performance" }}
-      onPointerMissed={() => setState({ selected: null, selectedNode: null })}
+      onPointerMissed={() => setState({ selected: null, selectedNode: null, selectedEvent: null, selectedLink: null })}
     >
       <color attach="background" args={[PALETTE.bg]} />
       <CameraRig />

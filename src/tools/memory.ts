@@ -10,7 +10,8 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 
 export async function memorySummary(limit = 30): Promise<string> {
   const rows = await sql(
-    `SELECT id, category, title FROM memory ORDER BY updated_at DESC LIMIT $1`,
+    // "contact" tegli yozuvlar (begonalar haqidagi AI xulosasi) orkestrator prompt'iga kiritilmaydi
+    `SELECT id, category, title FROM memory WHERE NOT ('contact' = ANY(tags)) ORDER BY updated_at DESC LIMIT $1`,
     [limit]
   );
   if (!rows.length) return "(xotira hozircha bo'sh)";
@@ -30,20 +31,21 @@ export const memoryServer = createSdkMcpServer({
         content: z.string(),
         tags: z.array(z.string()).optional(),
         id: z.string().optional(),
+        agent: z.enum(["core", "developer", "research", "computer", "business", "secretary", "security"]).optional().describe("Yozuvni saqlayotgan agent (o'z id'ing)"),
       },
       async (a) => {
         if (a.id) {
           const r = await sql(
-            `UPDATE memory SET category=$2, title=$3, content=$4, tags=COALESCE($5, tags), updated_at=now()
+            `UPDATE memory SET category=$2, title=$3, content=$4, tags=COALESCE($5, tags), agent_id=COALESCE($6, agent_id), updated_at=now()
              WHERE id=$1 RETURNING id`,
-            [a.id, a.category, a.title, a.content, a.tags ?? null]
+            [a.id, a.category, a.title, a.content, a.tags ?? null, a.agent ?? null]
           );
           if (r.length) return text(`Yangilandi: ${a.id}`);
         }
         const id = newId();
         await sql(
-          `INSERT INTO memory (id, category, title, content, tags) VALUES ($1,$2,$3,$4,$5)`,
-          [id, a.category, a.title, a.content, a.tags ?? []]
+          `INSERT INTO memory (id, category, title, content, tags, agent_id) VALUES ($1,$2,$3,$4,$5,$6)`,
+          [id, a.category, a.title, a.content, a.tags ?? [], a.agent ?? null]
         );
         return text(`Saqlandi: ${id}`);
       }

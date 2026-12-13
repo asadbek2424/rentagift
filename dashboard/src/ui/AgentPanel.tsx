@@ -3,6 +3,7 @@ import { AGENT_MAP, type AgentId } from "../lib/agents";
 import { setState, useStore, type AresEvent, type Snapshot } from "../lib/store";
 import { Icon } from "./Icon";
 import { timeAgo, KIND_LABEL } from "./format";
+import { AgentRuntimeSection, STATUS5 } from "./Neural";
 
 type Metric = [string, string | number];
 type Module = [string, "ok" | "pending" | "off", string?];
@@ -51,6 +52,27 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
           ["Shared Memory", dbOk],
           ["Telegram AI", tg?.connected ? "ok" : "pending", tg?.connected ? undefined : "Business ulanmagan"],
           ["Bash — faqat tasdiq bilan", "ok"],
+        ],
+      };
+    }
+    case "studio": {
+      const st = s?.studio;
+      const min = (x: number) => `${Math.round(x / 60)} daq`;
+      return {
+        metrics: [
+          ["Videolar (jami / bugun)", st ? `${st.total} / ${st.today}` : 0],
+          ["Ishlanmoqda", st?.working ?? 0],
+          ["Tasdiq kutmoqda", st?.awaiting ?? 0],
+          ["YouTube'da", st?.on_youtube ?? 0],
+          ["Public", st?.published ?? 0],
+          ["Gameplay → video", st ? `${min(st.src_sec)} → ${min(st.out_sec)}` : "—"],
+        ],
+        modules: [
+          ["ffmpeg (tahlil va montaj)", st?.ffmpeg ? "ok" : "off", st?.ffmpeg ? undefined : "Serverda ffmpeg yo'q"],
+          ["Telegram studio kanali", st?.channel ? "ok" : "off", st?.channel ?? "Botga /studio connect"],
+          ["YouTube Data API", st?.youtube ? "ok" : "off", st?.youtube ?? "Studio → YouTube Manager"],
+          ["AI (kadr tahlili, title)", tg?.aiKey || hasSub ? "ok" : "pending", tg?.aiKey || hasSub ? undefined : "AI yo'q — shablon matn"],
+          ["PostgreSQL", dbOk],
         ],
       };
     }
@@ -127,14 +149,16 @@ function PanelBody({
   const a = AGENT_MAP[id];
   const { metrics, modules } = details(id, snapshot);
   const st = snapshot?.status?.[id];
-  const status = offline ? "OFFLINE" : st?.state === "not_configured" ? "ULANMAGAN" : working || st?.state === "active" ? "ACTIVE" : "IDLE";
+  const rt = useStore((s) => s.agentsRt[id]);
+  // Real holat (backend) bo'lsa — o'sha; bo'lmasa (demo) eski snapshot
+  const status = offline ? "OFFLINE" : rt ? STATUS5[rt.status]?.[0] ?? rt.status.toUpperCase() : st?.state === "not_configured" ? "ULANMAGAN" : working || st?.state === "active" ? "ACTIVE" : "IDLE";
   const mine = events.filter((e) => e.from === id || e.to === id).slice(0, 6);
 
   return (
     <>
       <header className="panel-head">
         <span className="kicker">{a.kicker}</span>
-        <span className={`badge ${status === "ACTIVE" ? "working" : status === "IDLE" ? "idle" : "offline"}`} title={st?.reason}>
+        <span className={`badge ${status === "ACTIVE" || status === "WORKING" || status === "ONLINE" ? "working" : status === "IDLE" ? "idle" : "offline"}`} title={rt?.reason ?? st?.reason}>
           <i />
           {status}
         </span>
@@ -152,12 +176,19 @@ function PanelBody({
           <p>{a.subtitle}</p>
         </div>
       </div>
-      {st?.state === "not_configured" && <p className="reason">⚠️ {st.reason}</p>}
+      {!rt && st?.state === "not_configured" && <p className="reason">⚠️ {st.reason}</p>}
+      {id === "studio" && (
+        <button className="studio-open" onClick={() => (location.hash = "#studio/dashboard")}>
+          🎬 Studio'ni ochish
+        </button>
+      )}
       {id === "core" && snapshot && (
         <p className="note">
           Subagentlar: {snapshot.core.subagents.join(", ")}. Telegram AI va Memory — alohida modullar.
         </p>
       )}
+
+      <AgentRuntimeSection id={id} />
 
       <section>
         <h3>Live activity</h3>
@@ -204,7 +235,7 @@ function PanelBody({
         ) : (
           <ul className="mini-feed">
             {mine.map((e) => (
-              <li key={e.id}>
+              <li key={e.id} onClick={() => setState({ selectedEvent: e.id, selected: null })} style={{ cursor: "pointer" }}>
                 <span className="k">{KIND_LABEL[e.kind]}</span>
                 <span className="t">{e.text}</span>
                 <span className="time">{timeAgo(e.ts)}</span>

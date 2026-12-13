@@ -16,9 +16,59 @@ export type EventKind =
   | "reminder"
   | "error"
   | "task_done"
-  | "node";
+  | "node"
+  | "process";
 
-export type AresEvent = { id: number; ts: string; kind: EventKind; from: AgentId; to: AgentId; text: string; chatId?: number | null; node?: string | null };
+export type AresEvent = {
+  id: number;
+  ts: string;
+  kind: EventKind;
+  from: AgentId;
+  to: AgentId;
+  text: string;
+  chatId?: number | null;
+  node?: string | null;
+  /** NEURAL ENGINE */
+  status?: string;
+  taskId?: number | null;
+  flowId?: string | null;
+  connectionId?: number | null;
+  size?: number | null;
+};
+
+/** Agentning real holati (backend: /api/neural/agents va WS "agent") */
+export type AgentRuntime = {
+  agent_id: string;
+  status: "online" | "idle" | "working" | "error" | "offline";
+  reason: string | null;
+  current_task: { id: number; kind: string; title: string; started_at: string } | null;
+  completed_tasks: number;
+  failed_tasks: number;
+  memory_id: string;
+  memory_count: number;
+  connections: number;
+  last_activity: string | null;
+  last_error: string | null;
+  resource_usage: { tokens_24h: number | null; cost_usd_24h: number | null; calls_24h: number | null; cpu_sec_24h?: number | null; note?: string };
+};
+
+/** Bazadagi bog'lanish (neural_connections) */
+export type Connection = {
+  connection_id: number;
+  source_node_id: string;
+  target_node_id: string;
+  connection_type: string;
+  origin: "code" | "event" | "data";
+  status: "idle" | "active" | "error" | "removed";
+  note: string | null;
+  event_count: number;
+  last_event_id: number | null;
+  created_at: string;
+  updated_at: string;
+  last_kind?: string | null;
+  last_text?: string | null;
+  last_event_at?: string | null;
+};
 
 export type Snapshot = {
   ts: string;
@@ -44,7 +94,27 @@ export type Snapshot = {
   pending?: Record<string, number>;
   agents: Record<string, { tasks: number; tasks_24h: number; last_active: string | null }>;
   recent: AresEvent[];
+  /** STICK WAR VIDEO STUDIO */
+  studio?: StudioSnap;
 };
+
+export type StudioSnap = {
+  total: number;
+  working: number;
+  awaiting: number;
+  published: number;
+  failed: number;
+  today: number;
+  src_sec: number;
+  out_sec: number;
+  on_youtube: number;
+  youtube: string | null;
+  channel: string | null;
+  ffmpeg: boolean;
+};
+
+/** Studio jonli progressi (WebSocket "studio" xabarlari, bazaga yozilmaydi) */
+export type StudioLive = { id: number; status: string; progress: number; note: string | null; yt_progress?: number; at: number };
 
 /** 3D sahna hodisasi (backend'dan WS orqali; xabar matni yo'q) */
 export type SceneType =
@@ -58,8 +128,22 @@ export type SceneType =
   | "disconnected";
 export type SceneEvent = { type: SceneType; agent: AgentId; chatId?: number | null; timestamp: string; active?: boolean };
 
-/** Impuls: "in" — agentdan yadroga, "out" — yadrodan agentga va sahna tashqarisiga */
-export type Pulse = { id: number; agent: AgentId; dir: "in" | "out"; born: number; /** faqat test: animatsiyani shu lahzada to'xtatish (ms) */ freezeAt?: number };
+/**
+ * Impuls — HAR DOIM real hodisa (event id) bilan: manbadan nishonga, bog'lanish bo'ylab uchadi.
+ * size — ma'lumot hajmi (bayt): impuls kattaligi; status "error" — qizil.
+ */
+export type Pulse = {
+  id: number;
+  eventId: number | null;
+  from: AgentId;
+  to: AgentId;
+  kind: EventKind;
+  status: string;
+  size: number;
+  born: number;
+  /** faqat test: animatsiyani shu lahzada to'xtatish (ms) */
+  freezeAt?: number;
+};
 
 export type SceneState = {
   /** agent → nechta jarayon "o'ylayapti" (0 bo'lsa — yo'q) va oxirgi yangilanish */
@@ -109,6 +193,17 @@ type State = {
   hoveredNode: string | null;
   /** yulduz → effekt (xato / bajarildi / yangi) */
   nodeFx: Record<string, { kind: "error" | "done" | "new"; at: number }>;
+  /** NEURAL ENGINE */
+  agentsRt: Partial<Record<AgentId, AgentRuntime>>;
+  connections: Connection[];
+  /** bog'lanish juftligi ("core|agent:telegram") → oxirgi hodisa vaqti va xato vaqti (performance.now) */
+  connFx: Record<string, { at: number; errorAt?: number }>;
+  selectedEvent: number | null;
+  selectedLink: { a: string; b: string } | null;
+  /** Studio sahifasi (#studio/<tab>/<id>) — null bo'lsa koinot */
+  studio: { tab: string; id: number | null } | null;
+  studioLive: Record<number, StudioLive>;
+  studioTick: number;
 };
 
 let state: State = {
@@ -133,6 +228,14 @@ let state: State = {
   selectedNode: null,
   hoveredNode: null,
   nodeFx: {},
+  agentsRt: {},
+  connections: [],
+  connFx: {},
+  selectedEvent: null,
+  selectedLink: null,
+  studio: null,
+  studioLive: {},
+  studioTick: 0,
 };
 
 const listeners = new Set<() => void>();
@@ -158,12 +261,19 @@ export function pushEvent(ev: AresEvent) {
   const now = performance.now();
   setState((s) => {
     const activity = { ...s.activity, [ev.from]: now, [ev.to]: now };
-    // 3D impulslar endi faqat sahna hodisalaridan (applySceneEvent) — bu yerda faqat feed
-    const pulses = s.pulses;
+    // NEURAL: impuls faqat haqiqiy hodisadan (manba ≠ nishon) — event id bilan
+    let pulses = s.pulses.filter((p) => now - p.born < 4000);
+    let connFx = s.connFx;
+    if (ev.from !== ev.to) {
+      pulses = [...pulses, { id: ++pulseId, eventId: ev.id, from: ev.from, to: ev.to, kind: ev.kind, status: ev.status ?? "ok", size: ev.size ?? 0, born: now }];
+      const k = pairKey(nodeId(ev.from), nodeId(ev.to));
+      const err = ev.status === "error";
+      connFx = { ...connFx, [k]: { at: now, errorAt: err ? now : connFx[k]?.errorAt } };
+    }
     // Living Universe: hodisa aniq yulduzga tegishli bo'lsa — o'sha yulduz effekt oladi
     const fxKind: "error" | "done" | "new" | null = ev.kind === "error" ? "error" : ev.kind === "task_done" ? "done" : ev.kind === "node" ? "new" : null;
     const nodeFx = ev.node && fxKind ? { ...s.nodeFx, [ev.node]: { kind: fxKind, at: now } } : s.nodeFx;
-    return { events: [ev, ...s.events].slice(0, 60), activity, pulses, nodeFx, tick: s.tick + 1 };
+    return { events: [ev, ...s.events].slice(0, 60), activity, pulses, nodeFx, connFx, tick: s.tick + 1 };
   });
 }
 
@@ -181,14 +291,12 @@ export function applySceneEvent(ev: SceneEvent) {
       activeAt: { ...s.scene.activeAt, [ev.agent]: now },
       recent: [...s.scene.recent.filter((t) => now - t < 60_000), now].slice(-200),
     };
-    let pulses = s.pulses.filter((p) => now - p.born < 3000);
+    const pulses = s.pulses;
     const a = ev.agent;
     switch (ev.type) {
+      // impulslar endi hodisalardan (pushEvent) — sahna hodisasi faqat holatni yangilaydi
       case "message_received":
-        pulses = [...pulses, { id: ++pulseId, agent: a, dir: "in", born: now }];
-        break;
       case "reply_sent":
-        pulses = [...pulses, { id: ++pulseId, agent: a, dir: "out", born: now }];
         break;
       case "ai_thinking": {
         const cur = sc.thinking[a]?.n ?? 0;
@@ -227,3 +335,11 @@ export function syncSceneFromSnapshot(snap: Snapshot) {
   if (!pending) return;
   setState((s) => ({ scene: { ...s.scene, pending: { ...pending } as SceneState["pending"] } }));
 }
+
+// ---------------- NEURAL ENGINE yordamchilari ----------------
+export const nodeId = (a: string) => (a === "core" ? "core" : a.startsWith("agent:") ? a : `agent:${a}`);
+/** Yo'nalishsiz juftlik kaliti (vizual ip ikki yo'nalishdagi bog'lanishlarni ko'rsatadi) */
+export const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+/** Shu ikki tugun orasida bazada bog'lanish bormi (ip faqat shunda chiziladi) */
+export const hasConnection = (conns: Connection[], a: string, b: string) =>
+  conns.some((c) => c.status !== "removed" && ((c.source_node_id === a && c.target_node_id === b) || (c.source_node_id === b && c.target_node_id === a)));
