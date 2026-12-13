@@ -179,7 +179,7 @@ export function RealNodes() {
       const n = b.node;
       const def = NODE_TYPES[n.type];
       const hot = s.hoveredNode === n.id || s.selectedNode === n.id;
-      const size = def.size * (n.status === "off" ? 0.8 : 1) * (hot ? 1.55 : 1) * k;
+      const size = def.size * 0.62 * (n.status === "off" ? 0.8 : 1) * (hot ? 1.55 : 1) * k;
 
       c.set(def.color);
       if (n.status === "done") c.lerp(GREEN, 0.55).multiplyScalar(0.75);
@@ -197,7 +197,7 @@ export function RealNodes() {
       m.compose(b.p, q, sc);
       mesh.setMatrixAt(i, m);
       mesh.setColorAt(i, c);
-      sc.setScalar(Math.max(size * (1.9 + err * 1.6 * (0.5 + 0.5 * Math.sin(t * 8))), 0.0001));
+      sc.setScalar(Math.max(size * (1.6 + err * 1.6 * (0.5 + 0.5 * Math.sin(t * 8))), 0.0001));
       m.compose(b.p, q, sc);
       hmesh.setMatrixAt(i, m);
       hmesh.setColorAt(i, c.multiplyScalar(0.35));
@@ -267,7 +267,7 @@ export function RealNodes() {
       </lineSegments>
       <instancedMesh ref={halo} args={[undefined, undefined, MAX]} frustumCulled={false} raycast={() => null}>
         <sphereGeometry args={[1, 12, 10]} />
-        <meshBasicMaterial transparent opacity={0.1} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        <meshBasicMaterial transparent opacity={0.07} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </instancedMesh>
       <instancedMesh
         ref={core}

@@ -5,12 +5,14 @@
  *   GET /api/neural/connections            — ?node=agent:telegram  yoki  ?between=core,agent:telegram  yoki  hammasi (agent darajasi)
  *   GET /api/neural/connections/:id        — bog'lanish + so'nggi hodisalar
  *   GET /api/neural/events/:id             — hodisa + shu oqimdagi boshqa hodisalar + agent ishi
+ *   GET /api/neural/tools                  — agent tool'lari (koddan) + real ishlatish hisoblagichlari
  *   GET /api/neural/tasks/:id              — agent ishi (operatsiya) + uning hodisalari
  */
 import { api, HttpError } from "../server.js";
 import { sql } from "../db.js";
 import { agentRuntimes, AGENT_LIST } from "./runtime.js";
 import { LIVE_STATUS_SQL } from "./connections.js";
+import { toolList } from "./tools.js";
 
 const int = (s: string) => {
   const n = Number(s);
@@ -29,6 +31,7 @@ const EVENT_COLS = `id, kind, src AS source, dst AS target, text, status, task_i
 
 export function registerNeuralApi() {
   api("GET", /^\/api\/neural\/agents$/, async () => agentRuntimes());
+  api("GET", /^\/api\/neural\/tools$/, async () => toolList());
 
   api("GET", /^\/api\/neural\/agents\/([a-z]+)$/, async ({ params }) => {
     const id = params[0];

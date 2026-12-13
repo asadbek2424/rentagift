@@ -227,6 +227,12 @@ export function startServer() {
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
   });
 
+  // NEURAL ENGINE: tool chaqiruvi (start / ok / error)
+  bus.on("tool", (ev: unknown) => {
+    const msg = JSON.stringify({ type: "tool", tool: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
+
   // STICK WAR STUDIO: jonli progress (bazaga yozilmaydi)
   bus.on("studio", (ev: unknown) => {
     const msg = JSON.stringify({ type: "studio", event: ev });

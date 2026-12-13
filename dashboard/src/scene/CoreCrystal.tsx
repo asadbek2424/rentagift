@@ -3,65 +3,14 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { getState, isThinking, setState, useStore } from "../lib/store";
-import { coreGlowSprite, violetHazeSprite } from "./textures";
+import { coreGlowSprite, nodeSprite } from "./textures";
 
 /**
- * ARES Core: oq tikanli kristall (displaced icosahedron), kuchli oq-moviy porlash
- * va 4 nurli yulduz: qisqa vertikal nur + butun ekran bo'ylab ingichka gorizontal lens flare.
+ * ARES Core: energiya tarmog'i markazidagi juda yorqin oq-ko'k yulduz (reference kabi).
+ * Qatlamlar: oq qaynoq o'zak → moviy porlash → keng yumshoq tuman + gorizontal ingichka nur.
+ * Vertikal uzun nur YO'Q (faqat qisqa, simmetrik yaltirash).
+ * Yorqinlik — oxirgi daqiqadagi real hodisalar soni va yadro "o'ylayotgani"ga qarab.
  */
-
-function crystalGeometry() {
-  const g = new THREE.IcosahedronGeometry(0.9, 3);
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  const v = new THREE.Vector3();
-  // bir xil nuqtalar (non-indexed) bir xil siljisin — koordinatadan hash
-  const hash = (x: number, y: number, z: number) => {
-    const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const n = v.clone().normalize();
-    const h = hash(Math.round(n.x * 1000), Math.round(n.y * 1000), Math.round(n.z * 1000));
-    let k = 0.86 + h * 0.18; // notekis, "pufakchali" qirralar
-    if (h > 0.9) k += 0.18 + (h - 0.9) * 3.2; // ko'p mayda o'tkir uchlar
-    k += 0.75 * Math.pow(Math.abs(n.y), 6); // olmos shakli: tepaga va pastga cho'zilgan
-    k += 0.32 * Math.pow(Math.abs(n.x), 10); // yon uchlar
-    k *= 1 - 0.12 * Math.pow(Math.abs(n.z), 2); // old tomondan biroz yassi
-    v.copy(n).multiplyScalar(0.9 * k);
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  // qirrali (faceted) ko'rinish: har yuzning o'z normali
-  const flat = g.index ? g.toNonIndexed() : g;
-  flat.computeVertexNormals();
-  return flat;
-}
-
-const crystalVertex = /* glsl */ `
-  varying vec3 vN;
-  varying vec3 vV;
-  void main() {
-    vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    vN = normalize(normalMatrix * normal);
-    vV = normalize(-mv.xyz);
-    gl_Position = projectionMatrix * mv;
-  }
-`;
-const crystalFragment = /* glsl */ `
-  uniform float uBoost;
-  varying vec3 vN;
-  varying vec3 vV;
-  void main() {
-    float f = pow(1.0 - abs(dot(vN, vV)), 1.4);
-    // kristall qirralari: bir nechta yorug'lik manbasi, qirralar orasida aniq farq
-    float l1 = max(dot(vN, normalize(vec3(-0.4, 0.7, 0.6))), 0.0);
-    float l2 = max(dot(vN, normalize(vec3(0.6, -0.3, 0.7))), 0.0);
-    float l3 = pow(max(dot(reflect(-vV, vN), normalize(vec3(0.1, 0.4, 1.0))), 0.0), 18.0);
-    float facet = 0.55 + 0.45 * l1 + 0.25 * l2 + 0.7 * l3;
-    vec3 c = mix(vec3(1.0, 1.0, 1.0), vec3(0.5, 0.76, 1.0), f) * facet * (1.0 + uBoost * 0.5);
-    gl_FragColor = vec4(c, 1.0);
-  }
-`;
 
 /** Ekranga parallel ingichka nur (lens flare): x bo'yicha sekin, y bo'yicha keskin so'nadi */
 const flareVertex = /* glsl */ `
@@ -106,55 +55,30 @@ function Flare({ w, h, color, intensity, sharp, fall, mref }: { w: number; h: nu
   );
 }
 
-/** Kristallning o'tkir uchlari: bloom ichida ham ko'rinadigan ingichka tikanlar (tepa/past uzun, yonlari qisqaroq) */
-const SPIKES: [number, number, number][] = [
-  // [burchak (gradus, 0 = tepaga), uzunlik, qalinlik]
-  [0, 3.3, 0.22], [180, 2.9, 0.2], [90, 2.7, 0.17], [270, 2.7, 0.17],
-  [26, 2.1, 0.13], [-30, 2.0, 0.13], [152, 1.9, 0.13], [-150, 1.95, 0.13],
-  [60, 1.8, 0.11], [-63, 1.75, 0.11], [120, 1.75, 0.11], [-117, 1.8, 0.11],
-];
-function Spikes() {
-  return (
-    <group>
-      {SPIKES.map(([deg, len, w], i) => {
-        const a = THREE.MathUtils.degToRad(deg);
-        return (
-          <mesh key={i} position={[Math.sin(a) * len * 0.5, Math.cos(a) * len * 0.5, 0.2]} rotation={[0, 0, -a]}>
-            <coneGeometry args={[w, len, 6, 1, true]} />
-            <meshBasicMaterial color={new THREE.Color(1.05, 1.15, 1.35)} transparent opacity={0.9} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-          </mesh>
-        );
-      })}
-    </group>
-  );
-}
-
 export function CoreCrystal() {
-  const geo = useMemo(crystalGeometry, []);
-  const body = useRef<THREE.Mesh>(null);
-  const mat = useRef<THREE.ShaderMaterial>(null);
+  const hot = useRef<THREE.Sprite>(null);
   const glowSpr = useRef<THREE.Sprite>(null);
+  const haze = useRef<THREE.Sprite>(null);
   const hflare = useRef<THREE.ShaderMaterial>(null);
   const [hover, setHover] = useState(false);
   const selected = useStore((s) => s.selected === "core");
-  const uniforms = useMemo(() => ({ uBoost: { value: 0 } }), []);
 
-  useFrame(() => {
+  useFrame(({ clock }) => {
     const s = getState();
     const now = performance.now();
-    // Yorqinlik: oxirgi 1 daqiqadagi hodisalar soniga proporsional + yadro "o'ylayotgan" bo'lsa
     const n = s.scene.recent.filter((t) => now - t < 60_000).length;
     const busy = Math.min(1, n / 20);
     const last = s.scene.activeAt.core;
     const act = Math.max(isThinking("core") ? 0.6 : 0, last === undefined ? 0 : Math.max(0, 1 - (now - last) / 3000));
-    const k = busy * 0.7 + act;
-    if (body.current) body.current.scale.setScalar(1 + k * 0.08);
-    if (mat.current) mat.current.uniforms.uBoost.value = k * 1.2 + (hover || selected ? 0.5 : 0);
+    const k = busy * 0.7 + act + (hover || selected ? 0.35 : 0);
+    const breath = 1 + Math.sin(clock.elapsedTime * 1.3) * 0.03;
+    hot.current?.scale.setScalar((1.7 + k * 0.5) * breath);
     if (glowSpr.current) {
-      (glowSpr.current.material as THREE.SpriteMaterial).opacity = 0.5 + k * 0.3;
-      glowSpr.current.scale.setScalar(7.5 + k * 3);
+      (glowSpr.current.material as THREE.SpriteMaterial).opacity = 0.75 + k * 0.2;
+      glowSpr.current.scale.setScalar((6.5 + k * 2.5) * breath);
     }
-    if (hflare.current) hflare.current.uniforms.uIntensity.value = 0.32 + k * 0.35;
+    if (haze.current) (haze.current.material as THREE.SpriteMaterial).opacity = 0.28 + k * 0.12;
+    if (hflare.current) hflare.current.uniforms.uIntensity.value = 0.38 + k * 0.3;
   });
 
   return (
@@ -162,7 +86,7 @@ export function CoreCrystal() {
       <mesh
         onClick={(e) => {
           e.stopPropagation();
-          setState({ selected: "core", selectedNode: null });
+          setState({ selected: "core", selectedNode: null, selectedTool: null });
         }}
         onPointerOver={(e) => {
           e.stopPropagation();
@@ -176,32 +100,27 @@ export function CoreCrystal() {
           document.body.style.cursor = "";
         }}
       >
-        <sphereGeometry args={[1.6, 16, 16]} />
+        <sphereGeometry args={[1.3, 16, 16]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
-      <mesh ref={body} geometry={geo}>
-        <shaderMaterial ref={mat} uniforms={uniforms} vertexShader={crystalVertex} fragmentShader={crystalFragment} toneMapped={false} />
-      </mesh>
-      {/* Porlash: radial gradient sprite (markazda oq → chetga silliq shaffof), keskin chegara yo'q */}
-      <sprite ref={glowSpr} scale={[7.5, 7.5, 1]} renderOrder={2}>
-        <spriteMaterial map={coreGlowSprite()} transparent opacity={0.85} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      {/* keng moviy tuman */}
+      <sprite ref={haze} scale={[16, 16, 1]} renderOrder={1}>
+        <spriteMaterial map={coreGlowSprite()} color="#3d7dff" transparent opacity={0.28} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
-      <sprite scale={[13, 13, 1]} renderOrder={1}>
-        <spriteMaterial map={violetHazeSprite()} transparent opacity={0.22} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      {/* moviy-oq porlash */}
+      <sprite ref={glowSpr} scale={[6.5, 6.5, 1]} renderOrder={2}>
+        <spriteMaterial map={coreGlowSprite()} transparent opacity={0.8} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
-      <Spikes />
-      {/* 4 nurli yulduz — dunyoga mahkamlangan (kamera qiyalaganda yadro bilan birga aylanadi), kesishgan tekisliklar */}
-      <Flare mref={hflare} w={70} h={0.42} color="#7fbfff" intensity={0.32} sharp={12} fall={3.2} />
-      <group rotation={[Math.PI / 2, 0, 0]}>
-        <Flare w={70} h={0.42} color="#7fbfff" intensity={0.22} sharp={12} fall={3.2} />
-      </group>
-      <Flare w={0.4} h={5.5} color="#cfe8ff" intensity={0.5} sharp={10} fall={2.8} />
-      <group rotation={[0, Math.PI / 2, 0]}>
-        <Flare w={0.4} h={5.5} color="#cfe8ff" intensity={0.35} sharp={10} fall={2.8} />
-      </group>
-      <Flare w={3.4} h={0.18} color="#ffffff" intensity={0.9} sharp={6} fall={1.4} />
-      <Html center position={[0, -2.2, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
-        <div className={`node-label ${hover || selected ? "on" : ""}`}>ARES Core</div>
+      {/* qaynoq oq o'zak */}
+      <sprite ref={hot} scale={[1.7, 1.7, 1]} renderOrder={4}>
+        <spriteMaterial map={nodeSprite()} color={new THREE.Color(2.4, 2.6, 3)} transparent depthWrite={false} depthTest={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+      </sprite>
+      {/* gorizontal ingichka nur va qisqa simmetrik yaltirash (uzun vertikal nur yo'q) */}
+      <Flare mref={hflare} w={46} h={0.3} color="#7fbfff" intensity={0.38} sharp={14} fall={3.6} />
+      <Flare w={3.2} h={0.16} color="#ffffff" intensity={0.9} sharp={6} fall={1.4} />
+      <Flare w={0.16} h={2.4} color="#dff0ff" intensity={0.55} sharp={6} fall={2.2} />
+      <Html center position={[0, -1.7, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
+        <div className={`node-label core ${hover || selected ? "on" : ""}`}>ARES Core</div>
       </Html>
     </group>
   );

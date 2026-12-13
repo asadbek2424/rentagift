@@ -1,9 +1,9 @@
 import { useEffect } from "react";
-import { applySceneEvent, getState, pushEvent, setState, syncSceneFromSnapshot, type AresEvent, type EventKind, type SceneEvent, type SceneType, type Snapshot, type StudioLive } from "./store";
+import { applySceneEvent, applyToolEvent, getState, pushEvent, setState, syncSceneFromSnapshot, type AresEvent, type EventKind, type SceneEvent, type SceneType, type Snapshot, type StudioLive } from "./store";
 import type { AgentId } from "./agents";
 import { demoUniverse, loadUniverse, scheduleUniverse } from "./universe";
 import { AGENTS } from "./agents";
-import type { AgentRuntime, Connection } from "./store";
+import type { AgentRuntime, Connection, ToolInfo } from "./store";
 
 /** NEURAL ENGINE: agentlarning real holati va bazadagi bog'lanishlar (WS bilan yangilanadi, polling yo'q) */
 let connTimer: number | undefined;
@@ -18,6 +18,8 @@ export async function loadNeural() {
       setState({ agentsRt: Object.fromEntries(list.map((x) => [x.agent_id, x])) });
     }
     if (c.ok) setState({ connections: (await c.json()) as Connection[] });
+    const t = await fetch("/api/neural/tools", { cache: "no-store", credentials: "same-origin" });
+    if (t.ok) setState({ tools: (await t.json()) as ToolInfo[] });
   } catch {
     /* keyinroq */
   }
@@ -93,6 +95,7 @@ export function useAres() {
           const rt = data.agent as AgentRuntime;
           setState((s) => ({ agentsRt: { ...s.agentsRt, [rt.agent_id]: rt } }));
         }
+        if (data.type === "tool") applyToolEvent(data.tool);
         if (data.type === "studio") {
           const ev = data.event as Omit<StudioLive, "at">;
           setState((s) => ({ studioLive: { ...s.studioLive, [ev.id]: { ...ev, at: Date.now() } } }));

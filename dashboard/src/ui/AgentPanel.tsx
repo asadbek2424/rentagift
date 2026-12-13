@@ -4,6 +4,7 @@ import { setState, useStore, type AresEvent, type Snapshot } from "../lib/store"
 import { Icon } from "./Icon";
 import { timeAgo, KIND_LABEL } from "./format";
 import { AgentRuntimeSection, STATUS5 } from "./Neural";
+import { AgentTools } from "./ToolPanel";
 
 type Metric = [string, string | number];
 type Module = [string, "ok" | "pending" | "off", string?];
@@ -103,7 +104,7 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
 const MODULE_LABEL = { ok: "Ulangan", pending: "Kutilmoqda", off: "Ulanmagan" } as const;
 
 export function AgentPanel() {
-  const selected = useStore((s) => (s.drawer ? null : s.selected));
+  const selected = useStore((s) => (s.drawer || s.selectedTool ? null : s.selected));
   const snapshot = useStore((s) => s.snapshot);
   const events = useStore((s) => s.events);
   const activity = useStore((s) => (s.selected ? s.activity[s.selected] : undefined));
@@ -189,6 +190,7 @@ function PanelBody({
       )}
 
       <AgentRuntimeSection id={id} />
+      <AgentTools id={id} />
 
       <section>
         <h3>Live activity</h3>

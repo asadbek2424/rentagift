@@ -31,6 +31,7 @@ import { migrateStudioModule, registerStudioEarly, registerStudioOwner, startStu
 import { migrateNeural } from "./neural/model.js";
 import { registerNeuralApi } from "./neural/api.js";
 import { beginTask, endTask, startNeuralCleanup } from "./neural/runtime.js";
+import { migrateTools, ownerOf, recordTool, startToolTracking, toolIdOf } from "./neural/tools.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -61,10 +62,12 @@ await migrateVoice();
 await migrateAbuse();
 await migrateStudioModule();
 await migrateNeural();
+await migrateTools();
 console.log("🗄  Baza tayyor");
 startServer();
 registerNeuralApi();
 startNeuralCleanup();
+startToolTracking();
 startEventsCleanup();
 
 const getSession = () => kvGet<string | null>("agent_session", null);
@@ -176,6 +179,7 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
   const coreTask = await beginTask("core", "command", prompt);
   const flowId = `cmd:${coreTask}`;
   const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
+  const toolCalls = new Map<string, { agent: AgentId; tool: string }>(); // tool_use id → koinotdagi tool tuguni
   let failedMsg: string | null = null;
   void emitEvent("task", "core", "core", prompt, undefined, undefined, { taskId: coreTask, flowId, status: "running", size: Buffer.byteLength(prompt) });
   emitScene("ai_thinking", "core", { active: true });
@@ -217,6 +221,12 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
         for (const block of msg.message.content) {
           if (block.type !== "tool_use") continue;
           if (TAINT_TOOLS.has(block.name)) agentSession.tainted = true;
+          if (block.name !== "Agent" && !toolCalls.has(block.id)) {
+            const tool = toolIdOf(block.name);
+            const agent = ownerOf(actor, tool);
+            toolCalls.set(block.id, { agent, tool });
+            void recordTool(agent, tool, "start");
+          }
           if (block.name === "Agent") {
             const input = (block.input ?? {}) as { subagent_type?: string; description?: string };
             const sub = String(input.subagent_type ?? "");
@@ -239,6 +249,11 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
       }
       if (msg.type === "user" && Array.isArray(msg.message.content)) {
         for (const block of msg.message.content as any[]) {
+          const call = block?.type === "tool_result" ? toolCalls.get(block.tool_use_id) : undefined;
+          if (call) {
+            toolCalls.delete(block.tool_use_id);
+            void recordTool(call.agent, call.tool, block.is_error ? "error" : "ok", block.is_error ? String(typeof block.content === "string" ? block.content : "tool xatosi") : undefined);
+          }
           const sub = block?.type === "tool_result" ? subByToolUse.get(block.tool_use_id) : undefined;
           if (sub) {
             const st = subTasks.get(block.tool_use_id);
@@ -284,6 +299,7 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
     await bot.api.sendMessage(chatId, `⚠️ ${msg}`).catch(() => {});
   } finally {
     for (const st of subTasks.values()) await endTask(st, false, "Topshiriq yakunlanmadi"); // ochiq qolganlar
+    for (const c of toolCalls.values()) void recordTool(c.agent, c.tool, "error", "Tool natijasi kelmadi (topshiriq to'xtadi)");
     await endTask(coreTask, !failedMsg, failedMsg ?? undefined);
     clearInterval(typing);
     current = null;
