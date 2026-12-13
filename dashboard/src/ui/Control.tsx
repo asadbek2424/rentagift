@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { setState, useStore } from "../lib/store";
 import { call, isDemo } from "../lib/api";
 import { clock, timeAgo } from "./format";
+import { Icon } from "./Icon";
+import { IC } from "./icons";
 
 /* =========================================================================
  * Boshqaruv: kill switch, Navbat, Kontaktlar, Holat, To'liq suhbat
@@ -36,7 +38,7 @@ function useLoader<T>(path: string | null, deps: unknown[] = []) {
 }
 
 /** Header'dagi kill switch va boshqaruv tugmalari. */
-export function ControlBar() {
+export function ControlBar({ children }: { children?: React.ReactNode }) {
   const control = useStore((s) => s.control);
   const drawer = useStore((s) => s.drawer);
   const n = useStore((s) => s.snapshot?.telegram.queue?.total ?? 0); // yagona manba: snapshot.queue
@@ -67,18 +69,22 @@ export function ControlBar() {
   return (
     <div className="controls">
       <button className={`kill ${control?.enabled ? "on" : "off"}`} onClick={toggle} disabled={!control || busy} title="Kill switch">
-        <i />
+        <Icon path={IC.brain} size={18} />
         Avto-javob: {control ? (control.enabled ? "YONIQ" : "O'CHIQ") : "…"}
       </button>
       <button className={`tab ${drawer === "queue" ? "active" : ""}`} onClick={() => open("queue")}>
-        📥 Navbat{n ? <b className="count">{n}</b> : null}
+        <Icon path={IC.inbox} size={18} />
+        Navbat{n ? <b className="count">{n}</b> : null}
       </button>
       <button className={`tab ${drawer === "contacts" ? "active" : ""}`} onClick={() => open("contacts")}>
-        👥 Kontaktlar
+        <Icon path={IC.users} size={18} />
+        Kontaktlar
       </button>
       <button className={`tab ${drawer === "status" ? "active" : ""}`} onClick={() => open("status")}>
-        📊 Holat
+        <Icon path={IC.bars} size={18} />
+        Holat
       </button>
+      {children}
     </div>
   );
 }
@@ -146,14 +152,17 @@ function QueueTab() {
           {w.incoming && <p className="incoming">{w.incoming}</p>}
           <p className="summary">📝 {w.summary}</p>
           <div className="actions">
-            <button onClick={() => setState({ convo: Number(w.chat_id) })}>💬 Suhbatni ochish</button>
+            <button className="info" onClick={() => setState({ convo: Number(w.chat_id) })}>
+              <Icon path={IC.chat} size={17} /> Suhbatni ochish
+            </button>
             <button
+              className="success"
               onClick={async () => {
                 await call("POST", `/api/escalations/${w.id}/done`, {});
                 reload();
               }}
             >
-              ✅ Hal qilindi
+              <Icon path={IC.check} size={17} /> Hal qilindi
             </button>
           </div>
         </div>

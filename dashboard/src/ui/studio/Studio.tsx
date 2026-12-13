@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { call, isDemo } from "../../lib/api";
 import { setState, useStore, type StudioLive } from "../../lib/store";
+import { Icon } from "../Icon";
+import { IC } from "../icons";
 
 /* =========================================================================
  * STICK WAR VIDEO STUDIO — ARES saytidagi sahifa (#studio/<tab>/<id>)
@@ -9,27 +11,29 @@ import { setState, useStore, type StudioLive } from "../../lib/store";
  * ========================================================================= */
 
 const TABS = [
-  ["dashboard", "Dashboard", "📊"],
-  ["upload", "Video Upload", "⬆️"],
-  ["analysis", "Video Analysis", "🔍"],
-  ["editor", "Video Editor", "✂️"],
-  ["thumbnail", "Thumbnail Generator", "🖼"],
-  ["youtube", "YouTube Manager", "📺"],
-  ["archive", "Video Archive", "🗄"],
-  ["settings", "Settings", "⚙️"],
+  ["dashboard", "Dashboard", IC.bars, "#ffc24a"],
+  ["upload", "Video Upload", IC.upload, "#cfe3ff"],
+  ["analysis", "Video Analysis", IC.search, "#cfe3ff"],
+  ["editor", "Video Editor", IC.scissors, "#ff6b5e"],
+  ["thumbnail", "Thumbnail Generator", IC.image, "#cfe3ff"],
+  ["youtube", "YouTube Manager", IC.youtube, "#ff4b4b"],
+  ["archive", "Video Archive", IC.archive, "#cfe3ff"],
+  ["settings", "Settings", IC.gear, "#cfe3ff"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
 const STATUS: Record<string, [string, string]> = {
-  receiving: ["Qabul qilinmoqda", "work"],
-  queued: ["Navbatda", "work"],
+  receiving: ["Qabul qilinmoqda", "queue"],
+  queued: ["Navbatda", "queue"],
   analyzing: ["Tahlil", "work"],
   editing: ["Montaj", "work"],
-  ready: ["Tasdiq kutmoqda", "wait"],
+  ready: ["Tasdiq kutilmoqda", "wait"],
   approved: ["Tasdiqlandi", "ok"],
   published: ["YouTube'da", "ok"],
   failed: ["Xato", "bad"],
 };
+/** Rasmdagi status pill'lar: Tayyor ✓ · Faol ∿ · Navbatda ⟳ · Tasdiq ⌛ · Xato ⚠ · Sozlanmagan ⚙ */
+const PILL_ICON: Record<string, string> = { ok: IC.check, work: IC.pulse, queue: IC.refresh, wait: IC.hourglass, bad: IC.alert, off: IC.gear };
 const YT: Record<string, string> = { none: "Yuklanmagan", uploading: "Yuklanmoqda", private: "PRIVATE", public: "PUBLIC", locked: "Qulflangan (private)", failed: "Xato" };
 
 export const fmt = (t?: number | null) => {
@@ -181,9 +185,11 @@ export function Studio() {
             <small>VIDEO STUDIO</small>
           </div>
         </div>
-        {TABS.map(([id, label, ic]) => (
+        {TABS.map(([id, label, ic, color]) => (
           <button key={id} className={route.tab === id ? "on" : ""} onClick={() => go(id, route.id)}>
-            <span>{ic}</span>
+            <span style={{ color: route.tab === id ? "#ffc24a" : color }}>
+              <Icon path={ic} size={19} />
+            </span>
             {label}
             {id === "youtube" && awaiting > 0 && <b className="count">{awaiting}</b>}
           </button>
@@ -328,7 +334,12 @@ function Stat({ label, v, sub, hot, small, onClick }: { label: string; v: React.
 function StatusPill({ status, live }: { status: string; live?: StudioLive }) {
   const st = live?.status ?? status;
   const [label, cls] = STATUS[st] ?? [st, ""];
-  return <span className={`sw-pill ${cls}`}>{label}</span>;
+  return (
+    <span className={`sw-pill ${cls}`}>
+      {PILL_ICON[cls] && <Icon path={PILL_ICON[cls]} size={14} />}
+      {label}
+    </span>
+  );
 }
 
 function Progress({ v, live, label }: { v: number; live?: StudioLive; label?: string | null }) {
@@ -447,7 +458,8 @@ function UploadTab() {
         onClick={() => input.current?.click()}
       >
         <input ref={input} type="file" accept="video/*,.mkv" multiple hidden onChange={(e) => (onFiles(e.target.files), (e.target.value = ""))} />
-        <b>🎮 Stick War: Legacy gameplay'ni shu yerga tashlang</b>
+        <Icon path={IC.upload} size={34} />
+        <b>Stick War: Legacy gameplay'ni shu yerga tashlang</b>
         <span>yoki bosib tanlang · MP4, MOV, MKV, WEBM · 8 GB gacha · bo'lib-bo'lib yuklanadi (uzilsa davom etadi)</span>
       </div>
       {ups.length > 0 && (
@@ -896,7 +908,7 @@ function YoutubeTab({ v, reload }: { v: Full; reload: () => void }) {
   const [saved, setSaved] = useState<string | null>(null);
   useEffect(() => {
     setTitle(v.meta?.title ?? "");
-    setDesc((v.meta?.description ?? "").split(/\n\n(?:Boblar|Chapters|Главы):\n/)[0]);
+    setDesc((v.meta?.description ?? "").split(/\n\n(?:Boblar|Chapters|Главы):\n/)[0].replace(/\n*#\w+(\s+#\w+)*\s*$/, "").trim());
     setTags((v.meta?.tags ?? []).join(", "));
   }, [v.id, v.meta]);
   const ytProgress = live?.yt_progress ?? v.yt_progress;
@@ -993,17 +1005,17 @@ function YoutubeTab({ v, reload }: { v: Full; reload: () => void }) {
             {(v.status === "ready" || v.status === "approved") && (
               <>
                 <button
-                  className="sw-btn primary"
+                  className="sw-btn success"
                   disabled={v.status === "approved" && Boolean(v.approved_at) && v.yt_status !== "private"}
                   onClick={async () => {
                     const r = await act(`/api/studio/videos/${v.id}/approve`, {}, "Tasdiqlaysizmi? Video YouTube'da PUBLIC (ommaga ochiq) bo'ladi.");
                     if (r?.message) alert(r.message);
                   }}
                 >
-                  ✅ Tasdiqlash — Public
+                  <Icon path={IC.check} size={17} /> Tasdiqlash — Public
                 </button>
                 <button className="sw-btn" onClick={() => act(`/api/studio/videos/${v.id}/private`)}>
-                  🔒 Private qolsin
+                  <Icon path={IC.x} size={16} /> Private qolsin
                 </button>
               </>
             )}
@@ -1017,7 +1029,7 @@ function YoutubeTab({ v, reload }: { v: Full; reload: () => void }) {
             )}
             {v.files.final > 0 && (
               <a className="sw-btn" href={`/api/studio/videos/${v.id}/file/final?dl=1`}>
-                ⬇️ final.mp4 ({size(v.files.final)})
+                <Icon path={IC.download} size={17} /> final.mp4 ({size(v.files.final)})
               </a>
             )}
           </div>
@@ -1038,7 +1050,7 @@ function YtConnection({ yt, onChange }: { yt: Overview["youtube"] | null; onChan
   if (yt.channel)
     return (
       <div className="sw-banner ok">
-        📺 YouTube ulangan: <b>{yt.channel.title}</b>
+        <Icon path={IC.youtube} size={18} /> YouTube ulangan: <b>{yt.channel.title}</b>
         <button className="sw-btn" onClick={async () => (await act("/api/studio/youtube/disconnect", {}, "YouTube ulanishini uzasizmi? (ruxsat Google'da ham bekor qilinadi)")) && onChange()}>
           Uzish
         </button>
@@ -1048,7 +1060,7 @@ function YtConnection({ yt, onChange }: { yt: Overview["youtube"] | null; onChan
     <div className="sw-banner">
       {yt.configured ? (
         <>
-          📺 YouTube kanal ulanmagan.
+          <Icon path={IC.youtube} size={18} /> YouTube kanal ulanmagan.
           <button
             className="sw-btn primary"
             onClick={async () => {
@@ -1062,7 +1074,7 @@ function YtConnection({ yt, onChange }: { yt: Overview["youtube"] | null; onChan
         </>
       ) : (
         <>
-          📺 YouTube sozlanmagan. Railway Variables'ga qo'shing: <b>{yt.missing.join(", ")}</b>. Batafsil: README → «Stick War Video Studio».
+          <Icon path={IC.youtube} size={18} /> YouTube sozlanmagan. Railway Variables'ga qo'shing: <b>{yt.missing.join(", ")}</b>. Batafsil: README → «Stick War Video Studio».
         </>
       )}
     </div>
@@ -1244,7 +1256,7 @@ function SettingsTab() {
         </section>
         <section className="sw-card sw-form">
           <h3>YouTube va matn</h3>
-          <label>Title / description tili{sel("language", [["uz", "O'zbek"], ["en", "English"], ["ru", "Русский"]])}</label>
+          <label>Title / description tili{sel("language", [["en", "English (tavsiya — YouTube)"], ["uz", "O'zbek"], ["ru", "Русский"]])}</label>
           <label className="row">{bool("autoUpload")} Tayyor bo'lgach YouTube'ga avtomatik PRIVATE yuklash</label>
           <label>
             Doimiy teglar (vergul bilan)

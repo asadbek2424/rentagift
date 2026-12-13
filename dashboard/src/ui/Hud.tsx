@@ -7,6 +7,7 @@ import { setState, useStore } from "../lib/store";
 import { KIND_LABEL, clock } from "./format";
 import { ControlBar } from "./Control";
 import { savePref } from "../lib/prefs";
+import { IC } from "./icons";
 import { isDemo as isDemoMode } from "../lib/api";
 
 const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO — soxta ma'lumot", locked: "KIRISH KERAK" } as const;
@@ -35,10 +36,12 @@ export function Header() {
           <i />
           {LINK_LABEL[link]}
         </span>
-        <ControlBar />
-        <button className="tab studio-tab" onClick={() => (location.hash = "#studio/dashboard")} title="Stick War Video Studio">
-          🎬 Studio{(tgStudio?.awaiting ?? 0) > 0 ? <b className="count">{tgStudio!.awaiting}</b> : null}
-        </button>
+        <ControlBar>
+          <button className="tab studio-tab" onClick={() => (location.hash = "#studio/dashboard")} title="Stick War Video Studio">
+            <Icon path={IC.clapper} size={18} />
+            Studio{(tgStudio?.awaiting ?? 0) > 0 ? <b className="count">{tgStudio!.awaiting}</b> : null}
+          </button>
+        </ControlBar>
       </div>
       <div className="stats">
         <Stat label="Bugun keldi" value={tg?.received} />
