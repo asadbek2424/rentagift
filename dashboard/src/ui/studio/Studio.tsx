@@ -520,6 +520,8 @@ function VideoTabs({ tab, id }: { tab: Tab; id: number | null }) {
       <Header title={title}>
         <VideoPicker id={id} tab={tab} />
       </Header>
+      {/* YouTube ulanishi videoga bog'liq emas — video bo'lmasa ham ulash mumkin bo'lsin */}
+      {tab === "youtube" && <YtConnectionBox />}
       {!id ? (
         <p className="empty">
           Hali video yo'q. <button className="sw-link" onClick={() => go("upload")}>Gameplay yuklang →</button>
@@ -886,7 +888,7 @@ function ThumbTab({ v }: { v: Full }) {
 // ---------------- YouTube Manager ----------------
 
 function YoutubeTab({ v, reload }: { v: Full; reload: () => void }) {
-  const { data: yt, reload: reloadYt } = useApi<Overview["youtube"]>("/api/studio/youtube");
+  const { data: yt } = useApi<Overview["youtube"]>("/api/studio/youtube");
   const live = useStore((s) => s.studioLive[v.id]);
   const [title, setTitle] = useState(v.meta?.title ?? "");
   const [desc, setDesc] = useState("");
@@ -909,7 +911,6 @@ function YoutubeTab({ v, reload }: { v: Full; reload: () => void }) {
 
   return (
     <>
-      <YtConnection yt={yt} onChange={reloadYt} />
       <div className="sw-grid2 wide-left">
         <section className="sw-card">
           <h3>Title, description, teglar</h3>
@@ -1025,6 +1026,11 @@ function YoutubeTab({ v, reload }: { v: Full; reload: () => void }) {
       </div>
     </>
   );
+}
+
+function YtConnectionBox() {
+  const { data, reload } = useApi<Overview["youtube"]>("/api/studio/youtube");
+  return <YtConnection yt={data} onChange={reload} />;
 }
 
 function YtConnection({ yt, onChange }: { yt: Overview["youtube"] | null; onChange: () => void }) {
