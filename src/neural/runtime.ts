@@ -14,6 +14,7 @@ import { bus, type AgentId } from "../events.js";
 import { errorAgent } from "../universe.js";
 import { AGENT_LIST } from "./model.js";
 import { ffmpegAvailable } from "../studio/ffmpeg.js";
+import { recordTool } from "./tools.js";
 
 export type AgentStatus = "online" | "idle" | "working" | "error" | "offline";
 
@@ -27,16 +28,18 @@ export async function beginTask(agent: AgentId, kind: string, title: string, o: 
   ]);
   await sql(`UPDATE agents SET current_task=$2, last_activity=now(), updated_at=now() WHERE agent_id=$1`, [agent, r.id]);
   void pushAgent(agent);
+  void recordTool(agent, kind, "start"); // Studio ishlari — o'z tool tugunlarida
   return r.id as number;
 }
 
 export async function endTask(id: number | null | undefined, ok: boolean, error?: string) {
   if (!id) return;
   const [t] = await sql(
-    `UPDATE agent_tasks SET status=$2, error=$3, finished_at=now() WHERE id=$1 AND status='running' RETURNING agent_id`,
+    `UPDATE agent_tasks SET status=$2, error=$3, finished_at=now() WHERE id=$1 AND status='running' RETURNING agent_id, kind`,
     [id, ok ? "done" : "failed", error ? error.slice(0, 500) : null]
   );
   if (!t) return;
+  void recordTool(t.agent_id, t.kind, ok ? "ok" : "error", error);
   const next = await sql(`SELECT id FROM agent_tasks WHERE agent_id=$1 AND status='running' ORDER BY id DESC LIMIT 1`, [t.agent_id]);
   await sql(
     `UPDATE agents SET current_task=$2, last_activity=now(), updated_at=now(),

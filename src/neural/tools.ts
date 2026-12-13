@@ -1,0 +1,163 @@
+/**
+ * NEURAL ENGINE — agent tool'lari (koinotdagi kichik tugunlar).
+ * Ro'yxat KODDAN olinadi (agents.ts dagi tools, MCP serverlar, Telegram va Studio modullari) — o'ylab topilgan tool yo'q.
+ * Ishlatish hisoblagichlari faqat real chaqiruvlardan:
+ *   - Agent SDK tool_use / tool_result (index.ts)
+ *   - Studio ishlari (agent_tasks: beginTask / endTask, kind = job)
+ *   - Telegram hodisalari (message_in, reply, spam, notify)
+ * WS: { type: "tool", tool: { agent, tool, phase: "start" | "ok" | "error", at } }
+ */
+import { sql } from "../db.js";
+import { agents } from "../agents.js";
+import { bus, type AgentId, type AresEvent } from "../events.js";
+
+export type ToolKind = "sdk" | "mcp" | "module";
+export type ToolDef = {
+  agent: AgentId;
+  tool: string;
+  label: string;
+  kind: ToolKind;
+  desc: string;
+  /** ruxsat siyosati (permissions.ts bo'yicha) */
+  policy: string;
+};
+
+const SDK: Record<string, [string, string, string]> = {
+  Read: ["Read", "Faylni o'qish", "workspace ichida — ruxsatsiz; tashqarisi — tasdiq bilan"],
+  Write: ["Write", "Fayl yozish / yaratish", "workspace ichida — ruxsatsiz; tashqarisi — tasdiq bilan"],
+  Edit: ["Edit", "Faylni tahrirlash", "workspace ichida — ruxsatsiz; tashqarisi — tasdiq bilan"],
+  Glob: ["Glob", "Fayllarni nom bo'yicha topish", "workspace ichida — ruxsatsiz"],
+  Grep: ["Grep", "Fayllar ichidan qidirish", "workspace ichida — ruxsatsiz"],
+  Bash: ["Bash", "Terminal buyrug'ini bajarish", "HAR DOIM Telegram'da tasdiq so'raydi"],
+  WebSearch: ["WebSearch", "Internetdan qidirish", "ruxsatsiz"],
+  WebFetch: ["WebFetch", "Web sahifani o'qish", "begona matn o'qilgan sessiyada — domen bo'yicha tasdiq"],
+};
+
+const MEMORY: [string, string][] = [
+  ["memory_search", "Umumiy xotiradan qidirish"],
+  ["memory_read", "Xotira yozuvini o'qish"],
+  ["memory_save", "Xotiraga yozish"],
+  ["memory_delete", "Xotira yozuvini o'chirish"],
+];
+const REMINDERS: [string, string][] = [
+  ["reminder_add", "Eslatma qo'yish"],
+  ["reminder_list", "Eslatmalar ro'yxati"],
+  ["reminder_delete", "Eslatmani o'chirish"],
+];
+const TELEGRAM: [string, string, string][] = [
+  ["tg_receive", "Qabul", "Telegram Business orqali kelgan xabarlarni qabul qilish"],
+  ["tg_reply", "Javob", "ARES javobini yuborish (avto / qoralama tasdig'i)"],
+  ["tg_notify", "Bildirish", "Muhim xabarni sizga yetkazish"],
+  ["tg_spam", "Spam filtr", "Spam va chiqish filtri"],
+];
+const STUDIO: [string, string, string][] = [
+  ["ingest_tg", "Qabul", "Telegram kanaldan gameplay videoni olish"],
+  ["process", "Tahlil", "Videoni tahlil qilish: janglar, idle qismlar"],
+  ["render", "Montaj", "Montaj, ovoz, 16:9 render"],
+  ["thumb", "Thumbnail", "Thumbnail yaratish"],
+  ["upload", "YouTube yuklash", "YouTube'ga PRIVATE yuklash"],
+  ["publish", "Public qilish", "Siz tasdiqlagach public qilish"],
+];
+
+/** SDK'dagi tool nomi → registrdagi id ("mcp__memory__memory_save" → "memory_save", jarvis — bitta guruh) */
+export function toolIdOf(name: string): string {
+  if (name.startsWith("mcp__jarvis__")) return "jarvis";
+  const m = /^mcp__[a-z]+__(.+)$/.exec(name);
+  return m ? m[1] : name;
+}
+
+/** Tool qaysi agent tugunida chiziladi (xotira — Memory'da, jarvis — Telegram'da, eslatmalar — Secretary'da) */
+export function ownerOf(actor: AgentId, toolId: string): AgentId {
+  if (toolId.startsWith("memory_")) return "memory";
+  if (toolId === "jarvis") return "telegram";
+  if (toolId.startsWith("reminder_")) return "secretary";
+  return actor;
+}
+
+function build(): ToolDef[] {
+  const out: ToolDef[] = [];
+  const seen = new Set<string>();
+  const add = (d: ToolDef) => {
+    const k = `${d.agent}:${d.tool}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(d);
+  };
+  for (const [id, def] of Object.entries(agents)) {
+    for (const raw of def.tools ?? []) {
+      const tool = toolIdOf(raw);
+      const owner = ownerOf(id as AgentId, tool);
+      if (owner !== id) continue; // xotira/jarvis/eslatma — o'z agentida
+      const s = SDK[tool];
+      add({ agent: id as AgentId, tool, label: s?.[0] ?? tool, kind: s ? "sdk" : "mcp", desc: s?.[1] ?? tool, policy: s?.[2] ?? "ruxsatsiz" });
+    }
+  }
+  for (const [tool, desc] of REMINDERS) add({ agent: "secretary", tool, label: tool, kind: "mcp", desc, policy: "ruxsatsiz (faqat o'z eslatmalaringiz)" });
+  for (const [tool, desc] of MEMORY) add({ agent: "memory", tool, label: tool, kind: "mcp", desc, policy: "ruxsatsiz; guruhdan olingan yozuvlar ishonchsiz deb belgilanadi" });
+  add({ agent: "telegram", tool: "jarvis", label: "Telegram CRM", kind: "mcp", desc: "mcp__jarvis__*: inbox, suhbatlar, qoidalar, vazifalar, loyihalar, statistika", policy: "Core va Business AI uchun; begona matnli natijalar ishonchsiz deb belgilanadi" });
+  for (const [tool, label, desc] of TELEGRAM) add({ agent: "telegram", tool, label, kind: "module", desc, policy: tool === "tg_reply" ? "javob rejimi bo'yicha: avto / qoralama / faqat eslatma" : "avtomatik" });
+  for (const [tool, label, desc] of STUDIO) add({ agent: "studio", tool, label, kind: "module", desc, policy: tool === "publish" ? "faqat sizning tasdig'ingiz bilan" : tool === "upload" ? "har doim PRIVATE" : "avtomatik" });
+  return out;
+}
+
+export const TOOLS: ToolDef[] = build();
+const KEYS = new Set(TOOLS.map((t) => `${t.agent}:${t.tool}`));
+export const hasTool = (agent: string, tool: string) => KEYS.has(`${agent}:${tool}`);
+
+const running = new Map<string, number>();
+
+export async function migrateTools() {
+  await sql(`
+    CREATE TABLE IF NOT EXISTS neural_tool_usage (
+      agent_id   TEXT NOT NULL,
+      tool_id    TEXT NOT NULL,
+      calls      INT NOT NULL DEFAULT 0,
+      errors     INT NOT NULL DEFAULT 0,
+      last_at    TIMESTAMPTZ,
+      last_error TEXT,
+      PRIMARY KEY (agent_id, tool_id)
+    );
+  `);
+}
+
+/** Real chaqiruvni yozish va dashboardga uzatish. start → ok/error (bir martalik hodisalar to'g'ridan-to'g'ri ok/error). */
+export async function recordTool(agent: AgentId, tool: string, phase: "start" | "ok" | "error", error?: string) {
+  if (!hasTool(agent, tool)) return;
+  const k = `${agent}:${tool}`;
+  if (phase === "start") running.set(k, (running.get(k) ?? 0) + 1);
+  else if (running.get(k)) running.set(k, running.get(k)! - 1);
+  bus.emit("tool", { agent, tool, phase, at: new Date().toISOString() });
+  if (phase === "start") return;
+  await sql(
+    `INSERT INTO neural_tool_usage (agent_id, tool_id, calls, errors, last_at, last_error) VALUES ($1,$2,1,$3,now(),$4)
+     ON CONFLICT (agent_id, tool_id) DO UPDATE SET calls = neural_tool_usage.calls + 1, errors = neural_tool_usage.errors + $3,
+       last_at = now(), last_error = COALESCE($4, neural_tool_usage.last_error)`,
+    [agent, tool, phase === "error" ? 1 : 0, phase === "error" ? (error ?? "xato").slice(0, 300) : null]
+  ).catch(() => {});
+}
+
+export async function toolList() {
+  const rows = await sql(`SELECT agent_id, tool_id, calls, errors, last_at, last_error FROM neural_tool_usage`);
+  const m = new Map(rows.map((r: any) => [`${r.agent_id}:${r.tool_id}`, r]));
+  return TOOLS.map((t) => {
+    const r: any = m.get(`${t.agent}:${t.tool}`);
+    return { ...t, calls: r?.calls ?? 0, errors: r?.errors ?? 0, last_at: r?.last_at ?? null, last_error: r?.last_error ?? null, running: running.get(`${t.agent}:${t.tool}`) ?? 0 };
+  });
+}
+
+/** Telegram moduli: hodisa turi → tool (hodisa allaqachon bazada — bu yerda faqat hisob va jonli signal) */
+function telegramTool(ev: AresEvent): string | null {
+  if (ev.kind === "message_in" && ev.from === "telegram") return "tg_receive";
+  if (ev.kind === "reply" && ev.to === "telegram") return "tg_reply";
+  if (ev.kind === "notify") return "tg_notify";
+  if (ev.kind === "spam") return "tg_spam";
+  if (ev.kind === "process" && ev.to === "telegram" && ev.status === "error") return "tg_reply";
+  return null;
+}
+
+export function startToolTracking() {
+  bus.on("event", (ev: AresEvent) => {
+    const t = telegramTool(ev);
+    if (t) void recordTool("telegram", t, ev.status === "error" ? "error" : "ok", ev.status === "error" ? ev.text : undefined);
+  });
+}

@@ -9,7 +9,8 @@ import { Background } from "./Background";
 import { AgentNode } from "./AgentNode";
 import { AgentLinks, Pulses } from "./Links";
 import { RealNodes } from "./RealNodes";
-import { Plexus } from "./Plexus";
+import { EnergyNetwork } from "./EnergyNetwork";
+import { ToolNodes } from "./ToolNodes";
 import { CoreCrystal } from "./CoreCrystal";
 import { ELLIPSE, PALETTE } from "./layout";
 import { devPanelAllowed } from "../ui/DevPanel";
@@ -21,7 +22,7 @@ const IDLE_RETURN_SEC = 4.5;
 function homeDistance(aspect: number) {
   const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   const byHeight = (ELLIPSE.b * 1.5) / t; // shar + tepa/pastdagi agent yozuvlari sig'sin
-  const byWidth = (ELLIPSE.a * (aspect < 1.3 ? 1.25 : 1.1)) / (t * aspect); // chetdagi sharlar ham sig'adi // tishli chet va chetdagi sharlar ham sig'adi
+  const byWidth = (ELLIPSE.a * (aspect < 1.3 ? 1.42 : 1.28)) / (t * aspect); // chetdagi agent klasterlari va tool tugunlari ham sig'adi
   return Math.max(byHeight, byWidth);
 }
 
@@ -134,25 +135,26 @@ export function Universe() {
       dpr={low ? [1, 1.25] : [1, 2]}
       camera={{ position: [0, 0, homeDistance(aspect)], fov: FOV, near: 0.1, far: 300 }}
       gl={{ antialias: !low, powerPreference: "high-performance" }}
-      onPointerMissed={() => setState({ selected: null, selectedNode: null, selectedEvent: null, selectedLink: null })}
+      onPointerMissed={() => setState({ selected: null, selectedNode: null, selectedEvent: null, selectedLink: null, selectedTool: null })}
     >
       <color attach="background" args={[PALETTE.bg]} />
       <CameraRig />
       <FpsMeter />
       <DevSceneHook />
       <Background low={low} />
-      <Plexus low={low} />
+      <EnergyNetwork low={low} />
       <CoreCrystal />
       {AGENTS.filter((a) => a.id !== "core").map((a) => (
         <AgentNode key={a.id} agent={a} />
       ))}
+      <ToolNodes />
       <RealNodes />
       <AgentLinks />
       <Pulses />
-      {/* Bloom yumshoq: markaz qattiq yonadi, to'r chiziqlari tiniq qoladi */}
+      {/* Bloom: energiya tolalari va tugunlar porlaydi (reference'dagi elektr-ko'k nur) */}
       {!low && (
         <EffectComposer multisampling={0}>
-          <Bloom mipmapBlur intensity={0.7} luminanceThreshold={0.6} luminanceSmoothing={0.2} radius={0.65} />
+          <Bloom mipmapBlur intensity={1.15} luminanceThreshold={0.32} luminanceSmoothing={0.25} radius={0.72} />
           <Vignette offset={0.35} darkness={0.45} />
         </EffectComposer>
       )}

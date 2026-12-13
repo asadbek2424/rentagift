@@ -22,11 +22,13 @@ const fragment = /* glsl */ `
   uniform float uActive;
   uniform float uTime;
   uniform float uError;
+  uniform float uGold;
   varying float vT;
   void main() {
     vec3 core = vec3(0.85, 0.94, 1.0);
-    vec3 edge = vec3(0.35, 0.62, 1.0);
+    vec3 edge = vec3(0.3, 0.6, 1.0);
     vec3 c = mix(core, edge, vT);
+    c = mix(c, vec3(1.0, 0.72, 0.3), uGold); // agent ↔ agent: oltin ikkinchi darajali bog'lanish
     c = mix(c, vec3(1.0, 0.3, 0.37), uError);
     float flow = uActive > 0.0 ? smoothstep(0.75, 1.0, sin((vT * 9.0 - uTime * 3.0))) : 0.0;
     float a = uBase * (1.0 - vT * 0.4) + uActive * (0.35 + flow * 0.65) + uError * 0.35;
@@ -60,8 +62,8 @@ function linkFx(a: string, b: string, now: number) {
   return { active, err };
 }
 
-function useTube(curve: THREE.Curve<THREE.Vector3>, radius: number, onClick: () => void) {
-  const uniforms = useMemo(() => ({ uBase: { value: 0.12 }, uActive: { value: 0 }, uTime: { value: 0 }, uError: { value: 0 } }), []);
+function useTube(curve: THREE.Curve<THREE.Vector3>, radius: number, onClick: () => void, gold = 0) {
+  const uniforms = useMemo(() => ({ uBase: { value: 0.12 }, uActive: { value: 0 }, uTime: { value: 0 }, uError: { value: 0 }, uGold: { value: gold } }), [gold]);
   const line = useMemo(() => {
     const geo = new THREE.TubeGeometry(curve, 64, radius, 6, false);
     const m = new THREE.ShaderMaterial({ uniforms, vertexShader: vertex, fragmentShader: fragment, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
@@ -85,7 +87,7 @@ function useTube(curve: THREE.Curve<THREE.Vector3>, radius: number, onClick: () 
 function AgentLink({ id }: { id: AgentId }) {
   const a = "core";
   const b = nodeId(id);
-  const { uniforms, line, hit, handlers } = useTube(useMemo(() => agentCurve(id), [id]), 0.035, () => setState({ selectedLink: { a, b }, selectedEvent: null, selectedNode: null }));
+  const { uniforms, line, hit, handlers } = useTube(useMemo(() => agentCurve(id), [id]), 0.02, () => setState({ selectedLink: { a, b }, selectedEvent: null, selectedNode: null }));
   useFrame(({ clock }) => {
     const st = agentState(id);
     const s = getState();
@@ -93,7 +95,7 @@ function AgentLink({ id }: { id: AgentId }) {
     const hot = s.selected === id || s.hovered === id || (s.selectedLink?.a === a && s.selectedLink?.b === b) ? 0.3 : 0;
     const fx = linkFx(a, b, now);
     const think = st === "ok" && (isThinking(id) || s.agentsRt[id]?.status === "working") ? 1 : 0;
-    const base = st === "error" ? 0.05 : st === "not_configured" ? 0.025 : 0.12 + hot;
+    const base = st === "error" ? 0.05 : st === "not_configured" ? 0.025 : 0.16 + hot;
     uniforms.uBase.value = THREE.MathUtils.lerp(uniforms.uBase.value, base, 0.1);
     uniforms.uActive.value = THREE.MathUtils.lerp(uniforms.uActive.value, Math.max(think, fx.active), 0.08);
     uniforms.uError.value = THREE.MathUtils.lerp(uniforms.uError.value, fx.err > 0 ? 0.85 : 0, 0.1);
@@ -110,12 +112,12 @@ function AgentLink({ id }: { id: AgentId }) {
 function PairLink({ a, b }: { a: AgentId; b: AgentId }) {
   const na = nodeId(a);
   const nb = nodeId(b);
-  const { uniforms, line, hit, handlers } = useTube(useMemo(() => pairCurve(a, b), [a, b]), 0.022, () => setState({ selectedLink: { a: na, b: nb }, selectedEvent: null, selectedNode: null }));
+  const { uniforms, line, hit, handlers } = useTube(useMemo(() => pairCurve(a, b), [a, b]), 0.012, () => setState({ selectedLink: { a: na, b: nb }, selectedEvent: null, selectedNode: null }), 1);
   useFrame(({ clock }) => {
     const s = getState();
     const fx = linkFx(na, nb, performance.now());
     const hot = s.selectedLink && pairKey(s.selectedLink.a, s.selectedLink.b) === pairKey(na, nb) ? 0.3 : 0;
-    uniforms.uBase.value = THREE.MathUtils.lerp(uniforms.uBase.value, 0.07 + hot, 0.1);
+    uniforms.uBase.value = THREE.MathUtils.lerp(uniforms.uBase.value, 0.1 + hot, 0.1);
     uniforms.uActive.value = THREE.MathUtils.lerp(uniforms.uActive.value, fx.active, 0.08);
     uniforms.uError.value = THREE.MathUtils.lerp(uniforms.uError.value, fx.err > 0 ? 0.85 : 0, 0.1);
     uniforms.uTime.value = clock.elapsedTime;
@@ -173,7 +175,9 @@ function PulseMover({ eventId, from, to, kind, status, size, born, freezeAt }: P
   const exits = kind === "reply" && to !== "core";
   const exitDir = useMemo(() => new THREE.Vector3(...AGENT_MAP[to === "core" ? from : to].position).normalize(), [from, to]);
   const err = status === "error";
-  const color = err ? "#ff5d6c" : to === "core" ? "#7fd4ff" : "#e6f6ff";
+  // natija muvaffaqiyatli qaytdi — yashil; xato — qizil; qolganlari — elektr-ko'k / oq
+  const done = !err && (kind === "agent_done" || kind === "task_done" || kind === "result");
+  const color = err ? "#ff5d6c" : done ? "#5dff9c" : to === "core" ? "#7fd4ff" : "#e6f6ff";
   // ma'lumot hajmi → impuls kattaligi (1x … 1.8x)
   const k = 1 + Math.min(0.8, Math.log10(Math.max(1, size)) / 5);
   const total = IN_MS + (exits ? EXIT_MS : 0);

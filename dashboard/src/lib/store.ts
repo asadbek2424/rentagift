@@ -52,6 +52,22 @@ export type AgentRuntime = {
   resource_usage: { tokens_24h: number | null; cost_usd_24h: number | null; calls_24h: number | null; cpu_sec_24h?: number | null; note?: string };
 };
 
+/** Agent tool'i (backend: /api/neural/tools — ro'yxat koddan, hisoblagichlar real chaqiruvlardan) */
+export type ToolInfo = {
+  agent: AgentId;
+  tool: string;
+  label: string;
+  kind: "sdk" | "mcp" | "module";
+  desc: string;
+  policy: string;
+  calls: number;
+  errors: number;
+  last_at: string | null;
+  last_error: string | null;
+  running: number;
+};
+export const toolKey = (agent: string, tool: string) => `${agent}:${tool}`;
+
 /** Bazadagi bog'lanish (neural_connections) */
 export type Connection = {
   connection_id: number;
@@ -204,6 +220,14 @@ type State = {
   studio: { tab: string; id: number | null } | null;
   studioLive: Record<number, StudioLive>;
   studioTick: number;
+  /** NEURAL ENERGY NETWORK: agent tool'lari va ularning jonli signali */
+  tools: ToolInfo[];
+  /** tool kaliti → oxirgi signal (performance.now) */
+  toolFx: Record<string, { phase: "start" | "ok" | "error"; at: number }>;
+  selectedTool: string | null;
+  hoveredTool: string | null;
+  /** agent → oxirgi muvaffaqiyat (yashil) va xato (qizil) signali (performance.now) — real hodisalardan */
+  agentFx: Partial<Record<AgentId, { ok?: number; err?: number }>>;
 };
 
 let state: State = {
@@ -236,6 +260,11 @@ let state: State = {
   studio: null,
   studioLive: {},
   studioTick: 0,
+  tools: [],
+  toolFx: {},
+  selectedTool: null,
+  hoveredTool: null,
+  agentFx: {},
 };
 
 const listeners = new Set<() => void>();
@@ -273,7 +302,18 @@ export function pushEvent(ev: AresEvent) {
     // Living Universe: hodisa aniq yulduzga tegishli bo'lsa — o'sha yulduz effekt oladi
     const fxKind: "error" | "done" | "new" | null = ev.kind === "error" ? "error" : ev.kind === "task_done" ? "done" : ev.kind === "node" ? "new" : null;
     const nodeFx = ev.node && fxKind ? { ...s.nodeFx, [ev.node]: { kind: fxKind, at: now } } : s.nodeFx;
-    return { events: [ev, ...s.events].slice(0, 60), activity, pulses, nodeFx, connFx, tick: s.tick + 1 };
+    // Agent signali: muvaffaqiyatli tugash — yashil, xato — qizil (faqat real hodisa holatidan)
+    let agentFx = s.agentFx;
+    const failed = ev.kind === "error" || ev.status === "error";
+    const done = !failed && (ev.kind === "agent_done" || ev.kind === "task_done" || ev.kind === "result" || (ev.kind === "process" && ev.status === "ok"));
+    if (failed || done) {
+      agentFx = { ...agentFx };
+      for (const a of new Set([ev.from, ev.to])) {
+        if (a === "core" && ev.from !== "core") continue; // natija yadroga qaytdi — signal ishlagan agentda
+        agentFx[a] = { ...agentFx[a], [failed ? "err" : "ok"]: now };
+      }
+    }
+    return { events: [ev, ...s.events].slice(0, 60), activity, pulses, nodeFx, connFx, agentFx, tick: s.tick + 1 };
   });
 }
 
@@ -343,3 +383,19 @@ export const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${
 /** Shu ikki tugun orasida bazada bog'lanish bormi (ip faqat shunda chiziladi) */
 export const hasConnection = (conns: Connection[], a: string, b: string) =>
   conns.some((c) => c.status !== "removed" && ((c.source_node_id === a && c.target_node_id === b) || (c.source_node_id === b && c.target_node_id === a)));
+
+/** Tool chaqiruvi (WS "tool"): signal + hisoblagich */
+export function applyToolEvent(ev: { agent: AgentId; tool: string; phase: "start" | "ok" | "error" }) {
+  const now = performance.now();
+  const k = toolKey(ev.agent, ev.tool);
+  setState((s) => ({
+    toolFx: { ...s.toolFx, [k]: { phase: ev.phase, at: now } },
+    tools: s.tools.map((t) =>
+      toolKey(t.agent, t.tool) !== k
+        ? t
+        : ev.phase === "start"
+          ? { ...t, running: t.running + 1 }
+          : { ...t, running: Math.max(0, t.running - 1), calls: t.calls + 1, errors: t.errors + (ev.phase === "error" ? 1 : 0), last_at: new Date().toISOString() }
+    ),
+  }));
+}

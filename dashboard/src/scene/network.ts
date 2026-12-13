@@ -1,0 +1,77 @@
+import * as THREE from "three";
+import { AGENTS, type AgentId } from "../lib/agents";
+import { getState, isThinking, toolKey, type ToolInfo } from "../lib/store";
+import { agentState } from "./Links";
+
+/**
+ * Energiya tarmog'i uchun umumiy yordamchilar:
+ *  - agent indeksi (shader uniform massivlari uchun), 10 — umumiy (ambient) tolalar
+ *  - agentning vizual holati — FAQAT real holatdan (agentsRt, sahna hodisalari, real hodisa natijalari)
+ *  - tool tugunlarining joylashuvi (agent atrofida, tashqi tomonda yoy bo'ylab)
+ */
+export const AGENT_INDEX = Object.fromEntries(AGENTS.map((a, i) => [a.id, i])) as Record<AgentId, number>;
+export const AMBIENT = AGENTS.length; // 10
+export const SLOTS = AGENTS.length + 1;
+
+const decay = (at: number | undefined, now: number, ms: number) => (at === undefined ? 0 : Math.max(0, 1 - (now - at) / ms));
+
+export type AgentVisual = { act: number; ok: number; err: number; hot: number; off: number };
+
+export function agentVisual(id: AgentId, now = performance.now()): AgentVisual {
+  const s = getState();
+  const st = agentState(id);
+  const working = isThinking(id, now) || s.agentsRt[id]?.status === "working";
+  const recent = Math.max(decay(s.scene.activeAt[id], now, 4000), decay(s.activity[id], now, 4000) * 0.8);
+  const fx = s.agentFx[id];
+  const hot = s.selected === id || s.hovered === id ? 1 : s.selectedTool?.startsWith(id + ":") || s.hoveredTool?.startsWith(id + ":") ? 0.6 : 0;
+  return {
+    act: st === "ok" ? Math.max(working ? 1 : 0, recent) : 0,
+    ok: decay(fx?.ok, now, 2600),
+    err: Math.max(decay(fx?.err, now, 3200), decay(s.scene.errorAt[id], now, 3200), st === "error" ? 0.4 : 0),
+    hot,
+    off: st === "not_configured" ? 1 : 0,
+  };
+}
+
+export type ToolVisual = { act: number; ok: number; err: number; hot: number };
+export function toolVisual(t: ToolInfo, now = performance.now()): ToolVisual {
+  const s = getState();
+  const k = toolKey(t.agent, t.tool);
+  const fx = s.toolFx[k];
+  const start = fx?.phase === "start" ? decay(fx.at, now, 30_000) : 0;
+  return {
+    act: Math.max(t.running > 0 ? 1 : 0, start > 0 ? 1 : 0, fx && fx.phase !== "start" ? decay(fx.at, now, 1500) * 0.7 : 0),
+    ok: fx?.phase === "ok" ? decay(fx.at, now, 2200) : 0,
+    err: fx?.phase === "error" ? decay(fx.at, now, 3500) : 0,
+    hot: s.selectedTool === k || s.hoveredTool === k ? 1 : 0,
+  };
+}
+
+/** Tool joylashuvi: agentning tashqi tomonida yoy bo'ylab, ikki chuqurlik qatorida (bir-birini yopmasin) */
+export function toolLayout(tools: ToolInfo[], agentPos: (id: AgentId) => THREE.Vector3) {
+  const by = new Map<AgentId, ToolInfo[]>();
+  for (const t of tools) (by.get(t.agent) ?? by.set(t.agent, []).get(t.agent)!).push(t);
+  const out = new Map<string, { pos: THREE.Vector3; ctrl: THREE.Vector3; anchor: THREE.Vector3 }>();
+  for (const [agent, list] of by) {
+    if (agent === "core") continue;
+    const P = agentPos(agent);
+    const o = new THREE.Vector3(P.x, P.y, P.z * 0.3).normalize();
+    let u = new THREE.Vector3(0, 0, 1).cross(o);
+    if (u.lengthSq() < 1e-4) u = new THREE.Vector3(1, 0, 0);
+    u.normalize();
+    const v = o.clone().cross(u).normalize();
+    const n = list.length;
+    const spread = Math.min(0.38, 2.5 / Math.max(1, n));
+    list.forEach((t, i) => {
+      const th = (i - (n - 1) / 2) * spread;
+      const R = 2.0 + (i % 2) * 0.45;
+      const pos = P.clone()
+        .addScaledVector(o, Math.cos(th) * R)
+        .addScaledVector(u, Math.sin(th) * R * 1.15)
+        .addScaledVector(v, i % 2 ? 0.35 : -0.35);
+      const ctrl = P.clone().addScaledVector(o, R * 0.55).addScaledVector(u, Math.sin(th) * R * 0.25);
+      out.set(toolKey(t.agent, t.tool), { pos, ctrl, anchor: P });
+    });
+  }
+  return out;
+}

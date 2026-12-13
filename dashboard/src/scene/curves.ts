@@ -2,8 +2,8 @@ import * as THREE from "three";
 import { AGENT_MAP, type AgentId } from "../lib/agents";
 
 /**
- * Yadro → agent egri ipi (3D): markazdan avval yuqoriga/pastga chiqib, keyin agent tomon buriladi
- * (to'rdagi egri iplar kabi) va biroz oldinga (kameraga) egiladi — to'r ichida ko'rinib tursin.
+ * Yadro → agent ASOSIY energiya yo'li (3D): markazdan to'g'ri chiqib, yon tomonga yumshoq yoy bilan buriladi
+ * (reference'dagi oqimli tolalar kabi). Energiya tolalari to'plami, ip va impulslar shu egri bo'ylab yuradi.
  */
 const cache = new Map<string, THREE.CubicBezierCurve3>();
 
@@ -12,11 +12,14 @@ export function agentCurve(agent: AgentId): THREE.CubicBezierCurve3 {
   if (hit) return hit;
   const B = new THREE.Vector3(...AGENT_MAP[agent].position);
   const dir = B.clone().normalize();
-  const up = new THREE.Vector3(0, Math.sign(B.y || 1), 0);
   const L = B.length();
-  const A = dir.clone().lerp(up, 0.5).normalize().multiplyScalar(0.6);
-  const c1 = A.clone().add(dir.clone().lerp(up, 0.45).normalize().multiplyScalar(L * 0.38)).add(new THREE.Vector3(0, 0, 1.2));
-  const c2 = B.clone().sub(dir.clone().multiplyScalar(L * 0.3)).add(new THREE.Vector3(0, 0, 0.8));
+  // yoy yo'nalishi: XY tekisligida perpendikulyar (agentlar navbat bilan har xil tomonga egiladi)
+  const ang = Math.atan2(B.y, B.x);
+  const side = Math.sin(ang * 3.0) >= 0 ? 1 : -1;
+  const perp = new THREE.Vector3(-dir.y, dir.x, 0).normalize().multiplyScalar(side);
+  const A = dir.clone().multiplyScalar(0.45);
+  const c1 = dir.clone().multiplyScalar(L * 0.34).addScaledVector(perp, L * 0.11).add(new THREE.Vector3(0, 0, B.z * 0.15));
+  const c2 = dir.clone().multiplyScalar(L * 0.7).addScaledVector(perp, L * 0.07).add(new THREE.Vector3(0, 0, B.z * 0.55));
   const curve = new THREE.CubicBezierCurve3(A, c1, c2, B);
   cache.set(agent, curve);
   return curve;

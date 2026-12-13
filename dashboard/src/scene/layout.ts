@@ -98,10 +98,10 @@ export function density3(x: number, y: number, z: number) {
 }
 
 /** Agent sharlari: AYNAN ellips perimetrida, burchaklar bo'yicha teng (45°), tepa/past ustundan chetda */
-export function perimeterPoint(deg: number, inset = 0.97): [number, number, number] {
+export function perimeterPoint(deg: number, inset = 0.97, z = 0): [number, number, number] {
   const t = (deg * Math.PI) / 180;
   const k = boundary(t) * inset;
-  return [Math.cos(t) * ELLIPSE.a * k, Math.sin(t) * ELLIPSE.b * k, 0];
+  return [Math.cos(t) * ELLIPSE.a * k, Math.sin(t) * ELLIPSE.b * k, z];
 }
 
 /**

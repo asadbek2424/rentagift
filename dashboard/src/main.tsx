@@ -2,6 +2,7 @@ import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Universe } from "./scene/Universe";
 import { AgentPanel } from "./ui/AgentPanel";
+import { ToolPanel } from "./ui/ToolPanel";
 import { ActivityFeed, Header, Legend, LockScreen } from "./ui/Hud";
 import { ConversationModal, Drawer } from "./ui/Control";
 import { NodeCard } from "./ui/NodeCard";
@@ -40,6 +41,7 @@ function App() {
           <LinkCard />
           <DevPanel />
           <AgentPanel />
+          <ToolPanel />
           <Drawer />
           <ConversationModal />
         </div>
