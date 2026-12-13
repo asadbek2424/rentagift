@@ -31,7 +31,7 @@ import { authUrl, disconnect, getChannel, handleCallback, redirectUri, updateSni
 import { claimOpenUntil, getStudioChannel, openClaim } from "./telegram.js";
 import { userbotClient } from "../userbot/userbot.js";
 import { jarvisEnabled } from "../jarvis/brain.js";
-import { composeDescription, sanitizeMeta } from "./ai.js";
+import { composeDescription, descriptionBody, sanitizeMeta } from "./ai.js";
 import { segOutDur } from "./analyze.js";
 import { emitEvent } from "../events.js";
 
@@ -132,7 +132,7 @@ export function registerStudioApi() {
       title: typeof body.title === "string" ? body.title : v.meta.title,
       tags: Array.isArray(body.tags) ? body.tags.filter((t: unknown) => typeof t === "string") : v.meta.tags,
       thumbText: typeof body.thumbText === "string" ? body.thumbText : v.meta.thumbText,
-      description: bodyText !== null ? composeDescription(bodyText.split(/\n\n(?:Boblar|Chapters|Главы):\n/)[0], v.meta.chapters, s.descriptionFooter, v.meta.language) : v.meta.description,
+      description: bodyText !== null ? composeDescription(descriptionBody(bodyText, s.descriptionFooter), v.meta.chapters, s.descriptionFooter, v.meta.language) : v.meta.description,
     });
     await updateVideo(v.id, { meta });
     return { meta };

@@ -589,3 +589,190 @@ button.stat:hover { border-color: var(--line-2); }
 .nx-pill.bad { color: #ff6b78; }
 .nx-pill.off { color: var(--faint); }
 .nx-pill.idle { color: var(--muted); }
+
+/* =========================================================================
+ * ARES NEON UI v2 — "UI Components Library" rasmi bo'yicha
+ * Shishasimon qorong'i fon + rangli neon chegara + tashqi/ichki yorug'lik, to'liq yumaloq (pill) tugmalar.
+ * ========================================================================= */
+:root {
+  --n-cyan: #38c6ff;
+  --n-blue: #3d8bff;
+  --n-violet: #a463ff;
+  --n-gold: #ffb627;
+  --n-green: #2fd36b;
+  --n-amber: #ffc83d;
+  --n-red: #ff4d5e;
+  --n-grey: #8a95a8;
+  --n-glass: linear-gradient(180deg, rgba(20, 30, 58, 0.82), rgba(8, 13, 30, 0.88));
+  --n-edge: rgba(130, 170, 235, 0.32);
+}
+@keyframes n-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+/* ---------- Header navigatsiya tugmalari ---------- */
+.link {
+  padding: 9px 18px; border-radius: 999px; font: 800 12px/1 var(--sans); letter-spacing: 0.16em;
+  background: var(--n-glass); border: 1.5px solid currentColor;
+  box-shadow: 0 0 14px -2px currentColor, inset 0 0 12px -4px currentColor;
+}
+.link i { width: 9px; height: 9px; box-shadow: 0 0 10px currentColor, 0 0 18px currentColor; }
+.link.live { color: var(--n-cyan); }
+.link.live i { animation: n-breathe 1.6s infinite; }
+.link.offline { color: var(--n-red); }
+.link.demo { color: var(--n-violet); }
+.link.connecting { color: var(--n-amber); }
+
+.controls { gap: 10px; margin-left: 12px; }
+.controls button, .studio-tab {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px; cursor: pointer;
+  font: 700 13px/1 var(--sans); color: #e9f1ff; background: var(--n-glass);
+  border: 1.5px solid var(--n-edge); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 18px -10px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(12px); transition: border-color 0.18s, box-shadow 0.18s, background 0.18s, transform 0.12s;
+}
+.controls button svg, .studio-tab svg { flex: none; }
+.controls button:hover:not(:disabled) {
+  border-color: var(--n-blue); box-shadow: 0 0 16px -2px rgba(61, 139, 255, 0.75), inset 0 0 14px -6px rgba(61, 139, 255, 0.9);
+}
+.controls button:active:not(:disabled), .controls .tab.active {
+  background: linear-gradient(180deg, rgba(56, 140, 255, 0.55), rgba(28, 82, 200, 0.55)); border-color: #6fb6ff;
+  box-shadow: 0 0 20px -2px rgba(61, 139, 255, 0.9), inset 0 0 16px -4px rgba(140, 200, 255, 0.8);
+}
+.controls button:focus-visible, .studio-tab:focus-visible, .sw-btn:focus-visible, .sw-nav button:focus-visible, .actions button:focus-visible {
+  outline: none; border-color: var(--n-cyan); box-shadow: 0 0 0 3px rgba(56, 198, 255, 0.25), 0 0 18px -2px rgba(56, 198, 255, 0.8);
+}
+.controls button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.controls .count, .studio-tab .count, .sw-nav .count {
+  margin-left: 2px; padding: 3px 9px; border-radius: 999px; font: 800 12px/1 var(--sans); color: #fff;
+  background: linear-gradient(180deg, #b77bff, #7c3cf0); box-shadow: 0 0 12px rgba(164, 99, 255, 0.8);
+}
+/* Avto-javob — binafsha neon (YONIQ ham, O'CHIQ ham) */
+.controls .kill { color: #e7dcff; border-color: rgba(164, 99, 255, 0.85); box-shadow: 0 0 16px -3px rgba(164, 99, 255, 0.9), inset 0 0 14px -5px rgba(164, 99, 255, 0.9); }
+.controls .kill svg { color: #c9a6ff; }
+.controls .kill.on svg { color: #8fe9ff; }
+.controls .kill.off { background: linear-gradient(180deg, rgba(80, 30, 140, 0.55), rgba(30, 12, 60, 0.7)); }
+.controls .kill i { display: none; }
+/* Studio — oltin neon */
+.studio-tab { color: #fff; border-color: var(--n-gold); background: linear-gradient(180deg, rgba(70, 46, 6, 0.75), rgba(28, 18, 4, 0.85));
+  box-shadow: 0 0 18px -3px rgba(255, 182, 39, 0.85), inset 0 0 14px -5px rgba(255, 182, 39, 0.9); margin-left: 10px; }
+.studio-tab svg { color: var(--n-gold); }
+.studio-tab:hover { box-shadow: 0 0 24px -2px rgba(255, 182, 39, 1), inset 0 0 16px -4px rgba(255, 200, 80, 1); }
+
+/* ---------- Karta amallari (Navbat): Suhbatni ochish / Hal qilindi ---------- */
+.actions { gap: 10px; }
+.actions button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 9px 18px; border-radius: 12px;
+  font: 700 13px/1 var(--sans); color: #e9f1ff; background: var(--n-glass); border: 1.5px solid var(--n-edge); cursor: pointer;
+  transition: box-shadow 0.18s, border-color 0.18s, filter 0.18s;
+}
+.actions button:hover:not(:disabled) { border-color: var(--n-blue); box-shadow: 0 0 14px -2px rgba(61, 139, 255, 0.7); }
+.actions button.info, .actions button.primary {
+  color: #fff; border-color: #4f9bff; background: linear-gradient(180deg, rgba(40, 92, 200, 0.75), rgba(18, 42, 110, 0.85));
+  box-shadow: 0 0 14px -3px rgba(61, 139, 255, 0.85), inset 0 0 12px -4px rgba(120, 180, 255, 0.8);
+}
+.actions button.success {
+  color: #fff; border-color: #48ec85; background: linear-gradient(180deg, #23b455, #0f7a34);
+  box-shadow: 0 0 16px -2px rgba(47, 211, 107, 0.9), inset 0 0 12px -4px rgba(170, 255, 200, 0.8);
+}
+.actions button.danger { color: #ffd6da; border-color: rgba(255, 77, 94, 0.8); background: linear-gradient(180deg, rgba(120, 18, 30, 0.6), rgba(60, 8, 16, 0.75)); box-shadow: 0 0 12px -3px rgba(255, 77, 94, 0.8); }
+.actions button:hover:not(:disabled) { filter: brightness(1.12); }
+.actions button:disabled { opacity: 0.45; filter: grayscale(0.6); }
+
+/* ---------- Ikonka tugmalari (yopish va h.k.) ---------- */
+.close, .node-card-head button {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; font-size: 18px; line-height: 1; cursor: pointer;
+  color: #dbe7ff; background: var(--n-glass); border: 1.5px solid var(--n-edge); transition: 0.18s;
+}
+.close:hover, .node-card-head button:hover { color: #fff; border-color: var(--n-blue); box-shadow: 0 0 14px -2px rgba(61, 139, 255, 0.8); }
+
+/* ---------- Kiritish elementlari ---------- */
+.search, .sw-select, .sw-field input, .sw-field textarea, .sw-form select, .sw-form input:not([type="checkbox"]), .sw-form textarea,
+.sw-table select, .sw-table input, select.mode, .card textarea {
+  border-radius: 14px !important; padding: 10px 14px !important; color: #e9f1ff !important;
+  background: rgba(8, 14, 32, 0.85) !important; border: 1.5px solid rgba(80, 150, 255, 0.55) !important;
+  box-shadow: inset 0 0 12px -6px rgba(61, 139, 255, 0.9), 0 0 10px -6px rgba(61, 139, 255, 0.8); outline: none; transition: 0.18s;
+}
+.search { padding-left: 40px !important; background: rgba(8, 14, 32, 0.85) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2390b4e8' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M10.5 3a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15zM16 16l5 5'/%3E%3C/svg%3E") no-repeat 14px center !important; }
+.search:focus, .sw-select:focus, .sw-field input:focus, .sw-field textarea:focus, .sw-form select:focus, .sw-form input:focus, .sw-form textarea:focus, .sw-table select:focus, .sw-table input:focus {
+  border-color: var(--n-cyan) !important; box-shadow: 0 0 0 3px rgba(56, 198, 255, 0.18), 0 0 16px -4px rgba(56, 198, 255, 0.9) !important;
+}
+.sw-table select, .sw-table input { padding: 6px 10px !important; border-radius: 10px !important; }
+
+/* ---------- Badge / Tag va holat chiplari ---------- */
+.chip, .nx-st, .nx-pill, .badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px !important; border-radius: 999px !important;
+  font: 700 11px/1 var(--sans) !important; letter-spacing: 0.02em; background: rgba(8, 14, 32, 0.8) !important; border: 1.5px solid currentColor !important;
+  box-shadow: 0 0 10px -3px currentColor;
+}
+.chip::before, .nx-st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+.chip.ok, .nx-pill.ok { color: var(--n-green) !important; }
+.chip.pending { color: var(--n-amber) !important; }
+.chip.off, .nx-pill.off { color: var(--n-grey) !important; }
+.nx-st { color: var(--n-grey) !important; }
+.nx-st.active, .nx-pill.work, .badge.working, .badge.active { color: var(--n-cyan) !important; }
+.nx-st.error, .nx-pill.bad, .badge.offline { color: var(--n-red) !important; }
+.nx-pill.idle, .badge.idle { color: #a9b8d4 !important; }
+
+/* ---------- Studio: chap menyu (aktiv — oltin) ---------- */
+.sw-nav { gap: 6px; padding: 18px 14px; background: linear-gradient(180deg, rgba(14, 20, 44, 0.85), rgba(6, 10, 24, 0.92)); border-right: 1.5px solid rgba(80, 150, 255, 0.25); box-shadow: inset -1px 0 18px -10px rgba(61, 139, 255, 0.8); }
+.sw-nav button { gap: 12px; padding: 11px 14px; border-radius: 14px; font: 600 14px/1.1 var(--sans); color: #e3ecff; border: 1.5px solid transparent; }
+.sw-nav button span { display: grid; place-items: center; width: 22px; }
+.sw-nav button:hover { background: rgba(40, 80, 170, 0.25); border-color: rgba(80, 150, 255, 0.7); box-shadow: 0 0 14px -4px rgba(61, 139, 255, 0.9); color: #fff; }
+.sw-nav button.on {
+  color: #fff; font-weight: 800; border-color: var(--n-gold);
+  background: linear-gradient(90deg, rgba(120, 82, 10, 0.75), rgba(60, 40, 6, 0.6));
+  box-shadow: 0 0 18px -3px rgba(255, 182, 39, 0.9), inset 0 0 16px -6px rgba(255, 200, 80, 0.9);
+}
+.sw-brand b { color: var(--n-gold); text-shadow: 0 0 12px rgba(255, 182, 39, 0.6); }
+
+/* ---------- Studio tugmalari (Default / Hover / Active / Focus / Disabled) ---------- */
+.sw-btn {
+  gap: 8px; padding: 10px 18px; border-radius: 999px; font: 700 13px/1 var(--sans); color: #e9f1ff;
+  background: var(--n-glass); border: 1.5px solid var(--n-edge); transition: border-color 0.18s, box-shadow 0.18s, background 0.18s;
+}
+.sw-btn:hover:not(:disabled) { border-color: var(--n-blue); box-shadow: 0 0 16px -2px rgba(61, 139, 255, 0.8), inset 0 0 12px -6px rgba(61, 139, 255, 0.9); }
+.sw-btn:active:not(:disabled), .sw-btn.primary {
+  color: #fff; border-color: #6fb6ff; background: linear-gradient(180deg, rgba(56, 140, 255, 0.75), rgba(26, 78, 196, 0.8));
+  box-shadow: 0 0 18px -2px rgba(61, 139, 255, 0.95), inset 0 0 14px -4px rgba(150, 205, 255, 0.85);
+}
+.sw-btn.primary:hover:not(:disabled) { filter: brightness(1.12); }
+.sw-btn:disabled { opacity: 0.4; filter: grayscale(0.7); box-shadow: none; }
+.sw-link { color: #8fd0ff; }
+.sw-link.danger { color: #ff8a95; }
+
+/* ---------- Status pill'lar (Tayyor / Faol / Navbatda / Tasdiq kutilmoqda / Xato / Sozlanmagan) ---------- */
+.sw-pill {
+  display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 999px; white-space: nowrap;
+  font: 700 12px/1 var(--sans); letter-spacing: 0.01em; color: #cfd8ea; background: rgba(8, 14, 32, 0.85); border: 1.5px solid currentColor;
+  box-shadow: 0 0 12px -3px currentColor, inset 0 0 10px -5px currentColor;
+}
+.sw-pill.ok { color: #fff; border-color: var(--n-green); background: linear-gradient(180deg, rgba(20, 120, 55, 0.85), rgba(8, 70, 30, 0.9)); box-shadow: 0 0 14px -2px rgba(47, 211, 107, 0.9); }
+.sw-pill.ok svg { color: #7dffad; }
+.sw-pill.work { color: var(--n-cyan); }
+.sw-pill.queue { color: var(--n-amber); }
+.sw-pill.wait { color: #d8b8ff; border-color: var(--n-violet); box-shadow: 0 0 14px -3px rgba(164, 99, 255, 0.9); }
+.sw-pill.bad { color: var(--n-red); }
+.sw-pill.off { color: var(--n-grey); }
+
+/* Banner va kartalar — yengil neon chegara */
+.sw-card, .sw-stat { border: 1.5px solid rgba(80, 150, 255, 0.22); box-shadow: inset 0 0 22px -14px rgba(61, 139, 255, 0.9); }
+.sw-banner { border-width: 1.5px; box-shadow: 0 0 16px -8px rgba(255, 182, 39, 0.9); }
+.sw-banner.ok { box-shadow: 0 0 16px -8px rgba(47, 211, 107, 0.9); border-color: rgba(47, 211, 107, 0.55); }
+.studio-open { border-radius: 999px; background: linear-gradient(180deg, #ffcf5a, #e39a0d); box-shadow: 0 0 18px -2px rgba(255, 182, 39, 0.9); }
+
+@media (max-width: 760px) {
+  .controls button, .studio-tab { padding: 8px 12px; font-size: 12px; }
+}
+/* yashil tasdiq tugmasi (rasmdagi "Hal qilindi") */
+.sw-btn.success { color: #fff; border-color: #48ec85; background: linear-gradient(180deg, #23b455, #0f7a34); box-shadow: 0 0 16px -2px rgba(47, 211, 107, 0.9), inset 0 0 12px -4px rgba(170, 255, 200, 0.8); }
+.sw-btn.success:hover:not(:disabled) { filter: brightness(1.12); box-shadow: 0 0 22px -2px rgba(47, 211, 107, 1); }
+/* header bir qatorda sig'sin */
+.hud-top .brand { flex: 1; min-width: 0; }
+.controls { flex-wrap: nowrap; }
+.controls button, .studio-tab { padding: 8px 14px; font-size: 12.5px; }
+.controls .studio-tab { margin-left: 4px; }
+.sw-drop svg { color: var(--n-cyan); filter: drop-shadow(0 0 8px rgba(56, 198, 255, 0.8)); }
+.sw-banner svg { vertical-align: -4px; margin-right: 4px; color: #ff4b4b; }
+@media (max-width: 1450px) { .controls button, .studio-tab { padding: 8px 11px; gap: 6px; } .stats .stat span { white-space: nowrap; } }
+@media (max-width: 1250px) { .controls { flex-wrap: wrap; } }
+/* Studio tugmasi .controls ichida — oltin uslub ustun bo'lsin */
+.controls button.studio-tab { color: #fff; border-color: var(--n-gold); background: linear-gradient(180deg, rgba(70, 46, 6, 0.75), rgba(28, 18, 4, 0.85)); box-shadow: 0 0 18px -3px rgba(255, 182, 39, 0.85), inset 0 0 14px -5px rgba(255, 182, 39, 0.9); }
+.controls button.studio-tab:hover:not(:disabled) { border-color: #ffd27a; box-shadow: 0 0 24px -2px rgba(255, 182, 39, 1), inset 0 0 16px -4px rgba(255, 200, 80, 1); }

@@ -82,14 +82,23 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   loudness: -14,
   denoise: true,
   autoUpload: true,
-  language: "uz",
-  defaultTags: ["Stick War Legacy", "Stick War", "gameplay"],
+  language: "en",
+  defaultTags: ["Stick War Legacy", "Stick War Legacy gameplay", "Stick War", "stick war legacy walkthrough", "strategy game", "mobile games", "gameplay"],
   descriptionFooter: "",
   keepSource: true,
 };
 
 export async function getSettings(): Promise<StudioSettings> {
-  return { ...DEFAULT_SETTINGS, ...(await kvGet<Partial<StudioSettings>>("studio_settings", {})) };
+  const saved = await kvGet<Partial<StudioSettings>>("studio_settings", {});
+  // Bir martalik: YouTube videolari endi ingliz tilida (egasining talabi). Keyin Settings'dan o'zgartirish mumkin.
+  if (!(await kvGet<boolean>("studio_lang_en_v1", false))) {
+    await kvSet("studio_lang_en_v1", true);
+    if (saved.language && saved.language !== "en") {
+      saved.language = "en";
+      await kvSet("studio_settings", saved);
+    }
+  }
+  return { ...DEFAULT_SETTINGS, ...saved };
 }
 
 /** Kiruvchi sozlamalarni tekshirib saqlaydi (noma'lum yoki noto'g'ri qiymatlar e'tiborsiz). */

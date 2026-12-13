@@ -12,7 +12,7 @@ import { logError } from "../usage.js";
 import { diskInfo, getSettings, UPLOADS_DIR, videoDir } from "./config.js";
 import { probe } from "./ffmpeg.js";
 import { buildPlan, downsample, extractFrames, extractSignals, segOutDur, segmentSignals } from "./analyze.js";
-import { aiDescribe, buildChapters, composeDescription, fallbackMeta, fmtTs, sanitizeMeta } from "./ai.js";
+import { aiDescribe, buildChapters, composeDescription, descriptionBody, fallbackMeta, fmtTs, sanitizeMeta } from "./ai.js";
 import { renderPreview, renderVideo } from "./render.js";
 import { makeThumbnail } from "./thumbnail.js";
 import { finishJob, getVideo, nextJob, queueJob, updateVideo, type Analysis, type Job, type Meta, type VideoRow } from "./store.js";
@@ -300,7 +300,7 @@ async function renderJob(v: VideoRow, signal: AbortSignal): Promise<Job | null> 
   // Boblar yangi reja bo'yicha qayta hisoblanadi (Editor'da o'zgartirilgan bo'lishi mumkin)
   const labels = v.analysis.battles.map((b) => v.plan!.find((g) => g.kind === "battle" && Math.abs(g.start - b.start) < 0.6)?.label ?? "");
   const chapters = buildChapters(v.plan, labels, v.analysis.battles, v.meta.language);
-  const body = stripChapters(v.meta.description);
+  const body = descriptionBody(v.meta.description, s.descriptionFooter);
   const meta = sanitizeMeta({ ...v.meta, chapters, description: composeDescription(body, chapters, s.descriptionFooter, v.meta.language) });
 
   live(v.id, "editing", 0.92, "Thumbnail", true);
@@ -323,7 +323,6 @@ async function renderJob(v: VideoRow, signal: AbortSignal): Promise<Job | null> 
   return autoUpload ? "upload" : null;
 }
 
-const stripChapters = (d: string) => d.split(/\n\n(?:Boblar|Chapters|Главы):\n/)[0];
 function outTimeOf(plan: VideoRow["plan"], srcT: number): number {
   let t = 0;
   for (const g of plan ?? []) {

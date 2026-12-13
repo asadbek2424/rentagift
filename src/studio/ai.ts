@@ -31,11 +31,11 @@ const SCHEMA = {
     note: { type: "string", description: "Qisqa izoh: nima ko'rinyapti (rejim, bosqich, birliklar), muammo bo'lsa — nima" },
     frame_notes: { type: "array", items: { type: "string" }, description: "Har bir kadr uchun 1 gap (kadrlar tartibida)" },
     best_frame: { type: "integer", description: "Thumbnail uchun eng yaxshi kadr raqami (0 dan): ko'p birlik, aniq jang, yorqin" },
-    battle_labels: { type: "array", items: { type: "string" }, description: "Har bir jang uchun 2-5 so'zli bob nomi (janglar tartibida)" },
-    title: { type: "string", description: "YouTube title, ≤ 90 belgi, clickbait'siz lekin qiziqarli, 'Stick War: Legacy' so'zi bilan" },
-    description: { type: "string", description: "2-4 qisqa abzas: videoda nima bo'ladi. Bob vaqtlari va havolalarni YOZMA (tizim qo'shadi)" },
-    tags: { type: "array", items: { type: "string" }, description: "8-15 ta teg" },
-    thumbnail_text: { type: "string", description: "Thumbnail ustidagi 2-4 so'z, KATTA HARFLAR bilan (masalan 'ULTIMATE ARMY')" },
+    battle_labels: { type: "array", items: { type: "string" }, description: "Chapter name for each battle, 2-5 words, in the output language (in battle order)" },
+    title: { type: "string", description: "YouTube title, 45-70 characters, starts with 'Stick War Legacy', honest but exciting, no false promises, at most one word in CAPS" },
+    description: { type: "string", description: "2-4 short paragraphs. First 2 lines are the hook (shown above 'more'). Then what happens in the video, then a short call to action (like / subscribe). Do NOT write timestamps, links or hashtags — the system adds them" },
+    tags: { type: "array", items: { type: "string" }, description: "10-15 search tags in the output language: game name variants, mode, units seen, 'gameplay', 'walkthrough'" },
+    thumbnail_text: { type: "string", description: "2-4 words for the thumbnail, ALL CAPS (e.g. 'GIANT ARMY', 'FINAL BOSS')" },
   },
 } as const;
 
@@ -59,7 +59,9 @@ export async function aiDescribe(o: {
   const system = `Sen STICK WAR VIDEO STUDIO — Stick War: Legacy o'yini uchun YouTube long-form video muharririsan.
 Senga gameplay videodan olingan kadrlar va avtomatik topilgan janglar ro'yxati beriladi. Kadrlarni diqqat bilan ko'r.
 Faqat ko'rganingga tayan: birliklar (Swordwrath, Archidon, Spearton, Magikill, Giant va h.k.), rejim, bosqich — aniq ko'rinsa ayt, ko'rinmasa to'qima.
-Title, description, teglar va thumbnail matni tili: ${LANG[o.settings.language]}. Title'da yolg'on va'da (masalan "1 milliard oltin") bo'lmasin.`;
+Title, description, teglar, bob nomlari va thumbnail matni tili: ${LANG[o.settings.language]}. frame_notes va note — o'zbekcha (egasi uchun).
+YouTube qoidalari: title 45–70 belgi, boshida "Stick War Legacy"; yolg'on va'da (masalan "1 billion gold") va ortiqcha KATTA HARFLAR yo'q;
+description'ning birinchi 2 qatori — qiziqtiruvchi kirish (YouTube "more"dan oldin faqat shuni ko'rsatadi); teglar — odamlar qidiradigan iboralar.`;
   const user =
     `Video #${o.videoNo}. Asl davomiylik ${fmt(o.srcDuration)}, montajdan keyin ~${fmt(o.outDuration)}.\n` +
     `Kadrlar (tartib bilan): ${o.frames.map((f, i) => `#${i} — ${fmt(f.t)}`).join(", ")}\n` +
@@ -110,10 +112,23 @@ export const fmtTs = (t: number) => {
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 };
 
-/** Yakuniy description: AI matni + boblar + doimiy pastki matn. */
+/** Saqlangan description'dan faqat asosiy matnni ajratish (boblar, doimiy pastki matn va hashtaglarsiz) */
+export function descriptionBody(desc: string, footer: string): string {
+  let b = desc.split(/\n\n(?:Boblar|Chapters|Главы):\n/)[0];
+  b = b.replace(/\n*#\w+(\s+#\w+)*\s*$/, "").trim();
+  const f = footer.trim();
+  if (f && b.endsWith(f)) b = b.slice(0, -f.length).trim();
+  return b;
+}
+
+/** YouTube title ustida ko'rinadigan 3 ta hashtag */
+const HASHTAGS = "#StickWarLegacy #StickWar #Gaming";
+
+/** Yakuniy description: AI matni + boblar + doimiy pastki matn + hashtaglar. */
 export function composeDescription(body: string, chapters: Chapter[], footer: string, lang: string): string {
   const head = { uz: "Boblar:", en: "Chapters:", ru: "Главы:" }[lang as "uz"] ?? "Chapters:";
-  return [body.trim(), chapters.length ? `${head}\n${chapters.map((c) => `${fmtTs(c.t)} ${c.title}`).join("\n")}` : "", footer.trim()]
+  const clean = body.replace(/\n*#\w+(\s+#\w+)*\s*$/, "").trim(); // eski hashtag qatori takrorlanmasin
+  return [clean, chapters.length ? `${head}\n${chapters.map((c) => `${fmtTs(c.t)} ${c.title}`).join("\n")}` : "", footer.trim(), HASHTAGS]
     .filter(Boolean)
     .join("\n\n")
     .slice(0, 4900);
@@ -125,13 +140,13 @@ export function fallbackMeta(o: { videoNo: number; battles: number; outDuration:
   const L = o.settings.language;
   const title =
     L === "en"
-      ? `Stick War: Legacy — ${o.battles} Epic Battles | Full Gameplay #${o.videoNo}`
+      ? `Stick War Legacy Gameplay — ${o.battles} Epic Battles (Full Walkthrough #${o.videoNo})`
       : L === "ru"
         ? `Stick War: Legacy — ${o.battles} эпичных битв | Полный геймплей #${o.videoNo}`
         : `Stick War: Legacy — ${o.battles} ta zo'r jang | To'liq gameplay #${o.videoNo}`;
   const body =
     L === "en"
-      ? `Full Stick War: Legacy gameplay (${min} min) — ${o.battles} battles, waiting parts sped up.`
+      ? `Full Stick War Legacy gameplay (${min} min) with ${o.battles} intense battles — all the waiting is sped up so you only see the action.\n\nWatch how the army grows from the first miners to the final battle. If you enjoyed it, like and subscribe for more Stick War Legacy videos!`
       : L === "ru"
         ? `Полный геймплей Stick War: Legacy (${min} мин) — ${o.battles} битв, ожидание ускорено.`
         : `Stick War: Legacy to'liq gameplay (${min} daqiqa) — ${o.battles} ta jang, kutishlar tezlashtirilgan.`;
