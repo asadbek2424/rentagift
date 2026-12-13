@@ -22,7 +22,7 @@ const RED = new THREE.Color("#c08cff"); // "xato" pulsatsiyasi
 const WHITE = new THREE.Color("#ffffff");
 const GREY = new THREE.Color("#33415e");
 
-type Body = { node: UNode; p: THREE.Vector3; v: THREE.Vector3; born: number; dying: number | null };
+type Body = { node: UNode; p: THREE.Vector3; v: THREE.Vector3; born: number; dying: number | null; target: THREE.Vector3; dir: THREE.Vector3 };
 
 const isAnchor = (n: UNode) => n.type === "core" || n.type === "agent";
 const anchorPos = (id: string | null): THREE.Vector3 | null => {
@@ -34,7 +34,7 @@ const anchorPos = (id: string | null): THREE.Vector3 | null => {
   }
   return null;
 };
-const REST: Record<string, number> = { project: 2.7, integration: 1.8, memory: 1.35, task: 1.35 };
+const REST: Record<string, number> = { project: 2.7, integration: 1.8, memory: 1.35, task: 1.35, video: 1.5 };
 const easeOutBack = (t: number) => 1 + 2.4 * Math.pow(t - 1, 3) + 1.4 * Math.pow(t - 1, 2);
 
 function fxAmount(id: string, kind: "error" | "done" | "new", dur: number, now: number) {
@@ -83,11 +83,52 @@ export function RealNodes() {
       const jitter = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 0.4, Math.random() - 0.5).multiplyScalar(0.3);
       // birinchi yuklanishda yulduzlar ketma-ket paydo bo'ladi ("big bang"), keyin — darhol
       const born = firstLoad.current ? now + 400 + stagger++ * 35 : now;
-      bodies.current.set(n.id, { node: n, p: parent.clone().add(jitter), v: new THREE.Vector3(), born, dying: null });
+      bodies.current.set(n.id, { node: n, p: parent.clone().add(jitter), v: new THREE.Vector3(), born, dying: null, target: parent.clone(), dir: new THREE.Vector3(0, 1, 0) });
     }
     for (const [id, b] of bodies.current) if (!seen.has(id) && b.dying === null) b.dying = now;
     if (universe.length) firstLoad.current = false;
   }, [universe]);
+
+  /** Ota → bola chuqurligi (ota avval joylashsin) */
+  const depthOf = (b: Body) => {
+    let d = 0;
+    let p = b.node.parent;
+    while (p && bodies.current.has(p) && d < 5) {
+      d++;
+      p = bodies.current.get(p)!.node.parent;
+    }
+    return d;
+  };
+  /**
+   * Bazadagi (masofa, azimut, balandlik) → dunyo koordinatasi.
+   * Agent bolalari sharning ichiga (yadro tomonga), Core bolalari tashqariga, data-yulduz bolalari otaning yo'nalishida.
+   */
+  const targetOf = (b: Body): { pos: THREE.Vector3; dir: THREE.Vector3 } => {
+    const n = b.node;
+    const pb = bodies.current.get(n.parent ?? "");
+    const anchor = pb ? pb.target : anchorPos(n.parent) ?? new THREE.Vector3();
+    let d0: THREE.Vector3;
+    if (pb) d0 = pb.dir.clone();
+    else if (anchor.lengthSq() > 0.01) d0 = anchor.clone().normalize().negate();
+    else d0 = new THREE.Vector3(Math.cos(n.pos?.az ?? 0), Math.sin(n.pos?.az ?? 0), 0.3).normalize();
+    const pos = n.pos ?? { dist: REST[n.type] ?? 1.5, az: 0, el: 0 };
+    const u = new THREE.Vector3(0, 0, 1).cross(d0);
+    if (u.lengthSq() < 1e-4) u.set(1, 0, 0);
+    u.normalize();
+    const v = d0.clone().cross(u).normalize();
+    const cone = 0.45 + ((pos.el + 0.65) / 1.3) * 0.85;
+    const dir = d0
+      .clone()
+      .multiplyScalar(Math.cos(cone))
+      .add(u.multiplyScalar(Math.cos(pos.az) * Math.sin(cone)))
+      .add(v.multiplyScalar(Math.sin(pos.az) * Math.sin(cone)))
+      .normalize();
+    const p = anchor.clone().addScaledVector(dir, pos.dist);
+    // shar ichida qolsin
+    const r = p.length();
+    if (r > ELLIPSE.a * 0.92) p.multiplyScalar((ELLIPSE.a * 0.92) / r);
+    return { pos: p, dir };
+  };
 
   useFrame(({ clock }, delta) => {
     const now = performance.now();
@@ -96,58 +137,18 @@ export function RealNodes() {
     const list = [...bodies.current.values()];
     const s = getState();
 
-    // ---- Fizika ----
-    const f = new THREE.Vector3();
-    const d = new THREE.Vector3();
+    // ---- Joylashuv: bazada saqlangan (neural_nodes) — har safar bir xil; yulduz o'z joyiga prujina bilan boradi ----
+    const order2 = list.slice().sort((x, y) => depthOf(x) - depthOf(y)); // otalar avval
+    for (const b of order2) {
+      const tgt = targetOf(b);
+      b.target.copy(tgt.pos);
+      b.dir.copy(tgt.dir);
+    }
     for (const b of list) {
       if (now < b.born) continue;
-      f.set(0, 0, 0);
-      const parentBody = bodies.current.get(b.node.parent ?? "");
-      const P = parentBody?.p ?? anchorPos(b.node.parent) ?? new THREE.Vector3();
-      // otaga prujina
-      d.subVectors(b.p, P);
-      const dist = Math.max(0.001, d.length());
-      const rest = b.node.parent === "core" ? 2.6 : REST[b.node.type] ?? 1.5;
-      f.addScaledVector(d, (-(dist - rest) * 4) / dist);
-      // agent sharlari halqa chetida — ularning yulduzlari to'r ichkarisiga tortiladi; Core'nikilar tashqariga
-      const out = P.clone().setZ(0);
-      if (out.lengthSq() < 0.01) out.copy(b.p).setZ(0);
-      f.addScaledVector(out.normalize(), parentBody || b.node.parent === "core" ? 0.9 : -2.2);
-      // hajmli to'r (ellipsoid) ichida qolsin
-      const ru = b.p.x / ELLIPSE.a;
-      const rv = b.p.y / ELLIPSE.b;
-      const rw = b.p.z / ELLIPSE.c;
-      const re = Math.sqrt(ru * ru + rv * rv + rw * rw);
-      if (re > 0.9) f.addScaledVector(d.set(-ru / ELLIPSE.a, -rv / ELLIPSE.b, -rw / ELLIPSE.c).normalize(), (re - 0.9) * 40);
-      // chuqurlik bo'yicha otasiga yaqin (lekin hajmda erkin)
-      f.z += -(b.p.z - P.z) * 0.15;
-      // qo'shimcha bog'lanishlar — kuchsiz
-      for (const l of b.node.links) {
-        const L = bodies.current.get(l)?.p ?? anchorPos(l);
-        if (!L) continue;
-        d.subVectors(b.p, L);
-        const ld = Math.max(0.001, d.length());
-        if (ld > 4) f.addScaledVector(d, (-(ld - 4) * 0.12) / ld);
-      }
-      // bir-biridan itarilish
-      for (const o of list) {
-        if (o === b || now < o.born) continue;
-        d.subVectors(b.p, o.p);
-        const q = d.lengthSq();
-        if (q > 5) continue;
-        f.addScaledVector(d, 0.55 / (q + 0.04) / Math.sqrt(q + 0.0001));
-      }
-      // agentlar va Core'dan itarilish
-      for (const id of ["core", ...Object.keys(AGENT_MAP).filter((a) => a !== "core").map((a) => `agent:${a}`)]) {
-        const A = anchorPos(id)!;
-        const R = id === "core" ? 2.3 : AGENT_MAP[id.slice(6) as AgentId].size * 1.9;
-        d.subVectors(b.p, A);
-        const ad = d.length();
-        if (ad < R) f.addScaledVector(d, ((R - ad) * 6) / Math.max(ad, 0.001));
-      }
+      const f = new THREE.Vector3().subVectors(b.target, b.p).multiplyScalar(6);
       b.v.addScaledVector(f, dt);
-      b.v.multiplyScalar(Math.exp(-3.2 * dt));
-      if (b.v.length() > 6) b.v.setLength(6);
+      b.v.multiplyScalar(Math.exp(-4.5 * dt));
       b.p.addScaledVector(b.v, dt);
     }
 
@@ -285,7 +286,7 @@ export function RealNodes() {
         onClick={(e) => {
           e.stopPropagation();
           const id = pick(e);
-          if (id) setState({ selectedNode: id, selected: null, drawer: null });
+          if (id) setState({ selectedNode: id, selected: null, drawer: null, selectedEvent: null, selectedLink: null });
         }}
       >
         <sphereGeometry args={[1, 16, 12]} />

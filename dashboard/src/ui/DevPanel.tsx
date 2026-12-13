@@ -88,5 +88,5 @@ export function DevPanel() {
 if (devPanelAllowed) {
   (window as any).__aresState = getState;
   (window as any).__aresFrozenPulse = (agent: AgentId, dir: "in" | "out", atMs: number) =>
-    setState((s) => ({ pulses: [...s.pulses, { id: 9000 + s.pulses.length, agent, dir, born: performance.now(), freezeAt: atMs }] }));
+    setState((s) => ({ pulses: [...s.pulses, { id: 9000 + s.pulses.length, eventId: null, from: dir === "in" ? agent : "core", to: dir === "in" ? "core" : agent, kind: dir === "in" ? "message_in" : "reply", status: "ok", size: 0, born: performance.now(), freezeAt: atMs }] }));
 }

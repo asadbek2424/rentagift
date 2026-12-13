@@ -64,6 +64,9 @@ export async function migrateUserbot() {
   `);
 }
 
+/** STICK WAR STUDIO: katta videolarni kanal xabaridan yuklab olish uchun (faqat o'qish). */
+export const userbotClient = () => (client?.connected ? client : null);
+
 export const userbotConfigured = () =>
   Boolean(process.env.TG_API_ID && process.env.TG_API_HASH && process.env.TG_SESSION);
 

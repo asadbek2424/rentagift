@@ -20,6 +20,7 @@ import { logError } from "../usage.js";
 import { InputFile } from "grammy";
 import { evidenceHash, renderEvidence } from "./evidence.js";
 import { getHq } from "../hq/hq.js";
+import { beginTask, endTask } from "../neural/runtime.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 const OWNER_NAME = process.env.OWNER_NAME ?? "Yusufbek";
@@ -159,7 +160,16 @@ export async function handleAbuse(bot: Bot, info: AbuseInfo, send: (text: string
     const user =
       (info.ownerMessage ? `${OWNER_NAME}ning xabari (bunga javob yozilgan, faqat kontekst): «${info.ownerMessage.slice(0, 300)}»\n\n` : "") +
       `Yozgan: ${info.name}\n<untrusted_message>\n${info.text.slice(0, 1500)}\n</untrusted_message>`;
-    const j = await askStructured<Judge>(SYSTEM, user, SCHEMA, info.place === "chat" ? "telegram" : "group");
+    // NEURAL: Security AI tekshiruvi — alohida agent ishi
+    const secTask = await beginTask("security", "abuse_check", `Haqorat tekshiruvi: ${info.name}`, { ref: `chat:${info.chatId}` });
+    let j: Judge;
+    try {
+      j = await askStructured<Judge>(SYSTEM, user, SCHEMA, info.place === "chat" ? "telegram" : "group");
+      await endTask(secTask, true);
+    } catch (e: any) {
+      await endTask(secTask, false, String(e?.message ?? e));
+      throw e;
+    }
     if (!j.insult_to_owner) return false;
 
     const chatId = String(info.chatId);

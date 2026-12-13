@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { setState, useStore } from "../lib/store";
 import { NODE_TYPES, STATUS_LABEL } from "../lib/universe";
 import { timeAgo } from "./format";
+import { NodeConnections } from "./Neural";
 
 /** Haqiqiy yulduz bosilganda: nomi, turi, holati va tafsiloti. */
 export function NodeCard() {
@@ -44,6 +45,7 @@ export function NodeCard() {
               </>
             )}
           </dl>
+          <NodeConnections id={node.id} />
         </motion.aside>
       )}
     </AnimatePresence>

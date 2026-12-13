@@ -42,7 +42,7 @@ const MIME: Record<string, string> = {
 
 const SECURITY_HEADERS: Record<string, string> = {
   "content-security-policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; " +
     "connect-src 'self' wss: ws:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; " +
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "x-frame-options": "DENY",
@@ -66,6 +66,17 @@ type Handler = (ctx: { req: http.IncomingMessage; params: string[]; body: any; q
 const routes: { method: "GET" | "POST"; re: RegExp; h: Handler }[] = [];
 export function api(method: "GET" | "POST", re: RegExp, h: Handler) {
   routes.push({ method, re, h });
+}
+/** Xom (stream) marshrut: fayl yuklash/yuborish. Sessiya + (POST uchun) Origin tekshiruvi baribir ishlaydi. */
+type RawHandler = (ctx: { req: http.IncomingMessage; res: http.ServerResponse; params: string[]; query: URLSearchParams }) => Promise<unknown>;
+const rawRoutes: { method: "GET" | "POST"; re: RegExp; h: RawHandler }[] = [];
+export function apiRaw(method: "GET" | "POST", re: RegExp, h: RawHandler) {
+  rawRoutes.push({ method, re, h });
+}
+/** Sessiyasiz sahifa (masalan, OAuth qaytishi — o'zi state bilan himoyalangan bo'lishi SHART). */
+const pages = new Map<string, RawHandler>();
+export function page(method: "GET", pathname: string, h: RawHandler) {
+  pages.set(`${method} ${pathname}`, h);
 }
 export class HttpError extends Error {
   constructor(public status: number, msg: string) {
@@ -148,6 +159,13 @@ export function startServer() {
           if (t) await revokeSession(t);
           return send(res, 200, "{}", "application/json", { "set-cookie": clearCookie });
         }
+        for (const r of rawRoutes) {
+          if (r.method !== req.method) continue;
+          const m = p.match(r.re);
+          if (!m) continue;
+          for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+          return await r.h({ req, res, params: m.slice(1), query: url.searchParams });
+        }
         for (const r of routes) {
           if (r.method !== req.method) continue;
           const m = p.match(r.re);
@@ -159,9 +177,16 @@ export function startServer() {
         return send(res, 404, JSON.stringify({ error: "not found" }));
       }
 
+      const pg = pages.get(`${req.method} ${p}`);
+      if (pg) {
+        for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+        return await pg({ req, res, params: [], query: url.searchParams });
+      }
+
       if (req.method !== "GET") return send(res, 405, "", "text/plain");
       serveStatic(req, res);
     } catch (e: any) {
+      if (res.headersSent) return void res.destroy();
       if (e instanceof HttpError) return send(res, e.status, JSON.stringify({ error: e.message }));
       console.error("HTTP:", e);
       send(res, 500, JSON.stringify({ error: "server" }));
@@ -193,6 +218,18 @@ export function startServer() {
   bus.on("event", onEvent);
   bus.on("scene", (ev: SceneEvent) => {
     const msg = JSON.stringify({ type: "scene", event: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
+
+  // NEURAL ENGINE: agent holati o'zgarishi (status, current_task, hisoblagichlar)
+  bus.on("agent", (ev: unknown) => {
+    const msg = JSON.stringify({ type: "agent", agent: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
+
+  // STICK WAR STUDIO: jonli progress (bazaga yozilmaydi)
+  bus.on("studio", (ev: unknown) => {
+    const msg = JSON.stringify({ type: "studio", event: ev });
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
   });
 

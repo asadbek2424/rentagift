@@ -54,6 +54,8 @@ function todayNumbers(id: string): string[] {
   if (id === "telegram")
     return [`Bugun: ${s.telegram.received} xabar`, `AI javob: ${s.telegram.replies}`, `Navbatda: ${s.telegram.queue?.total ?? 0}`];
   if (id === "memory") return [`Xotira: ${s.telegram.memory} yozuv`, `Qoidalar: ${s.telegram.rules}`];
+  if (id === "studio" && s.studio)
+    return [`Videolar: ${s.studio.total} (bugun ${s.studio.today})`, `Ishlanmoqda: ${s.studio.working} · tasdiq: ${s.studio.awaiting}`, `YouTube'da: ${s.studio.on_youtube}`];
   const a = s.agents?.[id];
   if (!a) return [];
   return [`24 soatda: ${a.tasks_24h} topshiriq`, `Jami: ${a.tasks}`];
@@ -68,13 +70,23 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
   const pendingRing = useRef<THREE.Group>(null);
   const [hover, setHover] = useState(false);
   const selected = useStore((s) => s.selected === agent.id);
-  const status = useStore((s) => s.snapshot?.status?.[agent.id]);
+  // primitiv qiymatlar (har renderda yangi obyekt qaytarmaslik uchun)
+  const stState = useStore((s) => {
+    const rt = s.agentsRt[agent.id];
+    if (rt) return rt.status === "working" ? "active" : rt.status === "offline" ? "not_configured" : rt.status === "error" ? "error" : "idle";
+    return s.snapshot?.status?.[agent.id]?.state;
+  });
+  const stReason = useStore((s) => s.agentsRt[agent.id]?.reason ?? s.snapshot?.status?.[agent.id]?.reason);
+  const status = stState ? { state: stState, reason: stReason ?? undefined } : undefined;
   const uniforms = useMemo(() => ({ uRim: { value: RIM.clone() }, uIntensity: { value: 1 } }), []);
   const R = agent.size;
   // yozuv sharning tashqi tomonida (markazdan uzoqroq)
   const out = useMemo(() => new THREE.Vector3(...agent.position).normalize(), [agent]);
   const labelPos: [number, number, number] = [out.x * (R + 0.75), out.y * (R + 0.75) - (Math.abs(out.y) < 0.4 ? R * 0.2 : 0), 0];
   const st = useStore((s) => {
+    // Real holat (neural runtime) ustun; bo'lmasa (demo) — snapshot
+    const rt = s.agentsRt[agent.id]?.status;
+    if (rt) return rt === "error" ? "error" : rt === "offline" ? "not_configured" : "ok";
     const sst = s.snapshot?.status?.[agent.id]?.state;
     return sst === "error" ? "error" : sst === "not_configured" ? "not_configured" : "ok";
   });
@@ -126,7 +138,7 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
       <mesh
         onClick={(e) => {
           e.stopPropagation();
-          setState({ selected: agent.id, selectedNode: null });
+          setState({ selected: agent.id, selectedNode: null, selectedEvent: null, selectedLink: null });
         }}
         onPointerOver={(e) => {
           e.stopPropagation();

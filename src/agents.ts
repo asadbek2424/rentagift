@@ -15,7 +15,7 @@ const MEMORY_TOOLS = [
 const COMMON = `
 Sen Yusufbekning shaxsiy AI tizimining bir qismisan. Javoblarni o'zbek tilida (lotin) yoz, qisqa va aniq.
 Ishni boshlashdan oldin memory_search bilan umumiy xotiradan tegishli ma'lumotni qidir.
-Muhim qaror, natija yoki yangi fakt chiqsa, memory_save bilan saqla (category to'g'ri tanlansin).
+Muhim qaror, natija yoki yangi fakt chiqsa, memory_save bilan saqla (category to'g'ri tanlansin, agent maydoniga o'z id'ingni yoz: developer, research, computer, business, secretary yoki security).
 Ish tugagach markaziy agentga natijani qisqa hisobot ko'rinishida qaytar.`;
 
 export const agents: Record<string, AgentDefinition> = {

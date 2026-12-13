@@ -7,7 +7,7 @@
 import { sql, kvGet } from "./db.js";
 import { AGENT_IDS, type AgentId } from "./events.js";
 
-export type NodeType = "core" | "agent" | "project" | "memory" | "task" | "integration";
+export type NodeType = "core" | "agent" | "project" | "memory" | "task" | "integration" | "video";
 export type NodeStatus = "ok" | "active" | "error" | "done" | "off";
 export type UNode = {
   id: string;
@@ -20,6 +20,12 @@ export type UNode = {
   links: string[];
   detail?: string;
   created_at?: string;
+  /** NEURAL ENGINE: doimiy joylashuv (otaga nisbatan) — neural_nodes'dan */
+  pos?: { dist: number; az: number; el: number };
+  /** ota bilan bog'lanishning connection_id si */
+  parentConn?: number | null;
+  /** Bu yulduz real obyektmi (hammasi true; dekorativ yulduzlar bu ro'yxatga kirmaydi) */
+  ref?: { table: string; id: string } | null;
 };
 
 export async function migrateUniverse() {
@@ -45,6 +51,7 @@ export function errorNode(source: string): string {
   if (s.includes("telegram") || s.includes("jarvis") || s.includes("brain")) return "agent:telegram";
   if (s.includes("hq")) return "int:hq";
   if (s.includes("mail")) return "int:mail";
+  if (s.includes("studio") || s.includes("youtube")) return "agent:studio";
   const a = AGENT_IDS.find((id) => s.includes(id));
   return a ? (a === "core" ? "core" : `agent:${a}`) : "core";
 }
@@ -63,6 +70,7 @@ const AGENT_NAMES: Record<string, string> = {
   secretary: "Secretary AI",
   security: "Security AI",
   memory: "Memory AI",
+  studio: "Stick War Video Studio",
 };
 
 const clip = (s: string, n = 60) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -157,10 +165,127 @@ export async function buildUniverse(): Promise<{ nodes: UNode[]; ts: string }> {
   for (const [id, name, on, parent] of ints) {
     nodes.push({ id, type: "integration", name, status: st(id, on ? "ok" : "off"), parent, links: [], detail: erroring.get(id) ?? (on ? "Ulangan" : "Ulanmagan") });
   }
+  // ---- STICK WAR VIDEO STUDIO: har bir video — kichik yulduz (studio bilan bog'langan) ----
+  const yt = await kvGet<{ title?: string } | null>("yt_channel", null);
+  const stCh = await kvGet<{ title?: string } | null>("studio_channel", null);
+  nodes.push({ id: "int:youtube", type: "integration", name: "YouTube", status: st("int:youtube", yt ? "ok" : "off"), parent: "agent:studio", links: [], detail: yt ? `Kanal: ${yt.title}` : "Ulanmagan — Studio → YouTube Manager" });
+  nodes.push({ id: "int:studio_channel", type: "integration", name: "Studio kanali", status: stCh ? "ok" : "off", parent: "agent:studio", links: [], detail: stCh ? `Telegram: ${stCh.title}` : "Ulanmagan — botga /studio connect" });
+  const vids = await sql(
+    `SELECT id, name, status, meta->>'title' AS title, duration, output_duration, yt_id, created_at FROM studio_videos ORDER BY id DESC LIMIT 40`
+  ).catch(() => []);
+  const VST: Record<string, NodeStatus> = { published: "done", failed: "error", ready: "ok", approved: "ok" };
+  const fmt = (t: number | null) => (t ? `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}` : "—");
+  for (const v of vids) {
+    nodes.push({
+      id: `video:${v.id}`,
+      type: "video",
+      name: clip(`#${v.id} ${v.title ?? v.name}`),
+      status: VST[v.status] ?? "active",
+      parent: "agent:studio",
+      links: v.yt_id ? ["int:youtube"] : [],
+      detail: [`Holat: ${v.status}`, `Gameplay: ${fmt(v.duration)} → video: ${fmt(v.output_duration)}`, v.yt_id && `YouTube: youtu.be/${v.yt_id}`].filter(Boolean).join("\n"),
+      created_at: v.created_at.toISOString(),
+    });
+  }
+
   const groups = await sql(`SELECT chat_id, title FROM groups ORDER BY added_at LIMIT 20`);
   for (const g of groups) {
     nodes.push({ id: `int:group:${g.chat_id}`, type: "integration", name: g.title ?? "Guruh", status: "ok", parent: "agent:telegram", links: [], detail: "Bot qo'shilgan guruh" });
   }
 
+  await persistGraph(nodes);
   return { nodes, ts: new Date().toISOString() };
+}
+
+
+// ---------------- NEURAL ENGINE: tugun va bog'lanishlarni bazada saqlash ----------------
+
+const REF: Record<string, string> = { project: "projects", memory: "memory", task: "tasks", video: "studio_videos", integration: "kv", agent: "agents", core: "agents" };
+const DIST: Record<string, number> = { project: 2.7, integration: 1.8, memory: 1.35, task: 1.35, video: 1.5 };
+
+/** Deterministik [0,1) — node_id'dan (joylashuv har safar bir xil) */
+function h01(s: string, salt: number) {
+  let x = 2166136261 ^ salt;
+  for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619);
+  return ((x >>> 0) % 100000) / 100000;
+}
+
+/**
+ * Har bir real yulduz neural_nodes'ga yoziladi (joylashuv faqat BIRINCHI marta beriladi va keyin o'zgarmaydi),
+ * ota → bola va qo'shimcha bog'lanishlar neural_connections'ga (origin='data'). Yo'qolganlari removed bo'ladi.
+ */
+async function persistGraph(nodes: UNode[]) {
+  const ids = nodes.map((n) => n.id);
+  const types = nodes.map((n) => n.type);
+  const labels = nodes.map((n) => n.name.slice(0, 120));
+  const parents = nodes.map((n) => n.parent);
+  const statuses = nodes.map((n) => n.status);
+  const details = nodes.map((n) => n.detail ?? null);
+  const refT = nodes.map((n) => REF[n.type] ?? null);
+  const refI = nodes.map((n) => (n.id.includes(":") ? n.id.slice(n.id.indexOf(":") + 1) : n.id));
+  const dist = nodes.map((n) => (DIST[n.type] ?? 1.5) * (0.85 + h01(n.id, 1) * 0.4));
+  const az = nodes.map((n) => h01(n.id, 2) * Math.PI * 2);
+  const el = nodes.map((n) => (h01(n.id, 3) - 0.5) * 1.3);
+  await sql(
+    `INSERT INTO neural_nodes (node_id, node_type, label, parent_id, status, detail, ref_table, ref_id, pos_dist, pos_az, pos_el)
+     SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::real[], $10::real[], $11::real[])
+     ON CONFLICT (node_id) DO UPDATE SET node_type=EXCLUDED.node_type, label=EXCLUDED.label, parent_id=EXCLUDED.parent_id,
+       status=EXCLUDED.status, detail=EXCLUDED.detail, removed_at=NULL,
+       updated_at = CASE WHEN neural_nodes.label IS DISTINCT FROM EXCLUDED.label OR neural_nodes.status IS DISTINCT FROM EXCLUDED.status THEN now() ELSE neural_nodes.updated_at END`,
+    [ids, types, labels, parents, statuses, details, refT, refI, dist, az, el]
+  );
+  await sql(`UPDATE neural_nodes SET removed_at=now() WHERE removed_at IS NULL AND NOT (node_id = ANY($1))`, [ids]);
+
+  // Bog'lanishlar: ota → bola ("contains"), qo'shimcha ("related"/"mentions")
+  const src: string[] = [];
+  const dst: string[] = [];
+  const typ: string[] = [];
+  const note: string[] = [];
+  for (const n of nodes) {
+    if (n.parent && n.type !== "agent") {
+      src.push(n.parent);
+      dst.push(n.id);
+      typ.push("contains");
+      note.push(n.parent.startsWith("project:") ? "Matnda loyiha nomi uchragan" : "Obyekt shu agentga tegishli");
+    }
+    for (const l of n.links) {
+      src.push(n.id);
+      dst.push(l);
+      typ.push(n.type === "memory" || n.type === "task" ? "mentions" : "related");
+      note.push(n.type === "video" ? "Video YouTube'ga yuklangan" : "Qo'shimcha bog'lanish");
+    }
+  }
+  if (src.length) {
+    // faqat yangilarini qo'shamiz (sequence behuda o'smasin), mavjudlarini qayta tiklaymiz
+    await sql(
+      `INSERT INTO neural_connections (source_node_id, target_node_id, connection_type, origin, status, note)
+       SELECT s, t, ty, 'data', 'idle', no FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS x(s, t, ty, no)
+        WHERE NOT EXISTS (SELECT 1 FROM neural_connections c WHERE c.source_node_id=x.s AND c.target_node_id=x.t AND c.connection_type=x.ty)
+       ON CONFLICT DO NOTHING`,
+      [src, dst, typ, note]
+    );
+    await sql(
+      `UPDATE neural_connections c SET status='idle', updated_at=now()
+         FROM unnest($1::text[], $2::text[], $3::text[]) AS x(s, t, ty)
+        WHERE c.status='removed' AND x.s=c.source_node_id AND x.t=c.target_node_id AND x.ty=c.connection_type`,
+      [src, dst, typ]
+    );
+  }
+  await sql(
+    `UPDATE neural_connections c SET status='removed', updated_at=now()
+      WHERE origin='data' AND status<>'removed'
+        AND NOT EXISTS (SELECT 1 FROM unnest($1::text[], $2::text[], $3::text[]) AS x(s, t, ty) WHERE x.s=c.source_node_id AND x.t=c.target_node_id AND x.ty=c.connection_type)`,
+    [src, dst, typ]
+  );
+
+  // Saqlangan joylashuv va bog'lanish id'larini qaytaramiz
+  const pos = await sql(`SELECT node_id, pos_dist, pos_az, pos_el FROM neural_nodes WHERE node_id = ANY($1)`, [ids]);
+  const posBy = new Map(pos.map((p) => [p.node_id, { dist: p.pos_dist, az: p.pos_az, el: p.pos_el }]));
+  const pc = await sql(`SELECT connection_id, source_node_id, target_node_id FROM neural_connections WHERE origin='data' AND connection_type='contains' AND status<>'removed' AND target_node_id = ANY($1)`, [ids]);
+  const pcBy = new Map(pc.map((c) => [`${c.source_node_id}>${c.target_node_id}`, c.connection_id]));
+  for (const n of nodes) {
+    n.pos = posBy.get(n.id);
+    n.parentConn = n.parent ? pcBy.get(`${n.parent}>${n.id}`) ?? null : null;
+    n.ref = REF[n.type] ? { table: REF[n.type], id: n.id.includes(":") ? n.id.slice(n.id.indexOf(":") + 1) : n.id } : null;
+  }
 }

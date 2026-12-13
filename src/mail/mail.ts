@@ -17,6 +17,7 @@ import { sql, kvGet, kvSet } from "../db.js";
 import { askStructured } from "../jarvis/brain.js";
 import { emitEvent, emitScene } from "../events.js";
 import { logError } from "../usage.js";
+import { beginTask, endTask } from "../neural/runtime.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 const OWNER_NAME = process.env.OWNER_NAME ?? "Yusufbek";
@@ -195,7 +196,15 @@ async function processOne(bot: Bot, msg: any) {
     const user =
       `Kimdan: ${fromName} <${fromAddr}>\nMavzu: ${subject}\nGmail "Important" belgisi: ${gmailImportant ? "bor" : "yo'q"}\n\n` +
       `<untrusted_email>\n${text.slice(0, 4000)}\n</untrusted_email>`;
-    d = await askStructured<MailDecision>(SYSTEM, user, SCHEMA, "mail");
+    // NEURAL: Secretary AI xatni tahlil qiladi
+    const t = await beginTask("secretary", "mail", `Xat: ${subject}`, { ref: `mail:${msgId}` });
+    try {
+      d = await askStructured<MailDecision>(SYSTEM, user, SCHEMA, "mail");
+      await endTask(t, true);
+    } catch (e: any) {
+      await endTask(t, false, String(e?.message ?? e));
+      throw e;
+    }
   }
   const important = d.important && d.category !== "spam" && d.category !== "promo" && d.category !== "newsletter";
 

@@ -1,8 +1,8 @@
 FROM node:22-slim
 
-# git — Developer AI uchun, ca-certificates — HTTPS uchun
+# git — Developer AI uchun, ca-certificates — HTTPS uchun, ffmpeg — Stick War Video Studio (tahlil va montaj)
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates \
+ && apt-get install -y --no-install-recommends git ca-certificates ffmpeg \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

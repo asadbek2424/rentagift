@@ -27,6 +27,10 @@ import { migrateUniverse } from "./universe.js";
 import { migrateMail, startMail, registerMailCommands } from "./mail/mail.js";
 import { migrateVoice, voiceEnabled, voiceText } from "./jarvis/voice.js";
 import { migrateAbuse, registerAbuseCommands } from "./jarvis/abuse.js";
+import { migrateStudioModule, registerStudioEarly, registerStudioOwner, startStudio } from "./studio/index.js";
+import { migrateNeural } from "./neural/model.js";
+import { registerNeuralApi } from "./neural/api.js";
+import { beginTask, endTask, startNeuralCleanup } from "./neural/runtime.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -55,8 +59,12 @@ await migrateUniverse();
 await migrateMail();
 await migrateVoice();
 await migrateAbuse();
+await migrateStudioModule();
+await migrateNeural();
 console.log("🗄  Baza tayyor");
 startServer();
+registerNeuralApi();
+startNeuralCleanup();
 startEventsCleanup();
 
 const getSession = () => kvGet<string | null>("agent_session", null);
@@ -68,6 +76,7 @@ registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
+registerStudioEarly(bot); // Studio kanali — HQ'dan oldin (yangi kanal HQ deb olinib qolmasin)
 registerHq(bot, (chatId, text) => enqueue(chatId, text)); // HQ kanal + boshqaruv guruhi (oddiy guruhlardan oldin)
 registerGroups(bot);
 
@@ -85,6 +94,8 @@ registerReports(bot);
 registerUserbotCommands(bot);
 registerMailCommands(bot);
 registerAbuseCommands(bot);
+registerStudioOwner(bot); // /studio, tasdiq tugmalari, botga yuborilgan gameplay
+startStudio();
 
 const AGENT_NAMES: Record<string, string> = {
   developer: "💻 Developer AI",
@@ -161,7 +172,12 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
   const announced = new Set<string>();
   const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
   const agentSession: AgentSession = { tainted: false, allowedDomains: new Set() };
-  void emitEvent("task", "core", "core", prompt);
+  // NEURAL: sizning topshirig'ingiz — Core ishi; subagentlarga topshirish — ularning ishlari (bitta oqim)
+  const coreTask = await beginTask("core", "command", prompt);
+  const flowId = `cmd:${coreTask}`;
+  const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
+  let failedMsg: string | null = null;
+  void emitEvent("task", "core", "core", prompt, undefined, undefined, { taskId: coreTask, flowId, status: "running", size: Buffer.byteLength(prompt) });
   emitScene("ai_thinking", "core", { active: true });
   const thinkingSubs = new Set<AgentId>();
 
@@ -208,14 +224,16 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
               announced.add(block.id);
               if ((AGENT_IDS as readonly string[]).includes(sub)) {
                 subByToolUse.set(block.id, sub as AgentId);
-                void emitEvent("delegate", actor, sub as AgentId, input.description ?? "topshiriq");
+                const st = await beginTask(sub as AgentId, "delegate", input.description ?? "topshiriq", { flowId });
+                subTasks.set(block.id, st);
+                void emitEvent("delegate", actor, sub as AgentId, input.description ?? "topshiriq", undefined, undefined, { taskId: st, flowId });
                 emitScene("ai_thinking", sub as AgentId, { active: true });
                 thinkingSubs.add(sub as AgentId);
               }
               await bot.api.sendMessage(chatId, `${AGENT_NAMES[sub] ?? sub} ishlamoqda…`).catch(() => {});
             }
           } else if (block.name === "mcp__memory__memory_save") {
-            void emitEvent("memory", actor, "memory", String((block.input as any)?.title ?? "yozuv"));
+            void emitEvent("memory", actor, "memory", String((block.input as any)?.title ?? "yozuv"), undefined, undefined, { flowId, taskId: coreTask });
           }
         }
       }
@@ -223,7 +241,9 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
         for (const block of msg.message.content as any[]) {
           const sub = block?.type === "tool_result" ? subByToolUse.get(block.tool_use_id) : undefined;
           if (sub) {
-            void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi");
+            const st = subTasks.get(block.tool_use_id);
+            await endTask(st, !block.is_error, block.is_error ? "subagent xatolik bilan tugadi" : undefined);
+            void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi", undefined, undefined, { taskId: st, flowId, status: block.is_error ? "error" : "ok" });
             emitScene("ai_thinking", sub, { active: false });
             thinkingSubs.delete(sub);
           }
@@ -240,10 +260,11 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
         await saveSession(msg.session_id);
         finalText =
           msg.subtype === "success" ? msg.result : `⚠️ Xatolik: ${msg.subtype}. /new bilan qayta urinib ko'ring.`;
+        if (msg.subtype !== "success") failedMsg = msg.subtype;
       }
     }
 
-    void emitEvent("result", "core", "core", finalText || "(bo'sh javob)");
+    void emitEvent("result", "core", "core", finalText || "(bo'sh javob)", undefined, undefined, { taskId: coreTask, flowId, status: failedMsg ? "error" : "ok", size: Buffer.byteLength(finalText) });
     await sendLong(chatId, finalText || "(bo'sh javob)");
   } catch (err: any) {
     const msg = String(err?.message ?? err);
@@ -253,13 +274,17 @@ async function handle(chatId: number, prompt: string, retried = false): Promise<
       if (!retried) {
         clearInterval(typing);
         current = null;
+        failedMsg = "Sessiya eskirgan — yangi sessiyada qayta bajarildi";
         return handle(chatId, prompt, true);
       }
     }
     console.error(err);
+    failedMsg = msg;
     void logError("agent", err);
     await bot.api.sendMessage(chatId, `⚠️ ${msg}`).catch(() => {});
   } finally {
+    for (const st of subTasks.values()) await endTask(st, false, "Topshiriq yakunlanmadi"); // ochiq qolganlar
+    await endTask(coreTask, !failedMsg, failedMsg ?? undefined);
     clearInterval(typing);
     current = null;
     for (const s of thinkingSubs) emitScene("ai_thinking", s, { active: false });
@@ -301,6 +326,7 @@ await bot.api.setMyCommands([
   { command: "memory", description: "Umumiy xotira" },
   { command: "new", description: "Yangi suhbat" },
   { command: "stop", description: "To'xtatish" },
+  { command: "studio", description: "🎬 Stick War Video Studio" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));
 
 // Userbot (ixtiyoriy): xatosi bot ishiga ta'sir qilmasin
@@ -319,6 +345,7 @@ bot.start({
     "business_connection",
     "business_message",
     "edited_business_message",
+    "channel_post", // Studio kanaliga tashlangan gameplay
   ],
   onStart: (me) => console.log(`🧠 @${me.username} ishga tushdi`),
 });
