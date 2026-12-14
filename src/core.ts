@@ -73,7 +73,9 @@ export function createCore(bot: Bot, workspace: string) {
     let timedOut = false;
     let again = false; // eskirgan sessiya — yangisida bir marta qayta
     const thinking = new Set<AgentId>();
-    void emitEvent("task", "core", "core", prompt, undefined, undefined, { taskId: coreTask, flowId, status: "running", size: Buffer.byteLength(prompt) });
+    // Topshiriq qayerdan keldi: Telegram'dan (bot chati) — koinotda Telegram → Core yo'li; dashboard chat'idan — Core'ning o'zi
+    const origin: AgentId = sink.source === "telegram" ? "telegram" : "core";
+    void emitEvent("task", origin, "core", prompt, undefined, undefined, { taskId: coreTask, flowId, status: "running", size: Buffer.byteLength(prompt) });
     emitScene("ai_thinking", "core", { active: true });
     await sink.onStart?.({ taskId: coreTask, flowId });
     const timer = sink.timeoutMs
@@ -256,7 +258,8 @@ export function createCore(bot: Bot, workspace: string) {
         }
       }
 
-      void emitEvent("result", "core", "core", finalText || "(bo'sh javob)", undefined, undefined, { taskId: coreTask, flowId, status: failedMsg ? "error" : "ok", size: Buffer.byteLength(finalText) });
+      // Javob qayerga ketdi: Telegram'ga — Core → Telegram yo'li
+      void emitEvent("result", "core", origin, finalText || "(bo'sh javob)", undefined, undefined, { taskId: coreTask, flowId, status: failedMsg ? "error" : "ok", size: Buffer.byteLength(finalText) });
       await sink.onFinal(finalText || "(bo'sh javob)", !failedMsg);
     } catch (err: any) {
       const msg = String(err?.message ?? err);
