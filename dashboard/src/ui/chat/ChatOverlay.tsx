@@ -354,6 +354,7 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
     });
   }, [html]);
 
+  const plan = m.steps.find((x): x is Extract<Step, { t: "plan" }> => x.t === "plan");
   const results = m.steps.filter((s): s is Extract<Step, { t: "tool" }> => s.t === "tool" && s.agent !== "core" && s.agent !== s.by && s.phase !== "start" && !!s.detail);
 
   return (
@@ -370,7 +371,8 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
               </span>
             )}
           </div>
-          {m.steps.length > 0 && <Steps steps={m.steps} />}
+          {plan && <PlanCard plan={plan} steps={m.steps} busy={busy} />}
+          {m.steps.some((x) => x.t !== "plan") && <Steps steps={m.steps.filter((x) => x.t !== "plan")} />}
           {html ? (
             <div ref={body} className={`md ${m.live !== undefined ? "streaming" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />
           ) : busy ? (
@@ -417,6 +419,51 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
   );
 }
 
+/**
+ * ARES BRAIN rejasi: maqsad, sabab va qadamlar (bir xil guruh — parallel, keyingisi — ketma-ket).
+ * Har qadam holati real bosqichlardan: agent ishga tushdi / natija qaytdi / xato; javob tugab, qadam boshlanmagan bo'lsa — "bajarilmadi".
+ */
+function PlanCard({ plan, steps, busy }: { plan: Extract<Step, { t: "plan" }>; steps: Step[]; busy: boolean }) {
+  const groups = [...new Set(plan.steps.map((s) => s.group))].sort((a, b) => a - b);
+  const stateOf = (agent: AgentId) => {
+    const st = [...steps].reverse().find((x): x is Extract<Step, { t: "agent" }> => x.t === "agent" && x.agent === agent);
+    if (!st) return busy ? { cls: "wait", label: "kutyapti" } : { cls: "skip", label: "bajarilmadi" };
+    return st.phase === "start" ? { cls: "run", label: "ishlayapti" } : st.phase === "ok" ? { cls: "ok", label: "✓ natija" } : { cls: "err", label: "✕ xato" };
+  };
+  return (
+    <div className="nplan">
+      <div className="nplan-head">
+        <Icon path={IC.brain} size={15} />
+        <b>Reja</b>
+        <span>{plan.goal}</span>
+      </div>
+      <div className="nplan-flow">
+        {groups.map((g, gi) => (
+          <div key={g} className="nplan-group">
+            {gi > 0 && <span className="arrow">→</span>}
+            <div className="nplan-par">
+              {plan.steps
+                .filter((s) => s.group === g)
+                .map((s, i) => {
+                  const st = stateOf(s.agent);
+                  return (
+                    <div key={i} className={`nplan-step ${st.cls}`} title={s.task} onClick={() => setState({ selected: s.agent })}>
+                      <Icon path={agentIcon(s.agent)} size={13} />
+                      <span className="who">{agentName(s.agent)}</span>
+                      <small>{st.label}</small>
+                      <div className="task">{s.task}</div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        ))}
+      </div>
+      {plan.reasoning && <div className="nplan-why">{plan.reasoning}</div>}
+    </div>
+  );
+}
+
 function Steps({ steps }: { steps: Step[] }) {
   return (
     <ul className="nsteps">
@@ -437,6 +484,7 @@ function Steps({ steps }: { steps: Step[] }) {
               <small>{s.title}</small>
             </li>
           );
+        if (s.t !== "tool") return null; // reja — PlanCard'da
         return (
           <li key={i} className={`chip tool ${s.phase}`} title={s.detail ?? ""}>
             <Icon path={IC.gear} size={12} />

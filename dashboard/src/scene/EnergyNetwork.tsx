@@ -283,7 +283,9 @@ export function EnergyNetwork({ low }: { low: boolean }) {
       const i = AGENT_INDEX[a.id];
       const v = agentVisual(a.id, now);
       // faollik silliq yonadi/so'nadi
-      smooth.current[i] = THREE.MathUtils.lerp(smooth.current[i], v.act, v.act > smooth.current[i] ? up : down);
+      // kutyapti: yo'l sekin, xira pulsatsiya qiladi (rejada, hali boshlanmagan)
+      const target = Math.max(v.act, v.wait * (0.18 + 0.14 * Math.sin(t * 2.2)));
+      smooth.current[i] = THREE.MathUtils.lerp(smooth.current[i], target, target > smooth.current[i] ? up : down);
       state.uAct.value[i] = smooth.current[i];
       state.uOk.value[i] = v.ok;
       state.uErr.value[i] = v.err;

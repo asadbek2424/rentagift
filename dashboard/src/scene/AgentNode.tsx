@@ -21,7 +21,7 @@ const RED = new THREE.Color(PALETTE.error);
 const GREY = new THREE.Color(PALETTE.idleGrey);
 const AMBER = new THREE.Color(PALETTE.escalated);
 
-const STATUS_UZ: Record<string, string> = { working: "ishlayapti", online: "faol", idle: "tayyor", error: "xato", offline: "sozlanmagan" };
+const STATUS_UZ: Record<string, string> = { waiting: "kutyapti (rejada)", working: "ishlayapti", online: "faol", idle: "tayyor", error: "xato", offline: "sozlanmagan" };
 
 function todayNumbers(id: string): string[] {
   const s = getState().snapshot;
@@ -44,7 +44,9 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
   const legacy = useStore((s) => s.snapshot?.status?.[agent.id]?.state ?? null);
   const reason = useStore((s) => s.agentsRt[agent.id]?.reason ?? s.snapshot?.status?.[agent.id]?.reason ?? null);
   const task = useStore((s) => s.agentsRt[agent.id]?.current_task?.title ?? null);
-  const status = rtStatus ?? (legacy === "active" ? "online" : legacy === "not_configured" ? "offline" : legacy === "error" ? "error" : "idle");
+  const waiting = useStore((s) => s.scene.planned[agent.id] !== undefined);
+  const status0 = rtStatus ?? (legacy === "active" ? "online" : legacy === "not_configured" ? "offline" : legacy === "error" ? "error" : "idle");
+  const status = waiting && status0 !== "working" ? "waiting" : status0;
   const R = agent.size;
   const out = useMemo(() => new THREE.Vector3(agent.position[0], agent.position[1], 0).normalize(), [agent]);
   // yozuv odatda klasterning tashqi tomonida; agent tanlanganda (tool nomlari chiqadi) — ichki tomonga o'tadi, ustma-ust tushmasin
@@ -71,7 +73,8 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
     if (v.err > 0) color.lerp(RED, Math.min(1, v.err * 1.2));
     if (flash > 0) color.lerp(AMBER, Math.sin(flash * Math.PI));
     // bo'sh — xira; ishlayapti — yorqin
-    const level = v.off ? 0.45 : 0.75 + v.act * 1.4 + pulse * 0.5 + v.hot * 0.6 + v.ok * 0.8 + v.err * 0.6 + flash;
+    const waitPulse = v.wait ? 0.25 + 0.25 * Math.sin(t * 2.2) : 0;
+    const level = v.off ? 0.45 : 0.75 + v.act * 1.4 + waitPulse + pulse * 0.5 + v.hot * 0.6 + v.ok * 0.8 + v.err * 0.6 + flash;
     if (core.current) {
       (core.current.material as THREE.SpriteMaterial).color.copy(color).multiplyScalar(level * 1.6);
       core.current.scale.setScalar(R * (0.85 + v.act * 0.18 + pulse * 0.12 + v.hot * 0.15));

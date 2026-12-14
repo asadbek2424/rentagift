@@ -45,7 +45,8 @@ export type EventKind =
   | "error" // xatolik: tegishli yulduz qizil pulsatsiya qiladi
   | "task_done" // vazifa bajarildi: bog'langan yulduzlar yashil yonadi
   | "node" // koinotda yangi yulduz (loyiha, xotira, vazifa...)
-  | "process"; // yadro/agent ma'lumotni qayta ishlayapti (status: running → ok/error)
+  | "process" // yadro/agent ma'lumotni qayta ishlayapti (status: running → ok/error)
+  | "plan"; // ARES BRAIN: Core reja tuzdi (qaysi agentlar, qaysi tartibda)
 
 export type AresEvent = {
   id: number;
@@ -83,7 +84,8 @@ export type SceneType =
   | "pending_approval" // tasdiq kutilmoqda: shar atrofida aylanuvchi halqa
   | "approval_resolved"
   | "error" // shar qizil va xira
-  | "disconnected";
+  | "disconnected"
+  | "planned"; // active: true — agent rejada, navbatini kutyapti; false — ishga tushdi yoki reja tugadi
 export type SceneEvent = { type: SceneType; agent: AgentId; chatId?: number | null; timestamp: string; active?: boolean };
 export function emitScene(type: SceneType, agent: AgentId, opts: { chatId?: number; active?: boolean } = {}) {
   const ev: SceneEvent = { type, agent, timestamp: new Date().toISOString() };

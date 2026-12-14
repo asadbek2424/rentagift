@@ -17,7 +17,8 @@ export type EventKind =
   | "error"
   | "task_done"
   | "node"
-  | "process";
+  | "process"
+  | "plan";
 
 export type AresEvent = {
   id: number;
@@ -141,7 +142,8 @@ export type SceneType =
   | "pending_approval"
   | "approval_resolved"
   | "error"
-  | "disconnected";
+  | "disconnected"
+  | "planned";
 export type SceneEvent = { type: SceneType; agent: AgentId; chatId?: number | null; timestamp: string; active?: boolean };
 
 /**
@@ -172,6 +174,8 @@ export type SceneState = {
   flash: Partial<Record<AgentId, number>>;
   /** agent → oxirgi faollik (sekin pulsatsiya uchun) */
   activeAt: Partial<Record<AgentId, number>>;
+  /** ARES BRAIN: rejada, navbatini kutayotgan agentlar (performance.now) */
+  planned: Partial<Record<AgentId, number>>;
   /** oxirgi 60 soniyadagi hodisalar vaqtlari — yadro yorqinligi */
   recent: number[];
 };
@@ -250,7 +254,7 @@ let state: State = {
   feedCollapsed: loadPref("feedCollapsed", isMobile()),
   legendCollapsed: loadPref("legendCollapsed", isMobile()),
   universe: [],
-  scene: { thinking: {}, pending: {}, errorAt: {}, flash: {}, activeAt: {}, recent: [] },
+  scene: { thinking: {}, pending: {}, errorAt: {}, flash: {}, activeAt: {}, planned: {}, recent: [] },
   devPanel: false,
   selectedNode: null,
   hoveredNode: null,
@@ -334,6 +338,7 @@ export function applySceneEvent(ev: SceneEvent) {
       errorAt: { ...s.scene.errorAt },
       flash: { ...s.scene.flash },
       activeAt: { ...s.scene.activeAt, [ev.agent]: now },
+      planned: { ...s.scene.planned },
       recent: [...s.scene.recent.filter((t) => now - t < 60_000), now].slice(-200),
     };
     const pulses = s.pulses;
@@ -347,9 +352,14 @@ export function applySceneEvent(ev: SceneEvent) {
         const cur = sc.thinking[a]?.n ?? 0;
         const n = ev.active ? cur + 1 : Math.max(0, cur - 1);
         sc.thinking[a] = { n, at: now };
+        if (ev.active) delete sc.planned[a]; // ishga tushdi — endi kutmayapti
         if (ev.active && a !== "core") sc.thinking.core = { n: Math.max(1, sc.thinking.core?.n ?? 0), at: now };
         break;
       }
+      case "planned":
+        if (ev.active) sc.planned[a] = now;
+        else delete sc.planned[a];
+        break;
       case "escalated":
         sc.flash[a] = now;
         break;

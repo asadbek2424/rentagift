@@ -1058,3 +1058,30 @@ button.stat:hover { border-color: var(--line-2); }
 @media (max-width: 760px) {
   body.chat-open .hud-top .stats { display: none; }
 }
+
+/* ARES BRAIN — reja kartochkasi */
+.agent-tip .st-waiting { background: rgba(255, 193, 90, 0.16); color: #ffd58a; }
+.nplan { margin: 2px 0 10px; padding: 10px 12px; border-radius: 14px; background: rgba(61, 155, 255, 0.06); border: 1px solid rgba(127, 212, 255, 0.28); }
+.nplan-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #cfe7ff; margin-bottom: 8px; }
+.nplan-head svg { color: #7fd4ff; }
+.nplan-head b { color: #fff; letter-spacing: 0.02em; }
+.nplan-head span { color: #a9c8e8; }
+.nplan-flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+.nplan-group { display: flex; align-items: center; gap: 6px; }
+.nplan-group .arrow { color: #7fd4ff; font-size: 16px; }
+.nplan-par { display: flex; flex-direction: column; gap: 5px; }
+.nplan-step { cursor: pointer; display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 6px; padding: 6px 10px; border-radius: 11px; min-width: 170px; max-width: 260px;
+  background: rgba(8, 18, 40, 0.7); border: 1px solid rgba(110, 190, 255, 0.25); font-size: 12px; color: #dcefff; }
+.nplan-step .who { font-weight: 600; }
+.nplan-step small { font-size: 10.5px; color: #8fb4d8; }
+.nplan-step .task { grid-column: 1 / -1; margin-top: 3px; color: #9fbcd8; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nplan-step.wait { border-style: dashed; border-color: rgba(255, 193, 90, 0.45); }
+.nplan-step.wait small { color: #ffd58a; }
+.nplan-step.run { border-color: rgba(127, 212, 255, 0.7); box-shadow: 0 0 14px rgba(61, 155, 255, 0.35); animation: chipGlow 1.4s ease-in-out infinite; }
+.nplan-step.ok { border-color: rgba(70, 240, 138, 0.45); }
+.nplan-step.ok small { color: #7dffb0; }
+.nplan-step.err { border-color: rgba(255, 107, 120, 0.5); }
+.nplan-step.err small { color: #ff8a95; }
+.nplan-step.skip { opacity: 0.6; border-style: dashed; }
+.nplan-why { margin-top: 8px; font-size: 11.5px; color: #8fb4d8; font-style: italic; }
+@media (max-width: 760px) { .nplan-step { min-width: 0; max-width: 100%; } .nplan-flow { flex-direction: column; } .nplan-group .arrow { transform: rotate(90deg); align-self: center; } }

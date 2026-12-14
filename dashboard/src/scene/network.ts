@@ -15,7 +15,7 @@ export const SLOTS = AGENTS.length + 1;
 
 const decay = (at: number | undefined, now: number, ms: number) => (at === undefined ? 0 : Math.max(0, 1 - (now - at) / ms));
 
-export type AgentVisual = { act: number; ok: number; err: number; hot: number; off: number };
+export type AgentVisual = { act: number; ok: number; err: number; hot: number; off: number; wait: number };
 
 export function agentVisual(id: AgentId, now = performance.now()): AgentVisual {
   const s = getState();
@@ -30,6 +30,8 @@ export function agentVisual(id: AgentId, now = performance.now()): AgentVisual {
     err: Math.max(decay(fx?.err, now, 3200), decay(s.scene.errorAt[id], now, 3200), st === "error" ? 0.4 : 0),
     hot,
     off: st === "not_configured" ? 1 : 0,
+    // ARES BRAIN: rejada, navbatini kutyapti (real reja hodisasidan); ishlay boshlasa — 0
+    wait: s.scene.planned[id] !== undefined && !working ? 1 : 0,
   };
 }
 

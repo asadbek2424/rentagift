@@ -15,7 +15,7 @@ import { migrate, kvGet, kvSet, pool } from "./db.js";
 import { memorySummary } from "./tools/memory.js";
 import { startReminderLoop } from "./tools/reminders.js";
 import { registerApprovalHandlers } from "./permissions.js";
-import { createCore, type CoreSink } from "./core.js";
+import { createCore, planText, type CoreSink } from "./core.js";
 import { migrateChat, registerChat } from "./chat/chat.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
@@ -171,6 +171,7 @@ const AGENT_NAMES: Record<string, string> = {
   computer: "🖥 Computer AI",
   business: "💼 Business AI",
   secretary: "📅 Secretary AI",
+  telegram: "✈️ Telegram AI",
   security: "🛡 Security AI",
 };
 
@@ -188,6 +189,10 @@ function telegramSink(chatId: number): CoreSink {
     onStart: () => {
       void bot.api.sendChatAction(chatId, "typing").catch(() => {});
       typing = setInterval(() => bot.api.sendChatAction(chatId, "typing").catch(() => {}), 4000);
+    },
+    // ARES BRAIN: bir nechta qadamli reja — Telegram'da qisqa ko'rinadi
+    onPlan: async (plan) => {
+      if (plan.steps.length >= 2) await bot.api.sendMessage(chatId, `🧭 Reja: ${planText(plan)}`.slice(0, 1000)).catch(() => {});
     },
     onAgent: async ({ agent, phase }) => {
       if (phase === "start" && AGENT_NAMES[agent]) await bot.api.sendMessage(chatId, `${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});

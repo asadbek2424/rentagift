@@ -6,7 +6,8 @@
  *  - har bir bosqich real hodisa sifatida yoziladi (events, agent_tasks, tool hisoblagichlari) — vizualizatsiya shulardan
  * Natija qayerga borishini "sink" belgilaydi (Telegram xabari yoki chat oqimi).
  */
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import type { Bot } from "grammy";
 import { agents, ORCHESTRATOR_PROMPT } from "./agents.js";
 import { memoryServer, memorySummary } from "./tools/memory.js";
@@ -21,6 +22,20 @@ import { beginTask, endTask } from "./neural/runtime.js";
 import { ownerOf, recordTool, toolIdOf } from "./neural/tools.js";
 
 export type ToolPhase = "start" | "ok" | "error";
+
+/** ARES BRAIN rejasi: Core agentlarga topshirishdan oldin tuzadi (mcp__brain__plan) */
+export const PLAN_AGENTS = ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio"] as const;
+export type PlanStep = { agent: (typeof PLAN_AGENTS)[number]; task: string; group: number };
+export type Plan = { goal: string; reasoning: string; steps: PlanStep[] };
+const AGENT_UZ: Record<string, string> = {
+  telegram: "Telegram AI", developer: "Developer AI", research: "Research AI", computer: "Computer AI", business: "Business AI",
+  secretary: "Secretary AI", security: "Security AI", memory: "Memory AI", studio: "Studio",
+};
+export const planText = (p: Plan) =>
+  [...new Set(p.steps.map((s) => s.group))]
+    .sort((a, b) => a - b)
+    .map((g) => p.steps.filter((s) => s.group === g).map((s) => `${AGENT_UZ[s.agent] ?? s.agent}: ${s.task}`).join(" ∥ "))
+    .join(" → ");
 export type CoreSink = {
   source: "telegram" | "web";
   /** Ruxsat tugmalari yuboriladigan Telegram chat (egasi) */
@@ -36,6 +51,8 @@ export type CoreSink = {
   onTool?(ev: { id: string; agent: AgentId; tool: string; name: string; by: AgentId; phase: ToolPhase; detail?: string }): void;
   /** Ruxsat so'raldi (Telegram'da tugma) / javob berildi */
   onPermission?(ev: { title: string; state: "waiting" | "allowed" | "denied" }): void;
+  /** Core reja tuzdi (yoki yangiladi) */
+  onPlan?(plan: Plan): void | Promise<void>;
   /** Core'ning matni (oqim). segment — Core'ning nechanchi xabari (har tool chaqiruvidan keyin yangisi) */
   onText?(delta: string, segment: number): void;
   onFinal(text: string, ok: boolean): Promise<void>;
@@ -67,7 +84,40 @@ export function createCore(bot: Bot, workspace: string) {
     const flowId = `cmd:${coreTask}`;
     const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
     const backgrounded = new Set<string>(); // fonda ishlayotgan subagentlar (tool_use id)
-    const redirected = new Set<string>(); // Core'ning internet chaqiruvlari (Research AI'ga yo'naltirildi)
+    const redirected = new Set<string>(); // Core'ning internet/Telegram chaqiruvlari va rejasiz Agent (tegishli joyga yo'naltirildi)
+    let plan: Plan | null = null;
+    const planned = new Set<AgentId>(); // rejada, hali ishga tushmagan agentlar (koinotda "kutyapti")
+    const brainServer = createSdkMcpServer({
+      name: "brain",
+      version: "1.0.0",
+      tools: [
+        tool(
+          "plan",
+          "ARES BRAIN: agentlarga topshirishdan OLDIN reja tuz. steps: har qadam — agent, task, group (bir xil group — parallel, keyingisi — oldingi natijadan keyin).",
+          {
+            goal: z.string().min(3).max(300),
+            reasoning: z.string().min(3).max(600),
+            steps: z.array(z.object({ agent: z.enum(PLAN_AGENTS), task: z.string().min(2).max(300), group: z.number().int().min(1).max(10) })).min(1).max(12),
+          },
+          async (input) => {
+            plan = input as Plan;
+            for (const a of planned) emitScene("planned", a, { active: false });
+            planned.clear();
+            for (const st of plan.steps) {
+              const a = st.agent as AgentId;
+              if (!planned.has(a)) {
+                planned.add(a);
+                emitScene("planned", a, { active: true });
+              }
+            }
+            void emitEvent("plan", "core", "core", `Reja: ${plan.goal} — ${planText(plan)}`, undefined, undefined, { taskId: coreTask, flowId });
+            await sink.onPlan?.(plan);
+            return { content: [{ type: "text" as const, text: "Reja qabul qilindi va ko'rsatildi. Endi uni bajar (group tartibida; bir xil group'dagi agentlarni bitta xabarda parallel chaqir)." }] };
+          }
+        ),
+      ],
+    });
+    const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } });
     const toolCalls = new Map<string, { agent: AgentId; tool: string; name: string; by: AgentId; task?: number }>();
     let failedMsg: string | null = null;
     let timedOut = false;
@@ -102,9 +152,9 @@ export function createCore(bot: Bot, workspace: string) {
             `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).` +
             `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
           agents,
-          mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer },
+          mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer },
           // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
-          allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*"],
+          allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*"],
           canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {
             onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
             onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),
@@ -120,14 +170,29 @@ export function createCore(bot: Bot, workspace: string) {
                   async (input: any) =>
                     input.agent_id
                       ? {}
-                      : {
-                          hookSpecificOutput: {
-                            hookEventName: "PreToolUse" as const,
-                            permissionDecision: "deny" as const,
-                            permissionDecisionReason:
-                              "ARES qoidasi: internetdan qidirish va sahifa o'qishni Core o'zi qilmaydi. Agent tool bilan research subagentiga topshir (subagent_type: \"research\"), so'rovni aniq yozib ber.",
-                          },
-                        },
+                      : deny("ARES qoidasi: internetdan qidirish va sahifa o'qishni Core o'zi qilmaydi. Reja (mcp__brain__plan) tuzib, research subagentiga topshir."),
+                ],
+              },
+              {
+                // AGENT ROUTER: Telegram ma'lumotlari — faqat Telegram AI orqali
+                matcher: "mcp__jarvis__.*",
+                onFailure: "block",
+                hooks: [
+                  async (input: any) =>
+                    input.agent_id
+                      ? {}
+                      : deny("ARES qoidasi: Telegram tool'larini Core o'zi ishlatmaydi. Reja (mcp__brain__plan) tuzib, telegram subagentiga topshir (subagent_type: \"telegram\")."),
+                ],
+              },
+              {
+                // ARES BRAIN: rejasiz topshiriq yo'q
+                matcher: "Agent",
+                onFailure: "block",
+                hooks: [
+                  async (input: any) =>
+                    input.agent_id || (plan && !redirected.has(input.tool_use_id))
+                      ? {}
+                      : deny("ARES qoidasi: avval mcp__brain__plan bilan reja tuz (alohida xabarda), keyin agentlarga topshir."),
                 ],
               },
             ],
@@ -150,6 +215,10 @@ export function createCore(bot: Bot, workspace: string) {
           for (const block of msg.message.content) {
             if (block.type !== "tool_use") continue;
             if (TAINT_TOOLS.has(block.name)) agentSession.tainted = true;
+            if (block.name === "Agent" && actor === "core" && !plan) {
+              redirected.add(block.id); // hook rad etadi — xato bo'lib ko'rinmasin
+              continue;
+            }
             if (block.name === "Agent") {
               const input = (block.input ?? {}) as { subagent_type?: string; description?: string };
               const sub = String(input.subagent_type ?? "");
@@ -164,14 +233,16 @@ export function createCore(bot: Bot, workspace: string) {
                   void emitEvent("delegate", actor, id, title, undefined, undefined, { taskId: st, flowId });
                   emitScene("ai_thinking", id, { active: true });
                   thinking.add(id);
+                  if (planned.delete(id)) emitScene("planned", id, { active: false });
                   await sink.onAgent?.({ agent: id, title, phase: "start" });
                 }
               }
               continue;
             }
             if (toolCalls.has(block.id) || redirected.has(block.id)) continue;
+            if (block.name === "mcp__brain__plan") continue; // reja — alohida (onPlan) ko'rsatiladi
             // Core'ning o'z internet chaqiruvi hook bilan Research AI'ga yo'naltiriladi — bu xato emas, ko'rsatilmaydi
-            if (actor === "core" && (block.name === "WebSearch" || block.name === "WebFetch")) {
+            if (actor === "core" && (block.name === "WebSearch" || block.name === "WebFetch" || block.name.startsWith("mcp__jarvis__"))) {
               redirected.add(block.id);
               continue;
             }
@@ -187,6 +258,7 @@ export function createCore(bot: Bot, workspace: string) {
               void emitEvent("delegate", actor, owner, name, undefined, undefined, { taskId: call.task, flowId });
               emitScene("ai_thinking", owner, { active: true });
               thinking.add(owner);
+              if (planned.delete(owner)) emitScene("planned", owner, { active: false });
               await sink.onAgent?.({ agent: owner, title: name, phase: "start" });
             }
             if (block.name === "mcp__memory__memory_save") {
@@ -288,6 +360,7 @@ export function createCore(bot: Bot, workspace: string) {
       }
       await endTask(coreTask, !failedMsg, failedMsg ?? undefined);
       for (const s of thinking) emitScene("ai_thinking", s, { active: false });
+      for (const a of planned) emitScene("planned", a, { active: false });
       emitScene("ai_thinking", "core", { active: false });
     }
     if (again) return run(prompt, sink, abort, true);

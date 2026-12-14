@@ -36,7 +36,8 @@ const MAX_TEXT = 12_000;
 export type Step =
   | { t: "agent"; agent: AgentId; title: string; phase: "start" | "ok" | "error"; at: string }
   | { t: "tool"; id: string; agent: AgentId; by: AgentId; tool: string; name: string; phase: "start" | "ok" | "error"; detail?: string; at: string }
-  | { t: "perm"; title: string; state: "waiting" | "allowed" | "denied"; at: string };
+  | { t: "perm"; title: string; state: "waiting" | "allowed" | "denied"; at: string }
+  | { t: "plan"; goal: string; reasoning: string; steps: { agent: string; task: string; group: number }[]; at: string };
 
 export async function migrateChat() {
   await sql(`
@@ -138,6 +139,7 @@ function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
       }
     },
     onTool: (ev) => step({ t: "tool", ...ev, detail: ev.detail?.slice(0, 600), at: now() }, (x) => x.t === "tool" && x.id === ev.id),
+    onPlan: (p) => step({ t: "plan", goal: p.goal, reasoning: p.reasoning, steps: p.steps, at: now() }, (x) => x.t === "plan"),
     onPermission: (ev) =>
       step({ t: "perm", title: ev.title, state: ev.state, at: now() }, (x) => x.t === "perm" && x.title === ev.title && x.state === "waiting"),
     onText: (delta, seg) => {
