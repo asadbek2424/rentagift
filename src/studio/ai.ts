@@ -35,7 +35,12 @@ const SCHEMA = {
     title: { type: "string", description: "YouTube title, 45-70 characters, starts with 'Stick War Legacy', honest but exciting, no false promises, at most one word in CAPS" },
     description: { type: "string", description: "2-4 short paragraphs. First 2 lines are the hook (shown above 'more'). Then what happens in the video, then a short call to action (like / subscribe). Do NOT write timestamps, links or hashtags — the system adds them" },
     tags: { type: "array", items: { type: "string" }, description: "10-15 search tags in the output language: game name variants, mode, units seen, 'gameplay', 'walkthrough'" },
-    thumbnail_text: { type: "string", description: "2-4 words for the thumbnail, ALL CAPS (e.g. 'GIANT ARMY', 'FINAL BOSS')" },
+    thumbnail_text: {
+      type: "string",
+      description:
+        "Thumbnail text: 2-3 SHORT punchy words, ALL CAPS, max 18 characters total, readable on a phone (e.g. 'GIANT ARMY', 'FINAL BOSS', 'GOLD RUSH!'). " +
+        "Must describe what really happens in THIS footage (units/battles seen in the frames) — never invent events, wins or units.",
+    },
   },
 } as const;
 
