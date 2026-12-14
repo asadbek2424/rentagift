@@ -178,6 +178,11 @@ export function registerGithubHttp() {
     const v = await kvGet<{ kind: string; exp: number } | null>(`gh_state_${s}`, null);
     if (!v || v.kind !== "setup" || v.exp < Date.now()) return send(res, 410, html("ARES", "Havola eskirgan. Telegram'da qayta <b>/github_setup</b> yozing."));
     const base = publicBase()!;
+    // Bu sahifa forma bilan GitHub'ga yuboradi — umumiy CSP (form-action 'self') faqat shu sahifa uchun GitHub'ga kengaytiriladi
+    res.setHeader(
+      "content-security-policy",
+      "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self' https://github.com https://*.github.com; base-uri 'none'; frame-ancestors 'none'"
+    );
     const manifest = {
       name: `ARES-${crypto.randomBytes(3).toString("hex")}`,
       url: base,
