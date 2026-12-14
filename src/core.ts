@@ -20,6 +20,7 @@ import { agentEnv } from "./security.js";
 import { recordUsage, logError } from "./usage.js";
 import { beginTask, endTask } from "./neural/runtime.js";
 import { ownerOf, recordTool, toolIdOf } from "./neural/tools.js";
+import { audit } from "./security/audit.js";
 import { autoMemory, relevantBlock, relevantMemory, type MemoryItem } from "./memory/engine.js";
 
 export type ToolPhase = "start" | "ok" | "error";
@@ -124,7 +125,7 @@ export function createCore(bot: Bot, workspace: string) {
         ),
       ],
     });
-    const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } });
+    const deny = (reason: string) => (audit("policy", "ARES qoidasi: urinish to'xtatildi va yo'naltirildi", { decision: "qoida", detail: reason }), { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } });
     const toolCalls = new Map<string, { agent: AgentId; tool: string; name: string; by: AgentId; task?: number }>();
     let failedMsg: string | null = null;
     let timedOut = false;
@@ -307,13 +308,20 @@ export function createCore(bot: Bot, workspace: string) {
               if (sub) {
                 const st = subTasks.get(block.tool_use_id);
                 subTasks.delete(block.tool_use_id);
-                // SDK xizmat qatorlari (hand-back sarlavhasi, agentId, usage) natijadan olib tashlanadi
-              const res = resultText(block.content)
+                // LIVE: subagent sarfi — SDK <usage> blokidan (subagent_tokens, tool_uses)
+              const raw = resultText(block.content);
+              const um = /<usage>([\s\S]*?)<\/usage>/i.exec(raw)?.[1] ?? "";
+              const metrics = {
+                tokens: Number(/subagent_tokens:\s*(\d+)/.exec(um)?.[1] ?? /total_tokens:\s*(\d+)/.exec(um)?.[1] ?? NaN) || null,
+                toolUses: Number(/tool_uses:\s*(\d+)/.exec(um)?.[1] ?? NaN) || (um ? 0 : null),
+              };
+              // SDK xizmat qatorlari (hand-back sarlavhasi, agentId, usage) natijadan olib tashlanadi
+              const res = raw
                 .replace(/^\s*\[Subagent hand-back\][^\n]*\n?/, "")
                 .replace(/\n\s*agentId:[\s\S]*$/i, "")
                 .replace(/<usage>[\s\S]*?<\/usage>/gi, "")
                 .trim();
-                await endTask(st, !block.is_error, block.is_error ? "subagent xatolik bilan tugadi" : undefined, res);
+                await endTask(st, !block.is_error, block.is_error ? "subagent xatolik bilan tugadi" : undefined, res, metrics);
                 outcome.set(sub, block.is_error ? "error" : res.trim().length < 5 ? "empty" : "ok");
                 void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi", undefined, undefined, { taskId: st, flowId, status: block.is_error ? "error" : "ok" });
                 emitScene("ai_thinking", sub, { active: false });

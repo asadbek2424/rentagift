@@ -17,6 +17,7 @@
  *   POST /api/studio/telegram/claim
  *   GET  /studio/oauth/callback              — Google qaytaradi (state bilan himoyalangan)
  */
+import { audit } from "../security/audit.js";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -173,7 +174,7 @@ export function registerStudioApi() {
     kick();
     return { ok: true };
   });
-  action("approve", async (id) => ({ message: await approve(id) }));
+  action("approve", async (id) => (audit("studio", "Video public qilishga tasdiqlandi", { target: `video #${id}`, decision: "dashboard" }), { message: await approve(id) }));
   action("private", async (id) => ({ message: await keepPrivate(id) }));
   action("upload", async (id) => {
     const v = await must(id);

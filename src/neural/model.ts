@@ -79,6 +79,9 @@ export async function migrateNeural() {
     ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS input TEXT;
     ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS result TEXT;
     ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS attempt INT NOT NULL DEFAULT 1;
+    -- LIVE INTELLIGENCE: subagent sarfi (Agent SDK <usage>: subagent_tokens, tool_uses)
+    ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS tokens INT;
+    ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS tool_uses INT;
     CREATE INDEX IF NOT EXISTS agent_tasks_running_idx ON agent_tasks (status) WHERE status='running';
 
     CREATE TABLE IF NOT EXISTS neural_nodes (

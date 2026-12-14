@@ -11,6 +11,7 @@
  *   - yoki botga shaxsiy chatda video yuborasiz (≤ 20 MB) va "🎬 Studio'ga" tugmasini bosasiz
  *   - katta fayllar uchun eng ishonchli yo'l — sayt (Studio → Video Upload, 8 GB gacha)
  */
+import { audit } from "../security/audit.js";
 import fs from "node:fs";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -289,6 +290,7 @@ export function registerStudioOwner(b: Bot, actions: { approve: (id: number) => 
   b.callbackQuery(/^sw:(ok|priv):(\d+)$/, async (ctx) => {
     const [, act, idStr] = ctx.match!;
     const id = Number(idStr);
+    audit("studio", act === "ok" ? "Video public qilishga tasdiqlandi" : "Video private qoldirildi", { target: `video #${id}`, decision: "telegram" });
     const msg = act === "ok" ? await actions.approve(id) : await actions.keepPrivate(id);
     await ctx.answerCallbackQuery({ text: msg.slice(0, 190), show_alert: msg.length > 60 });
     await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard().text(act === "ok" ? "✅ Tasdiqlandi" : "🔒 Private", "noop") }).catch(() => {});

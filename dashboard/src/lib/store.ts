@@ -50,7 +50,7 @@ export type AgentRuntime = {
   connections: number;
   last_activity: string | null;
   last_error: string | null;
-  resource_usage: { tokens_24h: number | null; cost_usd_24h: number | null; calls_24h: number | null; cpu_sec_24h?: number | null; note?: string };
+  resource_usage: { tokens_24h: number | null; cost_usd_24h: number | null; calls_24h: number | null; cpu_sec_24h?: number | null; tasks_24h?: number; time_sec_24h?: number; note?: string };
 };
 
 /** Agent tool'i (backend: /api/neural/tools — ro'yxat koddan, hisoblagichlar real chaqiruvlardan) */
@@ -192,7 +192,7 @@ type State = {
   hovered: AgentId | null;
   link: Link;
   /** Boshqaruv oynasi: qaysi bo'lim ochiq */
-  drawer: "queue" | "contacts" | "status" | "tasks" | "memory" | null;
+  drawer: "queue" | "contacts" | "status" | "tasks" | "memory" | "security" | null;
   /** To'liq suhbat oynasi ochilgan kontakt */
   convo: number | null;
   /** Kill switch holati */

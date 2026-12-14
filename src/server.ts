@@ -1,3 +1,4 @@
+import { audit } from "./security/audit.js";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -141,6 +142,7 @@ export function startServer() {
         const ip = clientIp(req);
         if (isRateLimited(ip)) return send(res, 429, loginPage("Juda ko'p urinish. 15 daqiqadan keyin qayta urining."), "text/html; charset=utf-8");
         const session = await consumeLoginLink(url.searchParams.get("t") ?? "", req.headers["user-agent"]);
+        audit("auth", "Dashboard'ga kirish (login havola)", { decision: session ? "muvaffaqiyatli" : "rad etildi — havola yaroqsiz", detail: String(req.headers["user-agent"] ?? "").slice(0, 160) });
         if (!session) {
           recordFail(ip);
           return send(res, 401, loginPage("Havola eskirgan yoki allaqachon ishlatilgan."), "text/html; charset=utf-8");

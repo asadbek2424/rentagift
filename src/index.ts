@@ -19,6 +19,7 @@ import { createCore, planText, type CoreSink } from "./core.js";
 import { migrateChat, registerChat } from "./chat/chat.js";
 import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
+import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
@@ -73,6 +74,7 @@ await migrateNeural();
 await migrateTools();
 await migrateChat();
 await migrateMemoryEngine();
+await migrateAudit();
 console.log("🗄  Baza tayyor");
 startServer();
 registerNeuralApi();
@@ -89,6 +91,7 @@ registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun
 const core = createCore(bot, WORKSPACE); // markaziy orkestrator: Telegram va dashboard chat'i uchun umumiy
 registerChat(core, OWNER_ID); // ARES Neural Chat (dashboard)
 registerMemoryApi(); // ARES MEMORY oynasi
+registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
@@ -124,6 +127,7 @@ bot.command("start", (ctx) =>
 bot.command("dashboard", async (ctx) => {
   if (ctx.match.trim() === "reset") {
     await revokeAllSessions();
+    audit("auth", "Barcha sessiyalar bekor qilindi (/dashboard reset)", { decision: "telegram" });
     return ctx.reply("🔒 Barcha qurilmalar dashboard'dan chiqarildi. Yangi kirish: /dashboard");
   }
   const url = dashboardUrl(await createLoginLink());
