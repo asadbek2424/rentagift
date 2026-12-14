@@ -8,7 +8,7 @@ process.on("warning", (w: Error & { code?: string }) => {
   if (w.code === "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED") return;
   console.warn(w);
 });
-import { Bot, InlineKeyboard } from "grammy";
+import { Bot, InlineKeyboard, InputFile } from "grammy";
 import fs from "node:fs";
 import path from "node:path";
 import { migrate, kvGet, kvSet, pool } from "./db.js";
@@ -17,12 +17,17 @@ import { startReminderLoop } from "./tools/reminders.js";
 import { registerApprovalHandlers } from "./permissions.js";
 import { createCore, planText, type CoreSink } from "./core.js";
 import { migrateChat, registerChat } from "./chat/chat.js";
+import { migrateMemoryEngine } from "./memory/engine.js";
+import { registerMemoryApi } from "./memory/api.js";
+import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
+import { migrateGraph } from "./neural/graph.js";
+import { registerHealthApi, startHealth } from "./neural/health.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
 import { registerReports } from "./jarvis/reports.js";
 import { startEventsCleanup } from "./events.js";
-import { startServer, dashboardUrl } from "./server.js";
+import { api, startServer, dashboardUrl } from "./server.js";
 import { migrateAuth, createLoginLink, revokeAllSessions } from "./auth.js";
 import { migrateFiles } from "./jarvis/files.js";
 import { logError } from "./usage.js";
@@ -70,6 +75,9 @@ await migrateStudioModule();
 await migrateNeural();
 await migrateTools();
 await migrateChat();
+await migrateMemoryEngine();
+await migrateAudit();
+await migrateGraph(); // TIRIK TARMOQ (birinchi marta — bazadagi tarixdan tiklanadi)
 console.log("🗄  Baza tayyor");
 startServer();
 registerNeuralApi();
@@ -85,6 +93,10 @@ const bot = new Bot(BOT_TOKEN);
 registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun)
 const core = createCore(bot, WORKSPACE); // markaziy orkestrator: Telegram va dashboard chat'i uchun umumiy
 registerChat(core, OWNER_ID); // ARES Neural Chat (dashboard)
+registerMemoryApi(); // ARES MEMORY oynasi
+registerHealthApi(bot, api); // TIRIK TARMOQ: tool'lar haqiqiy tekshiruvi
+startHealth(bot);
+registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
@@ -120,6 +132,7 @@ bot.command("start", (ctx) =>
 bot.command("dashboard", async (ctx) => {
   if (ctx.match.trim() === "reset") {
     await revokeAllSessions();
+    audit("auth", "Barcha sessiyalar bekor qilindi (/dashboard reset)", { decision: "telegram" });
     return ctx.reply("🔒 Barcha qurilmalar dashboard'dan chiqarildi. Yangi kirish: /dashboard");
   }
   const url = dashboardUrl(await createLoginLink());
@@ -198,6 +211,9 @@ function telegramSink(chatId: number): CoreSink {
     onVerify: async (v) => {
       if (v.retry) await bot.api.sendMessage(chatId, `🔁 Tekshiruv: ${v.issues.join("; ")} — qayta urinilmoqda`.slice(0, 1000)).catch(() => {});
     },
+    onMemory: async (items) => {
+      await bot.api.sendMessage(chatId, `🧠 Eslab qolindi: ${items.map((m) => m.title).join("; ")}`.slice(0, 600)).catch(() => {});
+    },
     onAgent: async ({ agent, phase }) => {
       if (phase === "start" && AGENT_NAMES[agent]) await bot.api.sendMessage(chatId, `${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});
     },
@@ -205,6 +221,19 @@ function telegramSink(chatId: number): CoreSink {
       stopTyping();
       await sendLong(chatId, text);
     },
+    // Agent yaratgan fayl (slayd, PDF, …) — shu chatga hujjat bo'lib boradi
+    onFile: async (f) => {
+      if (f.size > 50 * 1024 * 1024) return `fayl ${Math.round(f.size / 1024 / 1024)} MB — Telegram bot 50 MB dan kattasini yubora olmaydi (dashboard chat'idan yuklab oling)`;
+      try {
+        void bot.api.sendChatAction(chatId, "upload_document").catch(() => {});
+        await bot.api.sendDocument(chatId, new InputFile(f.abs, f.name), f.caption ? { caption: f.caption.slice(0, 1000) } : {});
+        audit("chat", "Fayl yuborildi (Telegram)", { target: f.rel, detail: `${Math.round(f.size / 1024)} KB` });
+        return null;
+      } catch (e: any) {
+        return String(e?.description ?? e?.message ?? e).slice(0, 200);
+      }
+    },
+    onNotice: async (text) => void (await bot.api.sendMessage(chatId, text.slice(0, 3900)).catch(() => {})),
     onError: async (msg, kind) => {
       stopTyping();
       if (kind !== "aborted") await bot.api.sendMessage(chatId, `⚠️ ${msg}`).catch(() => {});

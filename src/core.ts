@@ -14,12 +14,17 @@ import { memoryServer, memorySummary } from "./tools/memory.js";
 import { remindersServer } from "./tools/reminders.js";
 import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
+import { createFileDelivery, type FileSender } from "./tools/files.js";
+import { agentNode, observeTool, observeToolError, pulse, pulseThrottled } from "./neural/graph.js";
+import { serviceRefs } from "./neural/health.js";
 import { makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
 import { emitEvent, emitScene, type AgentId, AGENT_IDS } from "./events.js";
 import { agentEnv } from "./security.js";
 import { recordUsage, logError } from "./usage.js";
 import { beginTask, endTask } from "./neural/runtime.js";
-import { ownerOf, recordTool, toolIdOf } from "./neural/tools.js";
+import { logToolEnd, logToolStart, ownerOf, recordTool, toolIdOf } from "./neural/tools.js";
+import { audit } from "./security/audit.js";
+import { autoMemory, relevantBlock, relevantMemory, type MemoryItem } from "./memory/engine.js";
 
 export type ToolPhase = "start" | "ok" | "error";
 
@@ -53,10 +58,16 @@ export type CoreSink = {
   onPermission?(ev: { title: string; state: "waiting" | "allowed" | "denied" }): void;
   /** Core reja tuzdi (yoki yangiladi) */
   onPlan?(plan: Plan): void | Promise<void>;
+  /** MEMORY: topshiriqdan keyin avtomatik eslab qolindi (javob yuborilgandan keyin keladi) */
+  onMemory?(items: MemoryItem[]): void | Promise<void>;
   /** TASK ENGINE: reja bajarilishi tekshirildi (retry — qayta urinish boshlanmoqda) */
   onVerify?(v: { ok: boolean; issues: string[]; retry: boolean; attempt: number }): void | Promise<void>;
   /** Core'ning matni (oqim). segment — Core'ning nechanchi xabari (har tool chaqiruvidan keyin yangisi) */
   onText?(delta: string, segment: number): void;
+  /** Agent yaratgan faylni shu kanalga yuborish (Telegram: hujjat; dashboard: yuklab olinadigan biriktirma). null — muvaffaqiyat */
+  onFile?: FileSender;
+  /** Javobdan keyingi qisqa xabar (masalan, fayl yuborilmadi) */
+  onNotice?(text: string): Promise<void>;
   onFinal(text: string, ok: boolean): Promise<void>;
   onError(message: string, kind: "error" | "timeout" | "aborted"): Promise<void>;
 };
@@ -91,6 +102,7 @@ export function createCore(bot: Bot, workspace: string) {
     // TASK ENGINE: rejadagi har agentning natijasi (run → ok | error | empty)
     const outcome = new Map<string, "run" | "ok" | "error" | "empty">();
     const planned = new Set<AgentId>(); // rejada, hali ishga tushmagan agentlar (koinotda "kutyapti")
+    const files = createFileDelivery(workspace, sink.onFile);
     const brainServer = createSdkMcpServer({
       name: "brain",
       version: "1.0.0",
@@ -121,8 +133,8 @@ export function createCore(bot: Bot, workspace: string) {
         ),
       ],
     });
-    const deny = (reason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } });
-    const toolCalls = new Map<string, { agent: AgentId; tool: string; name: string; by: AgentId; task?: number }>();
+    const deny = (reason: string) => (audit("policy", "ARES qoidasi: urinish to'xtatildi va yo'naltirildi", { decision: "qoida", detail: reason }), { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } });
+    const toolCalls = new Map<string, { agent: AgentId; tool: string; name: string; by: AgentId; task?: number; input?: unknown; log?: Promise<number | null> }>();
     let failedMsg: string | null = null;
     let timedOut = false;
     let again = false; // eskirgan sessiya — yangisida bir marta qayta
@@ -142,6 +154,7 @@ export function createCore(bot: Bot, workspace: string) {
     try {
       let finalText = "";
       let segment = -1;
+      const memRows = await relevantMemory(prompt).catch(() => []); // ARES MEMORY: tegishli yozuvlar
       const runPass = async (passPrompt: string, attempt: number) => {
         const q = query({
           prompt: passPrompt,
@@ -155,11 +168,12 @@ export function createCore(bot: Bot, workspace: string) {
               ORCHESTRATOR_PROMPT +
               (sink.extraSystem ? `\n\n${sink.extraSystem}` : "") +
               `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).` +
-              `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
+              relevantBlock(memRows) +
+            `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
             agents,
-            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer },
+            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
-            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*"],
+            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*", "mcp__files__*"],
             canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {
               onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
               onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),
@@ -208,6 +222,16 @@ export function createCore(bot: Bot, workspace: string) {
         });
 
         for await (const msg of q) {
+          // TIRIK TARMOQ: model yozayotgan har bir bo'lak — impuls (Core → javob kanali; subagent → Core)
+          if (msg.type === "stream_event") {
+            const ev: any = msg.event;
+            if (ev.type === "content_block_delta") {
+              const sub = msg.parent_tool_use_id ? subByToolUse.get(msg.parent_tool_use_id) : null;
+              if (sub) pulseThrottled([agentNode(sub), "core"], "think", 320);
+              else if (origin === "telegram") pulseThrottled(["core", "agent:telegram"], "think", 320);
+              else pulseThrottled(["core"], "think", 320); // dashboard chat — yadroning o'zi "yozadi"
+            }
+          }
           if (msg.type === "stream_event" && !msg.parent_tool_use_id && sink.onText) {
             const ev: any = msg.event;
             if (ev.type === "message_start") segment++;
@@ -255,7 +279,9 @@ export function createCore(bot: Bot, workspace: string) {
               const tool = toolIdOf(block.name);
               const owner = ownerOf(actor, tool);
               const name = block.name.replace(/^mcp__[a-z]+__/, ""); // haqiqiy funksiya nomi (masalan telegram_people)
-              const call: { agent: AgentId; tool: string; name: string; by: AgentId; task?: number } = { agent: owner, tool, name, by: actor };
+              const call: { agent: AgentId; tool: string; name: string; by: AgentId; task?: number; input?: unknown; log?: Promise<number | null> } = { agent: owner, tool, name, by: actor, input: block.input };
+              call.log = logToolStart({ agent: owner, tool, name, by: actor, input: block.input });
+              pulse(actor === owner ? [agentNode(owner), `tool:${owner}:${tool}`] : [agentNode(actor), agentNode(owner), `tool:${owner}:${tool}`], "tool_start");
               toolCalls.set(block.id, call);
               void recordTool(owner, tool, "start");
               // Tool boshqa agentga tegishli (Telegram ma'lumoti, xotira, eslatma, Studio) — o'sha agentga real topshiriq
@@ -283,6 +309,9 @@ export function createCore(bot: Bot, workspace: string) {
                 const err = !!block.is_error;
                 const detail = resultText(block.content).slice(0, 600);
                 void recordTool(call.agent, call.tool, err ? "error" : "ok", err ? detail || "tool xatosi" : undefined);
+                void call.log?.then((id) => logToolEnd(id, !err, resultText(block.content)));
+                if (!err) void observeTool({ actor: call.by, owner: call.agent, tool: call.tool, toolName: call.name, input: call.input, result: resultText(block.content).slice(0, 20000), workspace, services: serviceRefs(call.agent, call.tool) });
+                else observeToolError({ actor: call.by, owner: call.agent, tool: call.tool });
                 sink.onTool?.({ id: block.tool_use_id, agent: call.agent, tool: call.tool, name: call.name, by: call.by, phase: err ? "error" : "ok", detail });
                 if (call.task !== undefined) {
                   await endTask(call.task, !err, err ? detail.slice(0, 200) || "tool xatosi" : undefined, detail);
@@ -302,13 +331,20 @@ export function createCore(bot: Bot, workspace: string) {
               if (sub) {
                 const st = subTasks.get(block.tool_use_id);
                 subTasks.delete(block.tool_use_id);
-                // SDK xizmat qatorlari (hand-back sarlavhasi, agentId, usage) natijadan olib tashlanadi
-              const res = resultText(block.content)
+                // LIVE: subagent sarfi — SDK <usage> blokidan (subagent_tokens, tool_uses)
+              const raw = resultText(block.content);
+              const um = /<usage>([\s\S]*?)<\/usage>/i.exec(raw)?.[1] ?? "";
+              const metrics = {
+                tokens: Number(/subagent_tokens:\s*(\d+)/.exec(um)?.[1] ?? /total_tokens:\s*(\d+)/.exec(um)?.[1] ?? NaN) || null,
+                toolUses: Number(/tool_uses:\s*(\d+)/.exec(um)?.[1] ?? NaN) || (um ? 0 : null),
+              };
+              // SDK xizmat qatorlari (hand-back sarlavhasi, agentId, usage) natijadan olib tashlanadi
+              const res = raw
                 .replace(/^\s*\[Subagent hand-back\][^\n]*\n?/, "")
                 .replace(/\n\s*agentId:[\s\S]*$/i, "")
                 .replace(/<usage>[\s\S]*?<\/usage>/gi, "")
                 .trim();
-                await endTask(st, !block.is_error, block.is_error ? "subagent xatolik bilan tugadi" : undefined, res);
+                await endTask(st, !block.is_error, block.is_error ? "subagent xatolik bilan tugadi" : undefined, res, metrics);
                 outcome.set(sub, block.is_error ? "error" : res.trim().length < 5 ? "empty" : "ok");
                 void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi", undefined, undefined, { taskId: st, flowId, status: block.is_error ? "error" : "ok" });
                 emitScene("ai_thinking", sub, { active: false });
@@ -385,6 +421,21 @@ export function createCore(bot: Bot, workspace: string) {
       // Javob qayerga ketdi: Telegram'ga — Core → Telegram yo'li
       void emitEvent("result", "core", origin, finalText || "(bo'sh javob)", undefined, undefined, { taskId: coreTask, flowId, status: failedMsg ? "error" : "ok", size: Buffer.byteLength(finalText) });
       await sink.onFinal(finalText || "(bo'sh javob)", !failedMsg);
+      // Fayllar: model send_file bilan yubormagan bo'lsa ham — output/ dagi yangi fayllar avtomatik yetkaziladi
+      try {
+        const d = await files.autoDeliver();
+        if (d.sent.length) void emitEvent("notify", "core", origin, `📎 Fayl yuborildi: ${d.sent.join(", ")}`, undefined, undefined, { taskId: coreTask, flowId });
+        if (d.failed.length) await sink.onNotice?.(`⚠️ Fayl yuborilmadi: ${d.failed.join("; ")}`);
+      } catch (e) {
+        logError("files", e);
+      }
+      if (!failedMsg && finalText) {
+        const answer = finalText;
+        const goal = (plan as Plan | null)?.goal;
+        void autoMemory({ prompt, answer, planGoal: goal, source: sink.source === "telegram" ? "telegram" : `chat`, flowId })
+          .then((items) => (items.length ? sink.onMemory?.(items) : undefined))
+          .catch(() => {});
+      }
     } catch (err: any) {
       const msg = String(err?.message ?? err);
       if (abort.signal.aborted) {

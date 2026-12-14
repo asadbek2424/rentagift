@@ -11,6 +11,7 @@ import { describeMessage, fileTag, recentFiles, saveFile, toAttachment } from ".
 import { checkOutbound } from "../security.js";
 import { logError } from "../usage.js";
 import { beginTask, endTask, withTask } from "../neural/runtime.js";
+import { observe } from "../neural/graph.js";
 
 /** Begonaga ketadigan matnni tekshiradi. Xavfli bo'lsa — yubormaydi va egasini ogohlantiradi. */
 export async function guardOutbound(bot: Bot, text: string, where: string): Promise<boolean> {
@@ -195,13 +196,19 @@ async function saveTasks(chatId: number, who: string, source: "chat" | "group", 
     const due = t.due ? new Date(t.due) : null;
     const valid = due && !isNaN(due.getTime()) && due.getTime() > Date.now();
     void hqPost("TASKS", `Yangi vazifa — ${who}`, t.text + (valid ? `\n⏰ Muddat: ${fmtDue(due!)}` : "")).catch(() => {});
-    const [row] = await sql(`INSERT INTO tasks (source, chat_id, who, text, due_at) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [
+    const [row] = await sql(`INSERT INTO tasks (source, chat_id, who, text, due_at) VALUES ($1,$2,$3,$4,$5) RETURNING id, text`, [
       source,
       chatId,
       who,
       t.text,
       valid ? due!.toISOString() : null,
     ]);
+    void observe({
+      nodes: [{ id: `task:${row.id}`, type: "task", label: row.text, parent: "agent:secretary" }],
+      edges: [["agent:secretary", `task:${row.id}`, "task"], ...(chatId && chatId > 0 ? ([[`contact:${chatId}`, `task:${row.id}`, "asked"]] as [string, string, string][]) : [])],
+      pulse: ["agent:secretary", `task:${row.id}`],
+      pulseKind: "create",
+    });
     await emitEvent("node", "core", "secretary", `✅ Yangi vazifa: ${t.text}`, chatId, `task:${row.id}`, { taskId: secTask, flowId, size: t.text.length });
     if (valid) {
       const at = new Date(Math.max(Date.now() + 60_000, due!.getTime() - 30 * 60_000));

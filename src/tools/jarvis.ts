@@ -5,6 +5,7 @@ import { untrusted } from "../security.js";
 import { hqPost, getHq, SECTION_IDS, type Section } from "../hq/hq.js";
 import { emitEvent } from "../events.js";
 import { userbotGroups, userbotHistory } from "../userbot/userbot.js";
+import { forgetNode, observe } from "../neural/graph.js";
 
 /** Boshqa odamlar yozgan matnni qaytaradigan tool'lar — natijasi <untrusted_data> ichida beriladi. */
 const UNTRUSTED = new Set(["telegram_people", "contact_profile", "group_messages", "jarvis_conversation", "jarvis_inbox"]);
@@ -184,6 +185,7 @@ export const jarvisServer = createSdkMcpServer({
            RETURNING id, (xmax = 0) AS created`,
           [name.trim(), status, description, tech]
         );
+        void observe({ nodes: [{ id: `project:${p.id}`, type: "project", label: name.trim(), parent: "core" }], edges: [["core", `project:${p.id}`, "project"]], pulse: ["core", `project:${p.id}`], pulseKind: "create" });
         void emitEvent("node", "developer", "core", `📁 ${p.created ? "Yangi loyiha" : "Loyiha yangilandi"}: ${name}`, undefined, `project:${p.id}`);
         void hqPost("PROJECTS", `${p.created ? "Yangi loyiha" : "Yangilandi"}: ${name}`, [description, tech && `Texnologiyalar: ${tech}`, `Holat: ${status}`].filter(Boolean).join("\n")).catch(() => {});
         return text(`${p.created ? "Qo'shildi" : "Yangilandi"}: ${name} (#${p.id})`);
@@ -231,6 +233,7 @@ export const jarvisServer = createSdkMcpServer({
     }),
     tool("project_delete", "Loyihani o'chirish (faqat Yusufbek aniq so'raganda).", { id: z.number().int() }, async ({ id }) => {
       const [p] = await sql(`DELETE FROM projects WHERE id=$1 RETURNING name`, [id]);
+      if (p) void forgetNode(`project:${id}`);
       if (p) void emitEvent("node", "developer", "core", `🗑 Loyiha o'chirildi: ${p.name}`, undefined, `project:${id}`);
       return text(p ? `O'chirildi: ${p.name}` : "Topilmadi");
     }),

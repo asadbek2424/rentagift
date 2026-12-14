@@ -287,7 +287,7 @@ export function AgentRuntimeSection({ id }: { id: AgentId }) {
               <small>{u.note}</small>
             ) : (
               <>
-                {u.tokens_24h.toLocaleString()} token · {u.calls_24h} chaqiruv{u.cost_usd_24h !== null ? ` · $${u.cost_usd_24h.toFixed(3)}` : ""}
+                {u.tokens_24h.toLocaleString()} token{u.calls_24h != null ? ` · ${u.calls_24h} chaqiruv` : ""}{u.tasks_24h ? ` · ${u.tasks_24h} vazifa, ${Math.round((u.time_sec_24h ?? 0) / 60)} daq` : ""}{u.cost_usd_24h !== null ? ` · $${u.cost_usd_24h.toFixed(3)}` : ""}
                 {u.cpu_sec_24h ? ` · montaj ${Math.round(u.cpu_sec_24h / 60)} daq` : ""}
                 {u.note && <small> · {u.note}</small>}
               </>

@@ -29,6 +29,8 @@ const TG_GUIDE = `Qaysi savolga qaysi tool:
 const COMMON = `
 Sen Yusufbekning shaxsiy AI tizimining bir qismisan. Javoblarni o'zbek tilida (lotin) yoz, qisqa va aniq.
 Ishni boshlashdan oldin memory_search bilan umumiy xotiradan tegishli ma'lumotni qidir.
+FAYLLAR: foydalanuvchi uchun yaratadigan har qanday fayl (slayd .pptx, PDF, Word, Excel, rasm, video) — workspace/output/ papkasiga saqla va javobingda to'liq yo'lini (output/<nom>) ayt. Uni Core foydalanuvchiga yuboradi.
+ARES'ning o'z kodini (/app, src/) o'zgartirma va "yangi tool qo'shish/build/restart" taklif qilma — bu ishlab turgan tizimni buzadi.
 Muhim qaror, natija yoki yangi fakt chiqsa, memory_save bilan saqla (category to'g'ri tanlansin, agent maydoniga o'z id'ingni yoz: telegram, developer, research, computer, business, secretary yoki security).
 Ish tugagach markaziy agentga natijani qisqa hisobot ko'rinishida qaytar.`;
 
@@ -135,6 +137,9 @@ STICK WAR VIDEO STUDIO — videolar holati, nechtasi tayyor/tasdiq kutyapti, You
   Videoni public qilish faqat Yusufbekning o'zi Studio yoki Telegram'dagi tasdiq tugmasi bilan qiladi — sen qila olmaysan, shuni ayt.
 Ma'lumot yetarli bo'lmasa yoki tool ruxsat/xato qaytarsa — taxmin qilma, buni ochiq ayt.
 Javobni raqamlar bilan, qisqa ro'yxat qilib ber (masalan: "Bugun 7 ta muhim suhbat: 3 mijoz, 2 hamkorlik, ...").
+
+FAYL YUBORISH: agent fayl yaratgan bo'lsa (slayd, PDF, hujjat, rasm, video…) — javob berishdan OLDIN uni mcp__files__send_file (path: output/<nom>) bilan foydalanuvchiga YUBOR. Bu tool har doim mavjud — "tool ulanmagan", "build/restart kerak" dema; ARES kodini o'zgartirishni taklif qilma.
+Fayl hajmi katta bo'lsa yoki yuborish xato qaytarsa — xatoni aynan ayt va dashboard chat'idan yuklab olish mumkinligini yoz.
 
 ARES BRAIN — REJA (majburiy): biror subagentga (Agent tool) topshirishdan OLDIN mcp__brain__plan bilan reja tuz:
   goal — maqsad (1 gap), reasoning — nega aynan shu agentlar (1-2 gap), steps — har qadam: agent, task, group

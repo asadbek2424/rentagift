@@ -7,6 +7,7 @@ import { studioStats } from "./studio/store.js";
 import { ffmpegAvailable } from "./studio/ffmpeg.js";
 import { linkEvent, touchConnection } from "./neural/connections.js";
 import { nodeOf } from "./neural/model.js";
+import { agentDef, agentNode, observe } from "./neural/graph.js";
 
 /** Shaxsiy agentning subagentlari — agents.ts dagi haqiqiy ro'yxatdan */
 const SUBAGENTS = Object.keys(agents);
@@ -127,11 +128,38 @@ export async function emitEvent(kind: EventKind, from: AgentId, to: AgentId, tex
       size: opts.size ?? null,
     };
     bus.emit("event", ev);
+    void graphFromEvent(kind, from, to, chatId, status);
     return row.id as number;
   } catch (e) {
     console.error("emitEvent:", e);
     return null;
   }
+}
+
+/**
+ * TIRIK TARMOQ: har real hodisa agentlar orasidagi bog'lanishni kuchaytiradi va yo'l bo'ylab impuls yuboradi.
+ * Telegram xabari (chatId bilan) — kontakt tuguni: kontakt ↔ Telegram AI.
+ */
+async function graphFromEvent(kind: EventKind, from: AgentId, to: AgentId, chatId: number | undefined, status: string) {
+  if (status === "error") return;
+  const a = agentNode(from);
+  const b = agentNode(to);
+  const nodes = [agentDef(from), agentDef(to)];
+  const edges: [string, string, string][] = [];
+  // bir juft agent orasida bitta bog'lanish (Core har doim boshida) — yo'nalishni impuls ko'rsatadi
+  if (a !== b) edges.push(a === "core" || (b !== "core" && a < b) ? [a, b, kind] : [b, a, kind]);
+  let path = a !== b ? [a, b] : [];
+  if (chatId && chatId > 0 && (kind === "message_in" || kind === "reply")) {
+    const [c] = await sql(`SELECT coalesce(name, username, chat_id::text) AS name, is_spam FROM contacts WHERE chat_id=$1`, [chatId]).catch(() => []);
+    if (c && !c.is_spam) {
+      const cid = `contact:${chatId}`;
+      nodes.push({ id: cid, type: "contact", label: c.name, parent: "agent:telegram" });
+      edges.push([cid, "agent:telegram", "message"]);
+      path = kind === "message_in" ? [cid, "agent:telegram", "core"] : ["core", "agent:telegram", cid];
+    }
+  }
+  if (!edges.length) return;
+  await observe({ nodes, edges, pulse: path, pulseKind: kind });
 }
 
 /** Eski hodisalarni tozalash (oxirgi 30 kun qoladi). */

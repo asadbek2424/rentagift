@@ -1,3 +1,5 @@
+import { GraphCard, GraphTimeline } from "./ui/GraphUi";
+import { CosmosControls, initCosmos } from "./ui/Cosmos";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Universe } from "./scene/Universe";
@@ -25,6 +27,8 @@ function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const locked = useStore((s) => s.link === "locked");
+  const cosmos = useStore((s) => s.cosmos);
+  useEffect(() => initCosmos(), []);
   return (
     <>
       <div className="stage">
@@ -33,11 +37,14 @@ function App() {
       {locked ? (
         <LockScreen />
       ) : (
-        <div className="hud">
+        <div className={`hud ${cosmos ? "cosmos" : ""}`}>
           <Header />
           <ActivityFeed />
           <Legend />
           <NodeCard />
+          <GraphCard />
+          <GraphTimeline />
+          <CosmosControls />
           <EventCard />
           <LinkCard />
           <DevPanel />

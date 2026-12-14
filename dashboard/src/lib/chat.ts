@@ -11,6 +11,7 @@ export type Step =
   | { t: "agent"; agent: AgentId; title: string; phase: "start" | "ok" | "error"; at: string }
   | { t: "tool"; id: string; agent: AgentId; by: AgentId; tool: string; name?: string; phase: "start" | "ok" | "error"; detail?: string; at: string }
   | { t: "perm"; title: string; state: "waiting" | "allowed" | "denied"; at: string }
+  | { t: "memory"; items: { id: string; title: string; category: string; action: string }[]; at: string }
   | { t: "verify"; ok: boolean; issues: string[]; retry: boolean; attempt: number; at: string }
   | { t: "plan"; goal: string; reasoning: string; steps: { agent: AgentId; task: string; group: number }[]; at: string };
 
@@ -242,7 +243,7 @@ export function applyChatEvent(ev: any) {
               ? steps.findIndex((x) => x.t === "tool" && x.id === st.id)
               : st.t === "perm"
                 ? steps.findIndex((x) => x.t === "perm" && x.title === st.title && x.state === "waiting")
-                : st.t === "plan" || st.t === "verify"
+                : st.t === "plan" || st.t === "verify" || st.t === "memory"
                   ? steps.findIndex((x) => x.t === st.t)
                   : -1;
         if (j >= 0) steps[j] = st;
@@ -250,6 +251,10 @@ export function applyChatEvent(ev: any) {
         m.steps = steps;
         break;
       }
+      case "file":
+        // agent yaratgan fayl — javobga biriktirildi
+        if (!m.attachments.some((a) => a.path === ev.attachment.path)) m.attachments = [...m.attachments, ev.attachment as Attachment];
+        break;
       case "final":
         if (!m.live) fx.down = performance.now();
         m.content = ev.content;

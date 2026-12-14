@@ -5,11 +5,9 @@ import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
 import * as THREE from "three";
 import { AGENTS, AGENT_MAP } from "../lib/agents";
 import { getState, setState, useStore } from "../lib/store";
-import { Background } from "./Background";
 import { AgentNode } from "./AgentNode";
 import { AgentLinks, Pulses } from "./Links";
-import { RealNodes } from "./RealNodes";
-import { EnergyNetwork } from "./EnergyNetwork";
+import { LivingGraph } from "./LivingGraph";
 import { CoreProjector } from "./coreScreen";
 import { ToolNodes } from "./ToolNodes";
 import { CoreCrystal } from "./CoreCrystal";
@@ -150,15 +148,13 @@ export function Universe() {
       <CameraRig />
       <FpsMeter />
       <DevSceneHook />
-      <Background low={low} />
-      <EnergyNetwork low={low} />
+      <LivingGraph low={low} />
       <CoreCrystal />
       <CoreProjector />
       {AGENTS.filter((a) => a.id !== "core").map((a) => (
         <AgentNode key={a.id} agent={a} />
       ))}
       <ToolNodes />
-      <RealNodes />
       <AgentLinks />
       <Pulses />
       {/* Bloom: energiya tolalari va tugunlar porlaydi (reference'dagi elektr-ko'k nur) */}

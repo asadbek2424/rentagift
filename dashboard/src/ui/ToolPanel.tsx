@@ -1,3 +1,6 @@
+import { call } from "../lib/api";
+import { useEffect, useState } from "react";
+import { graph, TYPE_INFO } from "../lib/graph";
 import { AnimatePresence, motion } from "framer-motion";
 import { AGENT_MAP, type AgentId } from "../lib/agents";
 import { setState, toolKey, useStore, type ToolInfo } from "../lib/store";
@@ -91,6 +94,10 @@ export function ToolPanel() {
             {t.last_error && <p className="reason">Oxirgi xato: {t.last_error}</p>}
           </section>
 
+          <ToolHealth services={t.services ?? []} />
+
+          <ToolCalls agent={t.agent} tool={t.tool} calls={t.calls} />
+
           <section>
             <h3>Ruxsat</h3>
             <p className="note">{t.policy}</p>
@@ -110,6 +117,77 @@ export function ToolPanel() {
         </motion.aside>
       )}
     </AnimatePresence>
+  );
+}
+
+type CallRow = { id: number; name: string; by_agent: string; status: string; input: string | null; result: string | null; duration_ms: number | null; started_at: string };
+type Touched = { id: string; type: string; label: string; kind: string; hits: number; last_at: string };
+const KIND_LABEL: Record<string, string> = { read: "o'qidi", write: "yozdi", send: "yubordi", fetch: "ochdi", found: "topdi", save: "saqladi", edit: "ishladi", via: "orqali ishlaydi" };
+const dur = (ms: number | null) => (ms == null ? "" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+/** Tool'ning oxirgi real chaqiruvlari (kirish → natija) va tarmoqda nimalarga tekkani — hammasi bazadan */
+function ToolCalls({ agent, tool, calls }: { agent: string; tool: string; calls: number }) {
+  const [d, setD] = useState<{ calls: CallRow[]; touched: Touched[] } | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
+  useEffect(() => {
+    call<{ calls: CallRow[]; touched: Touched[] }>("GET", `/api/neural/tools/${agent}/${encodeURIComponent(tool)}/calls`).then(setD, () => setD({ calls: [], touched: [] }));
+  }, [agent, tool, calls]);
+  if (!d) return null;
+  return (
+    <>
+      {d.touched.length > 0 && (
+        <section>
+          <h3>Nimalarga tegdi (tarmoqda)</h3>
+          <ul className="tc-touch">
+            {d.touched.map((x) => (
+              <li key={x.id} onClick={() => graph.nodes.has(x.id) && setState({ selectedGraph: x.id, selectedTool: null })} style={{ ["--c" as any]: TYPE_INFO[x.type as keyof typeof TYPE_INFO]?.color }}>
+                <i />
+                <span className="t">{x.label}</span>
+                <span className="k">
+                  {KIND_LABEL[x.kind] ?? x.kind} · {x.hits}×
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section>
+        <h3>Oxirgi chaqiruvlar</h3>
+        {!d.calls.length ? (
+          <p className="empty">Jurnal yangi — keyingi chaqiruvdan boshlab shu yerda ko'rinadi.</p>
+        ) : (
+          <ul className="tc-list">
+            {d.calls.map((c) => (
+              <li key={c.id} className={`tc tc-${c.status}`} onClick={() => setOpen(open === c.id ? null : c.id)}>
+                <div className="tc-top">
+                  <span className="st">{c.status === "ok" ? "✓" : c.status === "error" ? "✗" : c.status === "running" ? "…" : "–"}</span>
+                  <b>{c.name}</b>
+                  <span className="by">{AGENT_MAP[c.by_agent as AgentId]?.name ?? c.by_agent}</span>
+                  <span className="d">{dur(c.duration_ms)}</span>
+                  <time>{timeAgo(c.started_at)}</time>
+                </div>
+                {open === c.id && (
+                  <div className="tc-body">
+                    {c.input && (
+                      <>
+                        <small>Kirish</small>
+                        <pre>{c.input}</pre>
+                      </>
+                    )}
+                    {c.result && (
+                      <>
+                        <small>Natija</small>
+                        <pre>{c.result}</pre>
+                      </>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
   );
 }
 
@@ -139,6 +217,56 @@ export function AgentTools({ id }: { id: AgentId }) {
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+const HS: Record<string, [string, string]> = { ok: ["ulangan", "ok"], warn: ["diqqat", "warn"], down: ["ishlamayapti", "bad"], off: ["sozlanmagan", "off"] };
+/** Tool haqiqatan ulanganmi: bog'liq xizmatlarning real tekshiruvi + "Tekshirish" (darhol qayta tekshirish) */
+function ToolHealth({ services }: { services: string[] }) {
+  const health = useStore((s) => s.health);
+  const labels = useStore((s) => s.healthLabels);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!services.length) return null;
+  const check = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      for (const s of services) await call("POST", "/api/neural/health/check", { service: s });
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section>
+      <h3>Ulanish (real tekshiruv)</h3>
+      <ul className="hlist">
+        {services.map((s) => {
+          const h = health[s];
+          const [label, cls] = h ? HS[h.state] : ["tekshirilmoqda", "off"];
+          return (
+            <li key={s} className={`h-${cls}`}>
+              <span className="hst">{label}</span>
+              <div>
+                <b>{labels[s] ?? s}</b>
+                <small>
+                  {h?.detail ?? "—"}
+                  {h?.latency_ms != null ? ` · ${h.latency_ms} ms` : ""}
+                  {h ? ` · ${timeAgo(h.checked_at)}` : ""}
+                </small>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <button className="sw-btn" onClick={check} disabled={busy}>
+        <Icon path={IC.refresh} size={15} />
+        {busy ? "Tekshirilmoqda…" : "Hozir tekshirish"}
+      </button>
+      {err && <p className="err">{err}</p>}
     </section>
   );
 }

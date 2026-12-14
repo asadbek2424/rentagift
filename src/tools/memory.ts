@@ -1,10 +1,11 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
+import { forgetNode, observeMemory } from "../neural/graph.js";
 
 /** Shared Memory — barcha agentlar uchun umumiy xotira (Postgres: memory jadvali). */
 
-const CATEGORIES = ["project", "decision", "instruction", "history", "fact"] as const;
+const CATEGORIES = ["project", "decision", "instruction", "task", "history", "fact"] as const;
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -31,7 +32,7 @@ export const memoryServer = createSdkMcpServer({
         content: z.string(),
         tags: z.array(z.string()).optional(),
         id: z.string().optional(),
-        agent: z.enum(["core", "developer", "research", "computer", "business", "secretary", "security"]).optional().describe("Yozuvni saqlayotgan agent (o'z id'ing)"),
+        agent: z.enum(["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory"]).optional().describe("Yozuvni saqlayotgan agent (o'z id'ing)"),
       },
       async (a) => {
         if (a.id) {
@@ -40,13 +41,17 @@ export const memoryServer = createSdkMcpServer({
              WHERE id=$1 RETURNING id`,
             [a.id, a.category, a.title, a.content, a.tags ?? null, a.agent ?? null]
           );
-          if (r.length) return text(`Yangilandi: ${a.id}`);
+          if (r.length) {
+            void observeMemory({ id: a.id, title: a.title, content: a.content, tags: a.tags, agent: a.agent });
+            return text(`Yangilandi: ${a.id}`);
+          }
         }
         const id = newId();
         await sql(
           `INSERT INTO memory (id, category, title, content, tags, agent_id) VALUES ($1,$2,$3,$4,$5,$6)`,
           [id, a.category, a.title, a.content, a.tags ?? [], a.agent ?? null]
         );
+        void observeMemory({ id, title: a.title, content: a.content, tags: a.tags, agent: a.agent });
         return text(`Saqlandi: ${id}`);
       }
     ),
@@ -88,6 +93,7 @@ export const memoryServer = createSdkMcpServer({
       { id: z.string() },
       async ({ id }) => {
         const r = await sql(`DELETE FROM memory WHERE id=$1 RETURNING id`, [id]);
+        if (r.length) void forgetNode(`memory:${id}`);
         return text(r.length ? "O'chirildi." : "Topilmadi.");
       }
     ),

@@ -3,6 +3,7 @@
  * (job + job_state), shuning uchun Railway qayta ishga tushsa ham ish yo'qolmaydi.
  */
 import { sql } from "../db.js";
+import { observe } from "../neural/graph.js";
 
 export type VideoStatus =
   | "receiving" // fayl yuklanmoqda (sayt yoki Telegram)
@@ -207,6 +208,7 @@ export async function createVideo(o: {
      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
     [o.name.slice(0, 200), o.source, o.srcName.slice(0, 200), o.srcSize, o.tgChatId ?? null, o.tgMsgId ?? null, o.status ?? "receiving"]
   );
+  void observe({ nodes: [{ id: `video:${r.id}`, type: "video", label: o.name, parent: "agent:studio" }], edges: [["agent:studio", `video:${r.id}`, "edit"]], pulse: ["agent:studio", `video:${r.id}`], pulseKind: "create" });
   return r.id as number;
 }
 

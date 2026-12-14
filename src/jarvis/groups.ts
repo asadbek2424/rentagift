@@ -10,6 +10,7 @@ import { handleAbuse } from "./abuse.js";
 import { logError } from "../usage.js";
 import { beginTask, endTask } from "../neural/runtime.js";
 import { ARES_STYLE, NO_INTRO_RULE, withIntro, NOTICE_TEXT, NOTICE_HOURS } from "./style.js";
+import { observe } from "../neural/graph.js";
 
 /**
  * ARES guruhlarda (bot guruhga qo'shiladi; Business ulanish guruhlarda ishlamaydi).
@@ -331,6 +332,7 @@ async function handleTrigger(
 
     opTask = await beginTask("telegram", "group_mention", `👥 ${chat.title}: ${fromName}`, { flowId, ref: `group:${chat.id}` });
     void emitEvent("message_in", "telegram", "core", `👥 ${chat.title}: ${fromName}: ${text}`, undefined, undefined, { flowId, taskId: opTask, size: Buffer.byteLength(text) });
+    void observe({ nodes: [{ id: `group:${chat.id}`, type: "group", label: chat.title ?? String(chat.id), parent: "agent:telegram" }], edges: [[`group:${chat.id}`, "agent:telegram", "message"]], pulse: [`group:${chat.id}`, "agent:telegram", "core"], pulseKind: "message_in" });
     emitScene("message_received", "telegram", { chatId: chat.id });
     const context = (
       await sql(`SELECT from_name, text FROM group_messages WHERE chat_id=$1 ORDER BY id DESC LIMIT 15`, [chat.id])
