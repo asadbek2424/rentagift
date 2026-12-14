@@ -14,7 +14,7 @@ import { errorAgent, errorNode } from "./universe.js";
 const PRICE_IN = Number(process.env.PRICE_INPUT_PER_MTOK ?? NaN);
 const PRICE_OUT = Number(process.env.PRICE_OUTPUT_PER_MTOK ?? NaN);
 
-export type UsageSource = "telegram" | "group" | "digest" | "report" | "agent" | "mail" | "studio";
+export type UsageSource = "telegram" | "group" | "digest" | "report" | "agent" | "mail" | "studio" | "mind";
 
 export async function recordUsage(o: {
   source: UsageSource;

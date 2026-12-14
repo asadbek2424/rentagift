@@ -57,6 +57,7 @@ export function CosmosControls() {
   useGraphVersion();
   const cosmos = useStore((s) => s.cosmos);
   const chatOpen = useStore((s) => s.chatOpen);
+  const drawer = useStore((s) => s.drawer);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -95,7 +96,7 @@ export function CosmosControls() {
     inp.current?.blur();
   };
 
-  if (chatOpen) return null;
+  if (chatOpen || (drawer && !cosmos)) return null; // ochiq oyna ustiga chiqmasin
   return (
     <div className={`cosmos-bar ${cosmos ? "on" : ""}`}>
       <div className={`gsearch ${open || q ? "open" : ""}`}>

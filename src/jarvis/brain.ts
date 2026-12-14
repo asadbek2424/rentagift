@@ -209,7 +209,7 @@ async function viaApi<T>(system: string, user: string, schema: object, source: U
 }
 
 /** Pro obuna orqali (Agent SDK). Hech qanday tool yo'q — faqat matn tahlili. */
-async function viaSubscription<T>(system: string, user: string, schema: object, source: UsageSource, images: ImageBlock[] = []): Promise<T> {
+async function viaSubscription<T>(system: string, user: string, schema: object, source: UsageSource, images: ImageBlock[] = [], model = DRAFT_MODEL): Promise<T> {
   const env: Record<string, string | undefined> = { ...process.env, ANTHROPIC_API_KEY: undefined };
   let out: T | null = null;
   let error = "";
@@ -226,7 +226,7 @@ async function viaSubscription<T>(system: string, user: string, schema: object, 
   for await (const msg of query({
     prompt: prompt as any,
     options: {
-      model: DRAFT_MODEL,
+      model,
       systemPrompt: system,
       tools: [],
       settingSources: [],
@@ -240,7 +240,7 @@ async function viaSubscription<T>(system: string, user: string, schema: object, 
       void recordUsage({
         source,
         via: "pro",
-        model: DRAFT_MODEL,
+        model,
         input: (msg as any).usage?.input_tokens,
         output: (msg as any).usage?.output_tokens,
         costUsd: (msg as any).total_cost_usd ?? null,
@@ -267,6 +267,14 @@ export async function askStructured<T>(
   if (client) return viaApi<T>(system, user, schema, source, images);
   if (!hasSubscription) throw new Error("CLAUDE_CODE_OAUTH_TOKEN ham, API key ham yo'q");
   return viaSubscription<T>(system, user, schema, source, images);
+}
+
+/** ARES ONG: egasining Claude obunasi orqali (bo'lmasa API kaliti) — kuchliroq model bilan fikrlash */
+export const MIND_MODEL = process.env.MIND_MODEL ?? "claude-sonnet-5-5";
+export async function askMind<T>(system: string, user: string, schema: object): Promise<T> {
+  if (hasSubscription) return viaSubscription<T>(system, user, schema, "mind", [], MIND_MODEL);
+  if (client) return viaApi<T>(system, user, schema, "mind");
+  throw new Error("CLAUDE_CODE_OAUTH_TOKEN ham, API key ham yo'q");
 }
 
 function tryParse(text: string): unknown | null {

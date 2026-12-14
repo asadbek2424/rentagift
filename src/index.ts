@@ -20,6 +20,7 @@ import { migrateChat, registerChat } from "./chat/chat.js";
 import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
 import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
+import { migrateMind, registerMindApi, startMind } from "./mind/mind.js";
 import { migrateGraph } from "./neural/graph.js";
 import { registerHealthApi, startHealth } from "./neural/health.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
@@ -77,6 +78,7 @@ await migrateTools();
 await migrateChat();
 await migrateMemoryEngine();
 await migrateAudit();
+await migrateMind();
 await migrateGraph(); // TIRIK TARMOQ (birinchi marta — bazadagi tarixdan tiklanadi)
 console.log("🗄  Baza tayyor");
 startServer();
@@ -97,6 +99,29 @@ registerMemoryApi(); // ARES MEMORY oynasi
 registerHealthApi(bot, api); // TIRIK TARMOQ: tool'lar haqiqiy tekshiruvi
 startHealth(bot);
 registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
+registerMindApi(); // ARES ONG: kundalik, maqsadlar, reja
+// ARES ONG: kuniga belgilangan vaqtda o'zi fikrlaydi; rejaga BITTA ruxsat — Core butun rejani qayta so'ramasdan bajaradi
+startMind({
+  bot,
+  ownerId: OWNER_ID,
+  runApproved: async (prompt) => {
+    let out = "";
+    const base = telegramSink(OWNER_ID);
+    const job = core.enqueue(prompt, {
+      ...base,
+      preApproved: true,
+      // ONG rejasi alohida suhbatda — egasining asosiy suhbat konteksti aralashmaydi
+      getSession: async () => null,
+      saveSession: async () => {},
+      onFinal: async (text, ok) => {
+        out = text;
+        await base.onFinal(`🧠 ONG rejasi bo'yicha hisobot:\n\n${text}`, ok);
+      },
+    });
+    await job.done;
+    return out;
+  },
+});
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
@@ -177,6 +202,7 @@ bot.on("message:text", async (ctx) => {
 function enqueue(chatId: number, text: string) {
   core.enqueue(text, telegramSink(chatId));
 }
+
 
 const AGENT_NAMES: Record<string, string> = {
   developer: "💻 Developer AI",
@@ -269,6 +295,7 @@ await bot.api.setMyCommands([
   { command: "dashboard", description: "3D ARES Universe havolasi" },
   { command: "settings", description: "Javob qoidalari va sozlamalar" },
   { command: "report", description: "Kunlik hisobot (hozir)" },
+  { command: "ong", description: "🧠 ARES ONG: hozir o'ylab, reja tuzsin" },
   { command: "groups", description: "Guruhlar va rejimlar" },
   { command: "userbot", description: "Bot qo'shilmagan guruhlar (akkauntingiz orqali)" },
   { command: "summary", description: "Guruh xulosasi" },

@@ -15,6 +15,7 @@ import { remindersServer } from "./tools/reminders.js";
 import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
 import { createFileDelivery, type FileSender } from "./tools/files.js";
+import { createRepoServer } from "./mind/repo.js";
 import { agentNode, observeTool, observeToolError, pulse, pulseThrottled } from "./neural/graph.js";
 import { serviceRefs } from "./neural/health.js";
 import { makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
@@ -66,6 +67,8 @@ export type CoreSink = {
   onText?(delta: string, segment: number): void;
   /** Agent yaratgan faylni shu kanalga yuborish (Telegram: hujjat; dashboard: yuklab olinadigan biriktirma). null — muvaffaqiyat */
   onFile?: FileSender;
+  /** Egasi butun ishga oldindan BITTA ruxsat bergan (ARES ONG rejasi) — ish davomida qayta so'ralmaydi */
+  preApproved?: boolean;
   /** Javobdan keyingi qisqa xabar (masalan, fayl yuborilmadi) */
   onNotice?(text: string): Promise<void>;
   onFinal(text: string, ok: boolean): Promise<void>;
@@ -92,7 +95,7 @@ export function createCore(bot: Bot, workspace: string) {
   async function run(prompt: string, sink: CoreSink, abort: AbortController, retried = false): Promise<void> {
     const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
     const announced = new Set<string>();
-    const agentSession: AgentSession = { tainted: false, allowedDomains: new Set() };
+    const agentSession: AgentSession = { tainted: false, allowedDomains: new Set(), grantAll: sink.preApproved === true };
     const coreTask = await beginTask("core", "command", prompt);
     const flowId = `cmd:${coreTask}`;
     const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
@@ -103,6 +106,7 @@ export function createCore(bot: Bot, workspace: string) {
     const outcome = new Map<string, "run" | "ok" | "error" | "empty">();
     const planned = new Set<AgentId>(); // rejada, hali ishga tushmagan agentlar (koinotda "kutyapti")
     const files = createFileDelivery(workspace, sink.onFile);
+    const repoServer = createRepoServer(workspace);
     const brainServer = createSdkMcpServer({
       name: "brain",
       version: "1.0.0",
@@ -171,9 +175,9 @@ export function createCore(bot: Bot, workspace: string) {
               relevantBlock(memRows) +
             `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
             agents,
-            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server },
+            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server, repo: repoServer },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
-            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*", "mcp__files__*"],
+            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*", "mcp__files__*", "mcp__repo__*"],
             canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {
               onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
               onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),

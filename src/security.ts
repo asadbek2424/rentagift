@@ -16,6 +16,7 @@ const SECRET_KEYS = [
   "PGPASSWORD",
   "TG_SESSION",
   "TG_API_HASH",
+  "GITHUB_TOKEN",
 ];
 
 const PATTERNS: [RegExp, string][] = [

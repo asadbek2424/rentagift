@@ -92,7 +92,7 @@ async function offlineReason(agent: string): Promise<string | null> {
 
 /** ai_usage.source → agent (resurs sarfi) */
 const USAGE_SOURCES: Record<string, string[]> = {
-  core: ["agent"],
+  core: ["agent", "mind"],
   telegram: ["telegram", "group", "digest", "report"],
   secretary: ["mail"],
   studio: ["studio"],

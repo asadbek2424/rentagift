@@ -74,6 +74,7 @@ export function ownerOf(actor: AgentId, toolId: string): AgentId {
   if (toolId === "jarvis") return "telegram";
   if (toolId.startsWith("reminder_")) return "secretary";
   if (toolId.startsWith("studio_")) return "studio";
+  if (toolId.startsWith("repo_")) return "developer";
   return actor;
 }
 
