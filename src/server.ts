@@ -79,6 +79,13 @@ export function sharePublicFile(file: string, ttlMs: number): string | null {
   return `${base}/pub/${t}/${encodeURIComponent(path.basename(file))}`;
 }
 
+/** GitHub webhook (xom tana — HMAC tekshiruvi uchun) */
+type GhHook = (raw: Buffer, headers: http.IncomingHttpHeaders) => Promise<number>;
+let ghHook: GhHook | null = null;
+export function setGithubWebhook(fn: GhHook) {
+  ghHook = fn;
+}
+
 /** Kirish hodisalari haqida egasiga xabar (index.ts o'rnatadi — Telegram) */
 type AuthNotifier = (kind: "login" | "fail" | "locked", from: { ip: string; ua: string }) => Promise<void>;
 let authNotifier: AuthNotifier | null = null;
@@ -169,6 +176,18 @@ export function startServer() {
       const p = url.pathname;
 
       if (p === "/health") return send(res, 200, "ok", "text/plain");
+      if (p === "/github/webhook" && req.method === "POST") {
+        if (!ghHook) return send(res, 404, "{}");
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const c of req) {
+          size += (c as Buffer).length;
+          if (size > 2 * 1024 * 1024) return send(res, 413, "{}");
+          chunks.push(c as Buffer);
+        }
+        const code = await ghHook(Buffer.concat(chunks), req.headers).catch((e) => (console.error("GitHub webhook:", e), 500));
+        return send(res, code, "{}");
+      }
       if (p.startsWith("/pub/") && req.method === "GET") {
         const t = p.split("/")[2] ?? "";
         const f = publicFiles.get(t);

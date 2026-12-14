@@ -23,6 +23,8 @@ import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
 import { migrateMind, registerMindApi, startMind } from "./mind/mind.js";
 import { migrateSocial, registerSocial } from "./tools/social.js";
 import { startOpsMonitor } from "./tools/ops.js";
+import { migrateGithub, registerGithubBot, registerGithubHttp } from "./github/app.js";
+import { getDefaultRepo, migrateDevChannel, registerDevChannel, setDefaultRepo } from "./github/devchannel.js";
 import { registerLegalPages } from "./legal.js";
 import { migrateGraph } from "./neural/graph.js";
 import { registerHealthApi, startHealth } from "./neural/health.js";
@@ -83,6 +85,8 @@ await migrateMemoryEngine();
 await migrateAudit();
 await migrateMind();
 await migrateSocial();
+await migrateGithub();
+await migrateDevChannel();
 await migrateGraph(); // TIRIK TARMOQ (birinchi marta — bazadagi tarixdan tiklanadi)
 console.log("🗄  Baza tayyor");
 startServer();
@@ -131,7 +135,27 @@ startMind({
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
+registerGithubHttp(); // /github/setup, /github/manifest, /github/installed, /github/webhook (HMAC)
+registerGithubBot(bot, OWNER_ID, { setDefault: setDefaultRepo, getDefault: getDefaultRepo });
 registerSocial(bot, OWNER_ID); // Social Media AI: kanallar ro'yxati (keyingi handlerlarga o'tkazadi) + post tasdiqlari
+// KOD KANALI: #site/#bot/#design @akk/repo → Planner → Developer → Critic → PR → [Merge] [Bekor]
+registerDevChannel(bot, OWNER_ID, WORKSPACE, async (job, prompt, ghServer) => {
+  let out = { text: "", ok: false };
+  const j = core.enqueue(prompt, {
+    source: "telegram",
+    approvalChatId: OWNER_ID,
+    getSession: async () => null, // har vazifa — alohida suhbat
+    saveSession: async () => {},
+    preApproved: true, // buyruqni egasi o'zi bergan; xavfli buyruqlar (tarmoq, kalitlar) baribir so'raladi
+    timeoutMs: 30 * 60_000,
+    mcp: { servers: { gh: ghServer }, allow: ["mcp__gh__*"] },
+    extraSystem: `Bu kod kanali vazifasi #${job.id} (${job.repo}). Faqat mcp__gh__ tool'lari bilan shu repo'da ishla.`,
+    onFinal: async (text, ok) => void (out = { text, ok }),
+    onError: async (msg) => void (out = { text: msg, ok: false }),
+  });
+  await j.done;
+  return out;
+});
 registerStudioEarly(bot); // Studio kanali — HQ'dan oldin (yangi kanal HQ deb olinib qolmasin)
 registerHq(bot, (chatId, text) => enqueue(chatId, text)); // HQ kanal + boshqaruv guruhi (oddiy guruhlardan oldin)
 registerGroups(bot);
@@ -367,6 +391,9 @@ await bot.api.setMyCommands([
   { command: "dashboard", description: "3D ARES Universe havolasi" },
   { command: "settings", description: "Javob qoidalari va sozlamalar" },
   { command: "report", description: "Kunlik hisobot (hozir)" },
+  { command: "github_add", description: "🐙 GitHub akkaunt ulash" },
+  { command: "github_list", description: "🐙 Ulangan GitHub akkauntlar" },
+  { command: "devkanal", description: "🛠 Kod kanalini ulash" },
   { command: "parol", description: "🔑 Dashboard parolini o'rnatish/almashtirish" },
   { command: "kod", description: "🔐 Dashboard kirish kodi (5 daqiqa)" },
   { command: "ong", description: "🧠 ARES ONG: hozir o'ylab, reja tuzsin" },

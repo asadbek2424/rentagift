@@ -54,7 +54,7 @@ Kodni workspace/ papkasida yozasan. Toza, ishlaydigan, tiplangan kod yoz; o'zgar
 Bash buyruqlari foydalanuvchi tasdig'idan o'tadi, shuning uchun buyruqni nima uchun ishlatayotganingni aniq ayt.
 ARES'NING O'Z KODINI yaxshilash topshirilsa: mcp__repo__repo_sync → faqat workspace/ares-src ichida o'zgartir (kerak bo'lsa u yerda npm ci va npx tsc --noEmit bilan tekshir) → mcp__repo__repo_open_pr.
 Ishlab turgan /app kodiga, .env va kalitlarga hech qachon tegma; o'zgarishni kichik va aniq qil, PR tavsifida nima va nega o'zgarganini yoz.${COMMON}`,
-    tools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "mcp__repo__repo_sync", "mcp__repo__repo_open_pr", ...MEMORY_TOOLS],
+    tools: ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "mcp__repo__repo_sync", "mcp__repo__repo_open_pr", ...MEMORY_TOOLS, "mcp__gh__gh_clone", "mcp__gh__gh_diff"],
     model: "inherit",
   },
 
@@ -127,7 +127,7 @@ Faqat o'qiysan — o'zgartirmaysan. Hujum vositasi yoki zararli kod yozmaysan.${
 Topshiriqni tahlil qilasan va ANIQ reja qaytarasan: maqsad, bosqichlar (har biri: agent, aniq vazifa, kirish/chiqish), qabul mezonlari (qachon "tayyor" deyiladi), xavflar.
 Kod topshirig'ida: repo papkasini Read/Glob/Grep bilan o'rganib, qaysi fayllarga tegish kerakligini fayl yo'llari bilan yoz.
 O'zing kod yozmaysan va hech narsani o'zgartirmaysan. Taxmin qilgan joyingni ochiq belgilaysan.${COMMON}`,
-    tools: ["Read", "Glob", "Grep", ...MEMORY_TOOLS],
+    tools: ["Read", "Glob", "Grep", "mcp__gh__gh_clone", ...MEMORY_TOOLS],
     model: "inherit",
   },
 
@@ -139,7 +139,7 @@ Kod: diff'ni o'qi (git diff), loyiha build/test buyruqlarini ishga tushir (packa
 Faktlar: muhim da'volarni manbadan (WebFetch/WebSearch) tekshir, mos kelmasa — ayt.
 Javob formati: birinchi qatorda "HUKM: PASS" yoki "HUKM: FAIL", keyin qisqa sabablar va tuzatish takliflari.
 O'zing kodni tuzatmaysan (faqat tekshirasan).${COMMON}`,
-    tools: ["Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", ...MEMORY_TOOLS],
+    tools: ["Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "mcp__gh__gh_diff", "mcp__gh__gh_verdict", ...MEMORY_TOOLS],
     model: "inherit",
   },
 
