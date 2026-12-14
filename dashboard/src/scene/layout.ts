@@ -98,6 +98,14 @@ export function density3(x: number, y: number, z: number) {
 }
 
 /** Agent sharlari: AYNAN ellips perimetrida, burchaklar bo'yicha teng (45°), tepa/past ustundan chetda */
+/** DUMALOQ TARTIB: agentlar ARES yadrosi atrofida bitta aylanada (orbita), hamma narsa chegara doirasi ichida */
+export const ORBIT_R = SPHERE_R * 0.77;
+export const BOUND_R = SPHERE_R * 1.13;
+export function ringPoint(deg: number): [number, number, number] {
+  const t = (deg * Math.PI) / 180;
+  return [Math.cos(t) * ORBIT_R, Math.sin(t) * ORBIT_R, 0];
+}
+
 export function perimeterPoint(deg: number, inset = 0.97, z = 0): [number, number, number] {
   const t = (deg * Math.PI) / 180;
   const k = boundary(t) * inset;
