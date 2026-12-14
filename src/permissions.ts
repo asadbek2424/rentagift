@@ -75,6 +75,68 @@ export function isReadOnly(cmd: string, ws: string): boolean {
   return true;
 }
 
+/**
+ * Ochiq internetdan FAQAT YUKLAB OLISH (curl/wget GET → workspace ichidagi faylga) — ruxsat so'ralmaydi.
+ * Tashqariga hech narsa yuborilmaydi: -d/--data/-F/-T/upload/-X/-u/cookie/config/sarlavha bayroqlari, o'zgaruvchilar,
+ * ichki tarmoq manzillari va workspace'dan tashqariga yozish — taqiqlangan (bunday buyruqlar avvalgidek so'raladi).
+ * Ruxsat etilgan qo'shimcha bo'laklar: mkdir -p <ws ichida>, va faqat o'qiydigan buyruqlar (ls, file, stat…).
+ */
+const PRIVATE_HOST = /^(localhost|.*\.(internal|local)|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|\[(::1|f[cd]|fe80))/i;
+export function isSafeDownload(cmd: string, ws: string): boolean {
+  if (/[`<>|]|\$|\\\n/.test(cmd.replace(/2>&1|2>\/dev\/null|>\s*\/dev\/null/g, ""))) return false;
+  let downloads = 0;
+  for (const seg of cmd.split(/&&|;/).map((x) => x.trim()).filter(Boolean)) {
+    const parts = seg.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+    const args = parts.map((a) => a.replace(/^['"]|['"]$/g, ""));
+    const bin = args[0];
+    const inWs = (p: string) => {
+      const rp = realish(path.isAbsolute(p) ? p : path.join(ws, p));
+      return (rp === ws || rp.startsWith(ws + path.sep)) && !p.includes("..");
+    };
+    if (bin === "mkdir") {
+      if (!args.slice(1).every((a) => a === "-p" || inWs(a))) return false;
+      continue;
+    }
+    if (bin === "cd") {
+      if (args.length !== 2 || !inWs(args[1])) return false;
+      continue;
+    }
+    if (bin === "curl" || bin === "wget") {
+      const urls = args.filter((a) => /^https?:\/\//i.test(a));
+      if (urls.length !== 1) return false;
+      let host = "";
+      try {
+        host = new URL(urls[0]).hostname;
+      } catch {
+        return false;
+      }
+      if (PRIVATE_HOST.test(host) || /^\d+$/.test(host)) return false;
+      let out = "";
+      for (let i = 1; i < args.length; i++) {
+        const a = args[i];
+        if (a === urls[0]) continue;
+        if (bin === "curl") {
+          if (a === "-o" || a === "--output") { out = args[++i] ?? ""; continue; }
+          if (a === "-A" || a === "--user-agent" || a === "--max-time" || a === "-m" || a === "--retry") { i++; continue; }
+          if (/^-[sSLfI]+$/.test(a) || ["--silent", "--location", "--fail", "--compressed", "--show-error"].includes(a)) continue;
+          return false; // boshqa har qanday bayroq (-d, -F, -T, -X, -H, -u, -b, -K, …) — so'raladi
+        } else {
+          if (a === "-O" || a === "--output-document") { out = args[++i] ?? ""; continue; }
+          if (a.startsWith("--output-document=")) { out = a.slice(18); continue; }
+          if (a === "-U" || a === "--user-agent" || a === "-T" || a === "--timeout" || a === "-t" || a === "--tries") { i++; continue; }
+          if (/^-[qnc]+$/.test(a) || ["--quiet", "--no-verbose", "--continue"].includes(a)) continue;
+          return false;
+        }
+      }
+      if (!out || !inWs(out)) return false;
+      downloads++;
+      continue;
+    }
+    if (!isReadOnly(seg, ws)) return false;
+  }
+  return downloads > 0;
+}
+
 const HARD_DENY = [
   /^\/proc(\/|$)/,
   /^\/sys(\/|$)/,
@@ -205,7 +267,8 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
       } catch {
         return { behavior: "deny", message: "Noto'g'ri URL" };
       }
-      if (!session.tainted || session.allowedDomains.has(host)) return { behavior: "allow" };
+      // Ochiq internet sahifasini o'qish — ruxsat so'ralmaydi; faqat ichki tarmoq manzili bo'lsa so'raladi
+      if (!session.tainted || session.allowedDomains.has(host) || !PRIVATE_HOST.test(host.replace(/:\d+$/, ""))) return { behavior: "allow" };
       if (session.grantAll) return autoAllow(toolName, host);
       const a = await ask(hooks, bot, chatId, `🌐 WebFetch ruxsat so'rayapti:`, `${input.url}` + taintNote(), signal, true);
       if (a === "domain") session.allowedDomains.add(host);
@@ -216,6 +279,10 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
     const cmd = toolName === "Bash" ? String(input.command ?? "") : "";
     const risky = toolName === "Bash" ? riskyReason(cmd) : null;
     if (toolName === "Bash" && isReadOnly(cmd, ws)) return { behavior: "allow" }; // faqat o'qiydi — so'ralmaydi
+    if (toolName === "Bash" && isSafeDownload(cmd, ws)) {
+      audit("permission", "Bash — internetdan yuklab olish (avtomatik)", { decision: "avto", detail: cmd.slice(0, 300) });
+      return { behavior: "allow" }; // faqat GET → workspace fayliga; tashqariga hech narsa yuborilmaydi
+    }
     if (session.grantAll && !risky) return autoAllow(toolName, cmd || JSON.stringify(input).slice(0, 200));
     const preview =
       toolName === "Bash"
