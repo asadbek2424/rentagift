@@ -385,6 +385,18 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
               <i />
             </div>
           ) : null}
+          {m.attachments.length > 0 && (
+            <div className="atts out">
+              {m.attachments.map((a) => (
+                <a key={a.path} className="att dl" href={`/api/chat/file?path=${encodeURIComponent(a.path)}`} download={a.name} title="Yuklab olish">
+                  <Icon path={a.kind === "image" ? IC.image : a.kind === "doc" ? IC.doc : IC.file} size={14} />
+                  {a.name}
+                  <small>{a.size >= 1048576 ? `${(a.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(a.size / 1024))} KB`}</small>
+                  <Icon path={IC.download} size={13} />
+                </a>
+              ))}
+            </div>
+          )}
           {mem && (
             <div className="nmem" onClick={() => setState({ drawer: "memory" })} title="Xotira oynasini ochish">
               <Icon path={IC.archive} size={14} />

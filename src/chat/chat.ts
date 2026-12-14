@@ -92,6 +92,7 @@ function cleanAttachments(list: unknown): Attachment[] {
 
 function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
   const steps: Step[] = [];
+  const outFiles: Attachment[] = []; // agent yaratgan fayllar — javobga biriktiriladi, yuklab olinadi
   let text = "";
   let segment = 0;
   let flushT: NodeJS.Timeout | null = null;
@@ -154,6 +155,19 @@ function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
       }
       text += delta;
       push(conv, msg, "delta", { text: delta, segment: seg });
+    },
+    onFile: async (f) => {
+      const kind = /\.(png|jpe?g|webp|gif|svg)$/i.test(f.name) ? "image" : /\.(pptx?|pdf|docx?|xlsx?|csv|odt|odp|ods|md|txt)$/i.test(f.name) ? "doc" : "file";
+      const a: Attachment = { path: f.rel, name: f.name, kind, size: f.size };
+      outFiles.push(a);
+      await sql(`UPDATE chat_messages SET attachments=$2 WHERE id=$1`, [msg, JSON.stringify(outFiles)]);
+      push(conv, msg, "file", { attachment: a });
+      audit("chat", "Fayl yuborildi (dashboard)", { target: f.rel, detail: `${Math.round(f.size / 1024)} KB` });
+      return null;
+    },
+    onNotice: async (notice) => {
+      const [r] = await sql(`UPDATE chat_messages SET content = content || $2 WHERE id=$1 RETURNING content`, [msg, `\n\n${notice}`]);
+      if (r) push(conv, msg, "final", { content: r.content, ok: true });
     },
     onFinal: async (content, ok) => {
       await finish(ok ? "done" : "error", content, ok ? null : content);
@@ -283,6 +297,24 @@ export function registerChat(core: Core, ownerId: number) {
     fs.writeFileSync(abs, buf);
     audit("chat", "Chatga fayl yuklandi", { target: name, detail: `${kind}, ${Math.round(buf.length / 1024)} KB` });
     json(res, { path: path.relative(WORKSPACE, abs), name, kind, size: buf.length });
+  });
+
+  // Agent yaratgan (yoki yuklangan) faylni yuklab olish — faqat chat xabarlariga biriktirilgan fayllar
+  apiRaw("GET", /^\/api\/chat\/file$/, async ({ res, query }) => {
+    const rel = String(query.get("path") ?? "");
+    const [ok] = await sql(`SELECT 1 FROM chat_messages WHERE attachments @> $1::jsonb LIMIT 1`, [JSON.stringify([{ path: rel }])]);
+    if (!ok) throw new HttpError(404, "Fayl topilmadi");
+    const abs = path.resolve(WORKSPACE, rel);
+    if (!abs.startsWith(path.resolve(WORKSPACE) + path.sep) || !fs.existsSync(abs)) throw new HttpError(404, "Fayl serverda yo'q");
+    const name = path.basename(abs);
+    res.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-length": String(fs.statSync(abs).size),
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-store",
+    });
+    fs.createReadStream(abs).pipe(res);
   });
 
   // Ovozli xabar → matn

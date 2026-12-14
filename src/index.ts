@@ -8,7 +8,7 @@ process.on("warning", (w: Error & { code?: string }) => {
   if (w.code === "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED") return;
   console.warn(w);
 });
-import { Bot, InlineKeyboard } from "grammy";
+import { Bot, InlineKeyboard, InputFile } from "grammy";
 import fs from "node:fs";
 import path from "node:path";
 import { migrate, kvGet, kvSet, pool } from "./db.js";
@@ -216,6 +216,19 @@ function telegramSink(chatId: number): CoreSink {
       stopTyping();
       await sendLong(chatId, text);
     },
+    // Agent yaratgan fayl (slayd, PDF, …) — shu chatga hujjat bo'lib boradi
+    onFile: async (f) => {
+      if (f.size > 50 * 1024 * 1024) return `fayl ${Math.round(f.size / 1024 / 1024)} MB — Telegram bot 50 MB dan kattasini yubora olmaydi (dashboard chat'idan yuklab oling)`;
+      try {
+        void bot.api.sendChatAction(chatId, "upload_document").catch(() => {});
+        await bot.api.sendDocument(chatId, new InputFile(f.abs, f.name), f.caption ? { caption: f.caption.slice(0, 1000) } : {});
+        audit("chat", "Fayl yuborildi (Telegram)", { target: f.rel, detail: `${Math.round(f.size / 1024)} KB` });
+        return null;
+      } catch (e: any) {
+        return String(e?.description ?? e?.message ?? e).slice(0, 200);
+      }
+    },
+    onNotice: async (text) => void (await bot.api.sendMessage(chatId, text.slice(0, 3900)).catch(() => {})),
     onError: async (msg, kind) => {
       stopTyping();
       if (kind !== "aborted") await bot.api.sendMessage(chatId, `⚠️ ${msg}`).catch(() => {});

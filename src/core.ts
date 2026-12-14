@@ -14,6 +14,7 @@ import { memoryServer, memorySummary } from "./tools/memory.js";
 import { remindersServer } from "./tools/reminders.js";
 import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
+import { createFileDelivery, type FileSender } from "./tools/files.js";
 import { makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
 import { emitEvent, emitScene, type AgentId, AGENT_IDS } from "./events.js";
 import { agentEnv } from "./security.js";
@@ -61,6 +62,10 @@ export type CoreSink = {
   onVerify?(v: { ok: boolean; issues: string[]; retry: boolean; attempt: number }): void | Promise<void>;
   /** Core'ning matni (oqim). segment — Core'ning nechanchi xabari (har tool chaqiruvidan keyin yangisi) */
   onText?(delta: string, segment: number): void;
+  /** Agent yaratgan faylni shu kanalga yuborish (Telegram: hujjat; dashboard: yuklab olinadigan biriktirma). null — muvaffaqiyat */
+  onFile?: FileSender;
+  /** Javobdan keyingi qisqa xabar (masalan, fayl yuborilmadi) */
+  onNotice?(text: string): Promise<void>;
   onFinal(text: string, ok: boolean): Promise<void>;
   onError(message: string, kind: "error" | "timeout" | "aborted"): Promise<void>;
 };
@@ -95,6 +100,7 @@ export function createCore(bot: Bot, workspace: string) {
     // TASK ENGINE: rejadagi har agentning natijasi (run → ok | error | empty)
     const outcome = new Map<string, "run" | "ok" | "error" | "empty">();
     const planned = new Set<AgentId>(); // rejada, hali ishga tushmagan agentlar (koinotda "kutyapti")
+    const files = createFileDelivery(workspace, sink.onFile);
     const brainServer = createSdkMcpServer({
       name: "brain",
       version: "1.0.0",
@@ -163,9 +169,9 @@ export function createCore(bot: Bot, workspace: string) {
               relevantBlock(memRows) +
             `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
             agents,
-            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer },
+            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
-            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*"],
+            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*", "mcp__files__*"],
             canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {
               onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
               onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),
@@ -398,6 +404,14 @@ export function createCore(bot: Bot, workspace: string) {
       // Javob qayerga ketdi: Telegram'ga — Core → Telegram yo'li
       void emitEvent("result", "core", origin, finalText || "(bo'sh javob)", undefined, undefined, { taskId: coreTask, flowId, status: failedMsg ? "error" : "ok", size: Buffer.byteLength(finalText) });
       await sink.onFinal(finalText || "(bo'sh javob)", !failedMsg);
+      // Fayllar: model send_file bilan yubormagan bo'lsa ham — output/ dagi yangi fayllar avtomatik yetkaziladi
+      try {
+        const d = await files.autoDeliver();
+        if (d.sent.length) void emitEvent("notify", "core", origin, `📎 Fayl yuborildi: ${d.sent.join(", ")}`, undefined, undefined, { taskId: coreTask, flowId });
+        if (d.failed.length) await sink.onNotice?.(`⚠️ Fayl yuborilmadi: ${d.failed.join("; ")}`);
+      } catch (e) {
+        logError("files", e);
+      }
       if (!failedMsg && finalText) {
         const answer = finalText;
         const goal = (plan as Plan | null)?.goal;

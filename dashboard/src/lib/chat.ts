@@ -251,6 +251,10 @@ export function applyChatEvent(ev: any) {
         m.steps = steps;
         break;
       }
+      case "file":
+        // agent yaratgan fayl — javobga biriktirildi
+        if (!m.attachments.some((a) => a.path === ev.attachment.path)) m.attachments = [...m.attachments, ev.attachment as Attachment];
+        break;
       case "final":
         if (!m.live) fx.down = performance.now();
         m.content = ev.content;

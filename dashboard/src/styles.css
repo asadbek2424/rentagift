@@ -1205,3 +1205,6 @@ button.stat:hover { border-color: var(--line-2); }
 .sec .au-meta em { font-style: normal; color: #ffc75a; }
 .sec .au-deny .au-meta em { color: #ff8f8f; }
 .sec .au p { margin: 3px 0 0; color: #8fa6bc; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; }
+.nmsg .atts.out { margin-top: 10px; }
+.att.dl { text-decoration: none; cursor: pointer; max-width: 340px; transition: border-color 0.15s, box-shadow 0.15s; }
+.att.dl:hover { border-color: rgba(127, 212, 255, 0.7); box-shadow: 0 0 12px -2px rgba(61, 155, 255, 0.6); }
