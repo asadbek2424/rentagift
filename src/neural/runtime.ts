@@ -39,11 +39,12 @@ export async function beginTask(
   return r.id as number;
 }
 
-export async function endTask(id: number | null | undefined, ok: boolean, error?: string, result?: string) {
+export async function endTask(id: number | null | undefined, ok: boolean, error?: string, result?: string, metrics?: { tokens?: number | null; toolUses?: number | null }) {
   if (!id) return;
   const [t] = await sql(
-    `UPDATE agent_tasks SET status=$2, error=$3, result=COALESCE($4, result), finished_at=now() WHERE id=$1 AND status='running' RETURNING agent_id, kind`,
-    [id, ok ? "done" : "failed", error ? error.slice(0, 500) : null, result ? result.slice(0, 4000) : null]
+    `UPDATE agent_tasks SET status=$2, error=$3, result=COALESCE($4, result), tokens=COALESCE($5, tokens), tool_uses=COALESCE($6, tool_uses), finished_at=now()
+      WHERE id=$1 AND status='running' RETURNING agent_id, kind`,
+    [id, ok ? "done" : "failed", error ? error.slice(0, 500) : null, result ? result.slice(0, 4000) : null, metrics?.tokens ?? null, metrics?.toolUses ?? null]
   );
   if (!t) return;
   void recordTool(t.agent_id, t.kind, ok ? "ok" : "error", error);
@@ -109,7 +110,16 @@ export type AgentRuntime = {
   connections: number;
   last_activity: string | null;
   last_error: string | null;
-  resource_usage: { tokens_24h: number | null; cost_usd_24h: number | null; calls_24h: number | null; cpu_sec_24h?: number | null; note?: string };
+  resource_usage: {
+    tokens_24h: number | null;
+    cost_usd_24h: number | null;
+    calls_24h: number | null;
+    cpu_sec_24h?: number | null;
+    /** LIVE: vazifalar soni va ularga ketgan vaqt (agent_tasks, 24 soat) */
+    tasks_24h?: number;
+    time_sec_24h?: number;
+    note?: string;
+  };
 };
 
 export async function agentRuntimes(only?: string): Promise<AgentRuntime[]> {
@@ -136,6 +146,13 @@ export async function agentRuntimes(only?: string): Promise<AgentRuntime[]> {
     `SELECT source, count(*)::int AS calls, sum(input_tokens + output_tokens)::int AS tokens, sum(cost_usd)::float AS cost
        FROM ai_usage WHERE created_at > now() - interval '24 hours' GROUP BY source`
   );
+  // LIVE: har agentning 24 soatlik vazifalari — soni, vaqti, subagent tokenlari
+  const taskUse = await sql(
+    `SELECT agent_id, count(*)::int AS n, coalesce(sum(EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))),0)::float AS sec,
+            sum(tokens)::int AS tokens
+       FROM agent_tasks WHERE started_at > now() - interval '24 hours' GROUP BY agent_id`
+  );
+  const tuBy = new Map(taskUse.map((x: any) => [x.agent_id, x]));
   const [cpu] = await sql(`SELECT coalesce(sum(render_sec),0)::float AS s FROM studio_videos WHERE updated_at > now() - interval '24 hours'`).catch(() => [{ s: null }]);
 
   const out: AgentRuntime[] = [];
@@ -162,15 +179,27 @@ export async function agentRuntimes(only?: string): Promise<AgentRuntime[]> {
       connections: connBy.get(id === "core" ? "core" : `agent:${id}`) ?? 0,
       last_activity: r.last_activity ? new Date(r.last_activity).toISOString() : null,
       last_error: r.last_error ?? null,
-      resource_usage: src
-        ? {
-            tokens_24h: u.reduce((t, x) => t + (x.tokens ?? 0), 0),
+      resource_usage: (() => {
+        const tu: any = tuBy.get(id);
+        const live = { tasks_24h: tu?.n ?? 0, time_sec_24h: Math.round(tu?.sec ?? 0) };
+        const subTokens: number | null = tu?.tokens ?? null; // Agent SDK <usage> — subagent o'zi sarflagan tokenlar
+        if (src)
+          return {
+            tokens_24h: u.reduce((t, x) => t + (x.tokens ?? 0), 0) + (id === "core" ? 0 : subTokens ?? 0),
             cost_usd_24h: u.some((x) => x.cost !== null) ? u.reduce((t, x) => t + (x.cost ?? 0), 0) : null,
             calls_24h: u.reduce((t, x) => t + x.calls, 0),
+            ...live,
             ...(id === "studio" ? { cpu_sec_24h: cpu?.s ?? null } : {}),
-            ...(id === "core" ? { note: "Subagentlar sarfi ham shu yerda (Claude Agent SDK umumiy hisob beradi)" } : {}),
-          }
-        : { tokens_24h: null, cost_usd_24h: null, calls_24h: null, note: "Alohida o'lchanmaydi (Core sarfiga kiradi)" },
+            ...(id === "core" ? { note: "Narx — butun sessiya (subagentlar bilan); tokenlar har agentda alohida ham ko'rsatiladi" } : {}),
+          };
+        return {
+          tokens_24h: subTokens,
+          cost_usd_24h: null,
+          calls_24h: null,
+          ...live,
+          note: subTokens === null ? "Token o'lchovi hali yo'q (yangi vazifalardan boshlab)" : "Tokenlar — Agent SDK o'lchovi; narx Core sessiyasi hisobida",
+        };
+      })(),
     });
   }
   return out;

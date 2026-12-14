@@ -23,6 +23,7 @@ import { sql } from "../db.js";
 import { api, apiRaw, HttpError } from "../server.js";
 import { bus, type AgentId } from "../events.js";
 import { voiceEnabled, transcribe } from "../jarvis/voice.js";
+import { audit } from "../security/audit.js";
 import type { CoreSink, CoreJob } from "../core.js";
 
 type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob; state(): { running: number; queued: number } };
@@ -280,6 +281,7 @@ export function registerChat(core: Core, ownerId: number) {
     fs.mkdirSync(dir, { recursive: true });
     const abs = path.join(dir, `${crypto.randomBytes(4).toString("hex")}-${name}`);
     fs.writeFileSync(abs, buf);
+    audit("chat", "Chatga fayl yuklandi", { target: name, detail: `${kind}, ${Math.round(buf.length / 1024)} KB` });
     json(res, { path: path.relative(WORKSPACE, abs), name, kind, size: buf.length });
   });
 

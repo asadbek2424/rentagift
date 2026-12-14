@@ -1,3 +1,4 @@
+import { audit } from "./security/audit.js";
 import type { Bot } from "grammy";
 import { api, HttpError, serverStartedAt } from "./server.js";
 import { sql, kvGet, kvSet } from "./db.js";
@@ -42,6 +43,7 @@ export function registerApi(bot: Bot) {
   api("POST", /^\/api\/control$/, async ({ body }) => {
     if (typeof body.enabled === "boolean") {
       await kvSet("jarvis_mode", body.enabled ? "on" : "off");
+      audit("control", body.enabled ? "Avto-javob yoqildi" : "Avto-javob o'chirildi", { decision: "dashboard" });
       void emitEvent("notify", "core", "telegram", body.enabled ? "▶️ Avto-javob YOQILDI (dashboard)" : "⏹ Avto-javob O'CHIRILDI (dashboard)");
     }
     if (body.replyMode === "auto" || body.replyMode === "draft" || body.replyMode === "notify") {

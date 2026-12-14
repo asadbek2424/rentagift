@@ -1,3 +1,4 @@
+import { audit } from "./security/audit.js";
 import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import { InlineKeyboard, type Bot } from "grammy";
 import fs from "node:fs";
@@ -98,12 +99,14 @@ async function ask(
   kb.text("⛔ Rad", `perm:no:${id}`);
   await bot.api.sendMessage(chatId, `${title}\n\n${preview}`.slice(0, 3900), { reply_markup: kb });
   hooks.onAsk?.(title);
+  audit("permission", title, { decision: "so'raldi", detail: preview.slice(0, 300) });
   return new Promise((resolve) => {
     let t: NodeJS.Timeout;
     const done = (v: "yes" | "no" | "domain") => {
       clearTimeout(t);
       if (pending.delete(id)) emitScene("approval_resolved", "core");
       hooks.onAnswer?.(title, v !== "no");
+      audit("permission", title, { decision: v === "no" ? "rad etildi" : v === "domain" ? "domen ruxsati" : "ruxsat berildi" });
       resolve(v);
     };
     pending.set(id, done);

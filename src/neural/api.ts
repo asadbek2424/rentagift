@@ -16,6 +16,7 @@ import { agentRuntimes, AGENT_LIST } from "./runtime.js";
 import { LIVE_STATUS_SQL } from "./connections.js";
 import { toolList } from "./tools.js";
 import { startChatRun } from "../chat/chat.js";
+import { audit } from "../security/audit.js";
 
 const int = (s: string) => {
   const n = Number(s);
@@ -119,6 +120,7 @@ export function registerNeuralApi() {
       `Vazifani qayta bajar (#${t.id}, ${t.agent_id} agenti, oldingi urinish xato bilan tugagan: ${t.error ?? "noma'lum"}).\n` +
       `Vazifa: ${t.input ?? t.title}\n` +
       `Reja tuzib, uni ${t.agent_id} agentiga topshir va natijani tekshirib menga ayt.`;
+    audit("task", "Vazifa qayta bajarishga yuborildi", { target: `#${t.id} ${t.agent_id}: ${t.title}`, decision: "dashboard" });
     return startChatRun(text, `Qayta: ${t.title}`);
   });
 
