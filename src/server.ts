@@ -49,7 +49,7 @@ const SECURITY_HEADERS: Record<string, string> = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "strict-transport-security": "max-age=31536000; includeSubDomains",
-  "permissions-policy": "camera=(), microphone=(), geolocation=(), payment=()",
+  "permissions-policy": "camera=(), microphone=(self), geolocation=(), payment=()", // mikrofon — faqat o'z saytimiz (chat ovozli xabari)
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
 };
@@ -224,6 +224,12 @@ export function startServer() {
   // NEURAL ENGINE: agent holati o'zgarishi (status, current_task, hisoblagichlar)
   bus.on("agent", (ev: unknown) => {
     const msg = JSON.stringify({ type: "agent", agent: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
+
+  // NEURAL CHAT: javob oqimi va bosqichlari
+  bus.on("chat", (ev: unknown) => {
+    const msg = JSON.stringify({ type: "chat", chat: ev });
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
   });
 

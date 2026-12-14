@@ -226,6 +226,9 @@ type State = {
   toolFx: Record<string, { phase: "start" | "ok" | "error"; at: number }>;
   selectedTool: string | null;
   hoveredTool: string | null;
+  /** NEURAL CHAT: ochiqmi va yadroga xabar yetib borgan payt (performance.now) */
+  chatOpen: boolean;
+  chatPulse: number;
   /** agent → oxirgi muvaffaqiyat (yashil) va xato (qizil) signali (performance.now) — real hodisalardan */
   agentFx: Partial<Record<AgentId, { ok?: number; err?: number }>>;
 };
@@ -265,6 +268,8 @@ let state: State = {
   selectedTool: null,
   hoveredTool: null,
   agentFx: {},
+  chatOpen: false,
+  chatPulse: 0,
 };
 
 const listeners = new Set<() => void>();

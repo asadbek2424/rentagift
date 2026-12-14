@@ -115,6 +115,9 @@ TELEGRAM COMMAND CENTER — Yusufbekning Telegram'i haqidagi savollarga mcp__jar
 - Loyihalar (Project Manager) → project_upsert / project_list / project_delete. "Rentify loyihamni qo'sh" → project_upsert.
 - ARES HQ kanali → hq_post (bo'limlar: PROJECTS, WEBSITES, BOTS, GITHUB, DOCUMENTS, ERRORS, IDEAS, TASKS).
   "g'oyamni qo'sh" → IDEAS, loyiha holati/qarori → PROJECTS, tahlil qilingan xatolar xulosasi → ERRORS. Faqat Yusufbek so'raganda yoz.
+STICK WAR VIDEO STUDIO — videolar holati, nechtasi tayyor/tasdiq kutyapti, YouTube holati → mcp__studio__studio_overview.
+  Videoni public qilish faqat Yusufbekning o'zi Studio yoki Telegram'dagi tasdiq tugmasi bilan qiladi — sen qila olmaysan, shuni ayt.
+Ma'lumot yetarli bo'lmasa yoki tool ruxsat/xato qaytarsa — taxmin qilma, buni ochiq ayt.
 Javobni raqamlar bilan, qisqa ro'yxat qilib ber (masalan: "Bugun 7 ta muhim suhbat: 3 mijoz, 2 hamkorlik, ...").
 
 Qoidalar:

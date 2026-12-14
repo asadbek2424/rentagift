@@ -84,6 +84,7 @@ export function registerApprovalHandlers(bot: Bot, ownerId: number) {
 }
 
 async function ask(
+  hooks: PermissionHooks,
   bot: Bot,
   chatId: number,
   title: string,
@@ -96,11 +97,13 @@ async function ask(
   if (allowDomain) kb.text("✅ Shu domen", `perm:domain:${id}`);
   kb.text("⛔ Rad", `perm:no:${id}`);
   await bot.api.sendMessage(chatId, `${title}\n\n${preview}`.slice(0, 3900), { reply_markup: kb });
+  hooks.onAsk?.(title);
   return new Promise((resolve) => {
     let t: NodeJS.Timeout;
     const done = (v: "yes" | "no" | "domain") => {
       clearTimeout(t);
       if (pending.delete(id)) emitScene("approval_resolved", "core");
+      hooks.onAnswer?.(title, v !== "no");
       resolve(v);
     };
     pending.set(id, done);
@@ -110,7 +113,10 @@ async function ask(
   });
 }
 
-export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, session: AgentSession): CanUseTool {
+/** Ruxsat so'rovi kuzatuvchisi (dashboard chat'i holatni ko'rsatadi; tasdiq baribir Telegram tugmasi orqali) */
+export type PermissionHooks = { onAsk?(title: string): void; onAnswer?(title: string, ok: boolean): void };
+
+export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, session: AgentSession, hooks: PermissionHooks = {}): CanUseTool {
   const ws = realish(workspace);
   const taintNote = () =>
     session.tainted
@@ -124,7 +130,7 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
       const bad = paths.find((p) => HARD_DENY.some((re) => re.test(p)));
       if (bad) return { behavior: "deny", message: `Bu yo'l taqiqlangan: ${bad}` };
       if (paths.every((p) => p === ws || p.startsWith(ws + path.sep))) return { behavior: "allow" };
-      const a = await ask(bot, chatId, `📂 ${toolName} workspace tashqarisiga murojaat qilyapti:`, paths.join("\n") + taintNote(), signal, false);
+      const a = await ask(hooks, bot, chatId, `📂 ${toolName} workspace tashqarisiga murojaat qilyapti:`, paths.join("\n") + taintNote(), signal, false);
       return a === "no" ? { behavior: "deny", message: "Foydalanuvchi ruxsat bermadi." } : { behavior: "allow" };
     }
 
@@ -137,7 +143,7 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
         return { behavior: "deny", message: "Noto'g'ri URL" };
       }
       if (!session.tainted || session.allowedDomains.has(host)) return { behavior: "allow" };
-      const a = await ask(bot, chatId, `🌐 WebFetch ruxsat so'rayapti:`, `${input.url}` + taintNote(), signal, true);
+      const a = await ask(hooks, bot, chatId, `🌐 WebFetch ruxsat so'rayapti:`, `${input.url}` + taintNote(), signal, true);
       if (a === "domain") session.allowedDomains.add(host);
       return a === "no" ? { behavior: "deny", message: "Foydalanuvchi ruxsat bermadi." } : { behavior: "allow" };
     }
@@ -147,7 +153,7 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
       toolName === "Bash"
         ? `$ ${input.command}\n${input.description ? `(${input.description})` : ""}`
         : JSON.stringify(input, null, 2).slice(0, 1500);
-    const a = await ask(bot, chatId, `🔐 ${toolName} ruxsat so'rayapti:`, preview + taintNote(), signal, false);
+    const a = await ask(hooks, bot, chatId, `🔐 ${toolName} ruxsat so'rayapti:`, preview + taintNote(), signal, false);
     return a === "no" ? { behavior: "deny", message: "Foydalanuvchi bu amalga ruxsat bermadi." } : { behavior: "allow" };
   };
 }
