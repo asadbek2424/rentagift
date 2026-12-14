@@ -312,7 +312,7 @@ async function renderJob(v: VideoRow, signal: AbortSignal): Promise<Job | null> 
   const meta = sanitizeMeta({ ...v.meta, chapters, description: composeDescription(body, chapters, s.descriptionFooter, v.meta.language) });
 
   live(v.id, "editing", 0.92, "Thumbnail", true);
-  await makeThumbnail({ src, dir, t: v.thumb_t ?? 5, text: meta.thumbText, srcW: v.width!, srcH: v.height! });
+  await makeThumbnail({ src, dir, t: v.thumb_t ?? 5, text: meta.thumbText, srcW: v.width!, srcH: v.height!, battles: v.analysis.battles });
   live(v.id, "editing", 0.96, "Telegram uchun ko'rinish", true);
   const top = [...v.analysis.battles].sort((a, b) => b.intensity - a.intensity)[0];
   const previewAt = top ? outTimeOf(v.plan, top.start) : 0;
@@ -350,7 +350,8 @@ function outTimeOf(plan: VideoRow["plan"], srcT: number): number {
 async function thumbJob(v: VideoRow): Promise<Job | null> {
   const src = srcFile(v);
   const dir = videoDir(v.id);
-  await makeThumbnail({ src, dir, t: v.thumb_t ?? 5, text: v.meta?.thumbText ?? "", srcW: v.width!, srcH: v.height! });
+  // Thumbnail Generator'dan: siz tanlagan kadr asosiy bo'ladi (pinned)
+  await makeThumbnail({ src, dir, t: v.thumb_t ?? 5, text: v.meta?.thumbText ?? "", srcW: v.width!, srcH: v.height!, battles: v.analysis?.battles, pinned: true });
   live(v.id, v.status, v.progress, "Thumbnail yangilandi", true);
   if (v.yt_id && (await getChannel())) {
     try {

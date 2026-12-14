@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { FF_THREADS, ff, filterPath, probe, run, streamSummary } from "./ffmpeg.js";
-import { FFPROBE } from "./config.js";
+import { FFMPEG, FFPROBE } from "./config.js";
 import { segOutDur } from "./analyze.js";
 import { BOT_SEND_MAX, type StudioSettings } from "./config.js";
 import type { Segment } from "./store.js";
@@ -228,7 +228,40 @@ export async function renderVideo(o: RenderInput): Promise<{ file: string; durat
   fs.rmSync(segDir, { recursive: true, force: true });
   const p = await probe(final);
   if (Math.abs(p.width / p.height - 16 / 9) > 0.01) throw new Error(`Natija 16:9 emas (${p.width}×${p.height})`);
+  // Yakuniy sifat nazorati: butun video dekodlanadimi, qora ekran, ovoz/video sinxronligi
+  o.onProgress(0.995, "Sifat nazorati");
+  warnings.push(...(await qualityCheck(final, o.signal)));
   return { file: final, duration: p.duration, size: fs.statSync(final).size, warnings };
+}
+
+/**
+ * Yakuniy sifat nazorati (eksportdan oldin):
+ *  - butun video oxirigacha dekodlanadimi (buzuq kadrlar) — xato bo'lsa montaj to'xtaydi
+ *  - 1,5 s dan uzun qora ekran (o'tish effektlari qisqa — hisobga olinmaydi) — ogohlantirish
+ *  - video va ovoz uzunligi farqi (> 0,25 s — sinxronlik shubhali) — ogohlantirish
+ */
+export async function qualityCheck(file: string, signal?: AbortSignal): Promise<string[]> {
+  const out: string[] = [];
+  const r = await run(
+    FFMPEG,
+    ["-hide_banner", "-nostats", "-threads", FF_THREADS, "-i", file, "-map", "0:v:0", "-vf", "scale=320:-2,blackdetect=d=1.5:pix_th=0.08", "-map", "0:a:0?", "-f", "null", "-"],
+    { signal }
+  );
+  const log = r.stderr;
+  const bad = log.split("\n").filter((l) => /error while decoding|corrupt|invalid nal|concealing/i.test(l));
+  if (bad.length > 3) throw new Error(`Sifat nazorati: tayyor videoda buzuq kadrlar bor (${bad.length} ta xato): ${bad.slice(0, 2).join(" | ").slice(0, 300)}`);
+  for (const m of log.matchAll(/black_start:([\d.]+)\s+black_end:([\d.]+)\s+black_duration:([\d.]+)/g)) {
+    out.push(`Sifat nazorati: ${fmt(Number(m[1]))}–${fmt(Number(m[2]))} qora ekran (${Number(m[3]).toFixed(1)} s) — Editor'da tekshiring`);
+  }
+  const pr = await run(FFPROBE, ["-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", file], { capture: true });
+  const dur: Record<string, number> = {};
+  for (const line of pr.stdout.split("\n")) {
+    const [type, d] = line.split(",");
+    if (type && d && !dur[type]) dur[type] = Number(d);
+  }
+  if (dur.video && dur.audio && Math.abs(dur.video - dur.audio) > 0.25)
+    out.push(`Sifat nazorati: video ${dur.video.toFixed(2)} s, ovoz ${dur.audio.toFixed(2)} s — sinxronlikni tekshiring`);
+  return out;
 }
 
 /** Telegram uchun qisqa ko'rinish: eng shiddatli joydan ≤ 60 s, 480p, ≤ 50 MB. */
