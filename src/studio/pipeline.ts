@@ -15,7 +15,7 @@ import { buildPlan, downsample, extractFrames, extractSignals, segOutDur, segmen
 import { aiDescribe, buildChapters, composeDescription, descriptionBody, fallbackMeta, fmtTs, sanitizeMeta } from "./ai.js";
 import { renderPreview, renderVideo } from "./render.js";
 import { makeThumbnail } from "./thumbnail.js";
-import { finishJob, getVideo, nextJob, queueJob, updateVideo, type Analysis, type Job, type Meta, type VideoRow } from "./store.js";
+import { crashStopped, finishJob, getVideo, INTERRUPT_MSG, nextJob, queueJob, updateVideo, type Analysis, type Job, type Meta, type VideoRow } from "./store.js";
 import { announceReady, downloadFromTelegram, notifyOwner, post } from "./telegram.js";
 import { getChannel, makePublic, setThumbnail, uploadVideo, videoStatus, YtError } from "./youtube.js";
 
@@ -64,6 +64,14 @@ export function cancelCurrent(id: number): boolean {
 export function startWorker() {
   if (running) return;
   running = true;
+  // Server qulashi aylanishidan to'xtatilgan ishlar — egasiga va kanalga aniq sabab bilan
+  for (const c of crashStopped.splice(0)) {
+    void (async () => {
+      await notifyOwner(`🎬 Video #${c.id} — ${JOB_UZ[c.job] ?? c.job} to'xtatildi:\n${esc(INTERRUPT_MSG)}`);
+      await post("EDITING", `❌ Video #${c.id}: ${esc(INTERRUPT_MSG)}`);
+      live(c.id, "failed", 0, INTERRUPT_MSG, true);
+    })().catch(() => {});
+  }
   void (async () => {
     for (;;) {
       const j = await nextJob().catch(() => null);

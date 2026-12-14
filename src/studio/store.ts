@@ -148,7 +148,23 @@ export async function migrateStudio() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
   `);
-  // Qayta ishga tushganda: yarim qolgan ishlar navbatga qaytadi
+  await sql(`ALTER TABLE studio_videos ADD COLUMN IF NOT EXISTS interrupts INT NOT NULL DEFAULT 0`);
+  // Qayta ishga tushganda: yarim qolgan ishlar navbatga qaytadi. Lekin bitta ish server qulashi bilan
+  // 2 marta uzilgan bo'lsa (ko'pincha montajda xotira yetmay qolishi — OOM), cheksiz qulash aylanishiga tushmaslik
+  // uchun uni xato deb to'xtatamiz va sababini yozamiz.
+  await sql(`UPDATE studio_videos SET interrupts = interrupts + 1 WHERE job_state='running'`);
+  const stuck = await sql(
+    `UPDATE studio_videos v SET job_state=NULL, job=NULL, updated_at=now(),
+            status = CASE WHEN o.job IN ('upload','publish') THEN v.status ELSE 'failed' END,
+            error  = CASE WHEN o.job IN ('upload','publish') THEN v.error ELSE $1 END,
+            yt_status = CASE WHEN o.job='upload' THEN 'failed' ELSE v.yt_status END,
+            yt_error  = CASE WHEN o.job IN ('upload','publish') THEN $1 ELSE v.yt_error END
+       FROM (SELECT id, job FROM studio_videos WHERE job_state='running' AND interrupts >= 2) o
+      WHERE v.id = o.id
+      RETURNING v.id, o.job`,
+    [INTERRUPT_MSG]
+  );
+  crashStopped.push(...stuck.map((r: any) => ({ id: r.id as number, job: r.job as Job })));
   await sql(`UPDATE studio_videos SET job_state='queued' WHERE job_state='running'`);
 }
 
@@ -194,8 +210,14 @@ export async function createVideo(o: {
   return r.id as number;
 }
 
+export const INTERRUPT_MSG =
+  "Ish davomida server 2 marta to'xtab qoldi — ehtimol xotira (RAM) yetmadi. Railway → servis → Metrics → Memory'ni tekshiring. " +
+  "Yechim: Settings'da sifatni 1080p qiling yoki Railway'da xotirani oshiring (STUDIO_FFMPEG_THREADS ni 2 qilish ham xotirani kamaytiradi), keyin \"Qayta render\" bosing.";
+/** Server qulashi tufayli to'xtatilgan ishlar (ishga tushganda egasiga xabar beriladi) */
+export const crashStopped: { id: number; job: Job }[] = [];
+
 export async function queueJob(id: number, job: Job) {
-  await sql(`UPDATE studio_videos SET job=$2, job_state='queued', error=NULL, updated_at=now() WHERE id=$1`, [id, job]);
+  await sql(`UPDATE studio_videos SET job=$2, job_state='queued', error=NULL, interrupts=0, updated_at=now() WHERE id=$1`, [id, job]);
 }
 
 /** Navbatdagi ish (eng eskisi). */
@@ -209,7 +231,7 @@ export async function nextJob(): Promise<{ id: number; job: Job } | null> {
 }
 
 export async function finishJob(id: number, next: Job | null = null) {
-  await sql(`UPDATE studio_videos SET job=$2, job_state=$3, updated_at=now() WHERE id=$1`, [id, next, next ? "queued" : null]);
+  await sql(`UPDATE studio_videos SET job=$2, job_state=$3, interrupts=0, updated_at=now() WHERE id=$1`, [id, next, next ? "queued" : null]);
 }
 
 /** Dashboard, Telegram va koinot uchun yagona statistika manbai. */
