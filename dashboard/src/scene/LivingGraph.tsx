@@ -1,4 +1,5 @@
 import { BOUND_R } from "./layout";
+import { dimFor, focus } from "../lib/focus";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -84,7 +85,8 @@ const fragmentLine = /* glsl */ `
     float flow = pow(fract(vT * 2.0 - uTime * 1.6 + vSeed), 6.0) * vE.g;   // faol paytda yorug'lik oqadi
     float tip = smoothstep(0.08, 0.0, abs(vT - vE.b)) * step(vE.b, 0.999) * 1.5; // o'sayotgan uch
     float ends = 0.55 + 0.45 * smoothstep(0.0, 0.18, min(vT, 1.0 - vT));
-    vec3 c = vCol * (base + vE.g * 0.5) * ends + vec3(0.85, 0.95, 1.0) * (flow * 1.4 + tip);
+    float dimK = vE.a > 0.97 ? 1.0 : clamp((vE.a - 0.5) * 2.0, 0.12, 1.0); // fokus: boshqa agentlarning iplari xiralashadi
+    vec3 c = (vCol * (base + vE.g * 0.5) * ends + vec3(0.85, 0.95, 1.0) * (flow * 1.4 + tip)) * dimK;
     gl_FragColor = vec4(c, 1.0);
   }
 `;
@@ -103,7 +105,8 @@ const vertexNode = /* glsl */ `
     vec4 P = texture2D(uPos, uvOf(aIndex));
     vec4 F = texture2D(uFx, uvOf(aIndex));   // r: yorqinlik (yaqinda ishlatilgan), g: hover/tanlangan, b: tug'ilish chaqnashi
     vCol = aCol;
-    vBright = F.r + F.g * 0.8 + F.b * 2.0;
+    vBright = (F.r + F.g * 0.8 + F.b * 2.0) * F.a;
+    vCol = aCol * F.a;
     vec4 mv = modelViewMatrix * vec4(P.xyz, 1.0);
     gl_Position = projectionMatrix * mv;
     gl_PointSize = P.w * aSize * (1.0 + F.g * 0.6 + F.b * 1.2) * uPx * (230.0 / -mv.z);
@@ -306,7 +309,23 @@ export function LivingGraph({ low }: { low: boolean }) {
       const w = effWeight(e);
       if (w > (bestW.get(o.id) ?? -1)) bestW.set(o.id, w), cluster.set(o.id, p.id);
     }
-    return { order, idx, edges, eIdx, lineGeo, nodeGeo, top, cluster };
+    // har tugun qaysi agentga tegishli (fokus effekti uchun): ota zanjiri bo'ylab agent:* gacha
+    const rootOf = new Map<string, string>();
+    const root = (id: string, guard = 0): string => {
+      if (rootOf.has(id)) return rootOf.get(id)!;
+      let r = "core";
+      if (id.startsWith("agent:")) r = id.slice(6);
+      else if (id.startsWith("tool:")) r = id.split(":")[1];
+      else {
+        const n = graph.nodes.get(id);
+        const p = cluster.get(id) ?? n?.parent;
+        r = p && guard < 8 ? root(p, guard + 1) : "core";
+      }
+      rootOf.set(id, r);
+      return r;
+    };
+    for (const n of order) root(n.id);
+    return { order, idx, edges, eIdx, lineGeo, nodeGeo, top, cluster, rootOf };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph.structure, anchors, low]);
 
@@ -468,6 +487,7 @@ export function LivingGraph({ low }: { low: boolean }) {
       const fl = graph.flashAt.get(n.id);
       const flash = fl ? Math.max(0, 1 - (now - fl.t) / 900) * 0.8 : 0;
       F[i * 4 + 2] = Math.max(born === undefined ? 0 : Math.max(0, 1 - (now - born) / 2200), flash);
+      F[i * 4 + 3] = n.id === "core" ? 1 : dimFor(struct.rootOf.get(n.id));
     }
     tex.pos.needsUpdate = true;
     tex.fx.needsUpdate = true;
@@ -482,7 +502,10 @@ export function LivingGraph({ low }: { low: boolean }) {
       E[i * 4] = foc ? 1 : Math.tanh(Math.log2(1 + w) / 3.2);
       E[i * 4 + 1] = hot === undefined ? 0 : Math.max(0, 1 - (now - hot) / 2600);
       E[i * 4 + 2] = born === undefined ? 1 : Math.min(1, (now - born) / 1100);
-      E[i * 4 + 3] = visibleAt(e.born_at) ? 1 : 0;
+      // ko'rinish (0/1) + fokus xiraligi: 1 — to'liq; 0.5..0.97 — ko'rinadi, lekin xira
+      const ra = e.src === "core" ? null : struct.rootOf.get(e.src), rb = e.dst === "core" ? null : struct.rootOf.get(e.dst);
+      const ed = Math.max(ra ? dimFor(ra) : 0, rb ? dimFor(rb) : 0, !ra && !rb ? 1 : 0);
+      E[i * 4 + 3] = visibleAt(e.born_at) ? (ed >= 0.999 ? 1 : 0.5 + ed * 0.46) : 0;
     }
     tex.edge.needsUpdate = true;
 
@@ -564,7 +587,17 @@ export function LivingGraph({ low }: { low: boolean }) {
     }
   });
 
-  const labelIds = [...new Set([...struct.top, ...(hover ? [hover] : []), ...(selected ? [selected] : [])])];
+  // Nomlar: odatda yo'q ("yulduzli osmon"); "Nomlarni ko'rsatish" yoqilganda — eng muhimlari; fokusdagi agentning asosiy tugunlari
+  const showAll = useStore((s) => s.showLabels);
+  const fAgent = useStore((s) => (s.hovered && s.hovered !== "core" ? s.hovered : s.selected && s.selected !== "core" ? s.selected : null));
+  const focusTop = fAgent
+    ? struct.order
+        .filter((n) => !anchors.has(n.id) && !n.id.startsWith("tool:") && struct.rootOf.get(n.id) === fAgent)
+        .sort((a, b) => b.hits - a.hits)
+        .slice(0, 6)
+        .map((n) => n.id)
+    : [];
+  const labelIds = [...new Set([...(showAll ? struct.top : []), ...focusTop, ...(hover ? [hover] : []), ...(selected ? [selected] : [])])];
   return (
     <group>
       <lineSegments geometry={struct.lineGeo} material={lineMat} frustumCulled={false} renderOrder={1} />

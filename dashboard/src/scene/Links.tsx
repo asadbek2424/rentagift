@@ -1,6 +1,7 @@
 import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { dimFor } from "../lib/focus";
 import { AGENTS, AGENT_MAP, type AgentId } from "../lib/agents";
 import { getState, hasConnection, isThinking, nodeId, pairKey, setState, useStore, type Pulse } from "../lib/store";
 import { agentCurve, eventPath, pairCurve } from "./curves";
@@ -98,6 +99,9 @@ function AgentLink({ id }: { id: AgentId }) {
     const base = st === "error" ? 0.05 : st === "not_configured" ? 0.025 : 0.16 + hot;
     uniforms.uBase.value = THREE.MathUtils.lerp(uniforms.uBase.value, base, 0.1);
     uniforms.uActive.value = THREE.MathUtils.lerp(uniforms.uActive.value, Math.max(think, fx.active), 0.08);
+    const dimL = dimFor(id); // fokus boshqa agentda — bu ip xiralashadi
+    uniforms.uBase.value *= dimL;
+    uniforms.uActive.value *= dimL;
     uniforms.uError.value = THREE.MathUtils.lerp(uniforms.uError.value, fx.err > 0 ? 0.85 : 0, 0.1);
     uniforms.uTime.value = clock.elapsedTime;
   });
@@ -121,6 +125,9 @@ function PairLink({ a, b }: { a: AgentId; b: AgentId }) {
     uniforms.uActive.value = THREE.MathUtils.lerp(uniforms.uActive.value, fx.active, 0.08);
     uniforms.uError.value = THREE.MathUtils.lerp(uniforms.uError.value, fx.err > 0 ? 0.85 : 0, 0.1);
     uniforms.uTime.value = clock.elapsedTime;
+    const dimP = Math.max(dimFor(a), dimFor(b));
+    uniforms.uBase.value *= dimP;
+    uniforms.uActive.value *= dimP;
   });
   return (
     <>

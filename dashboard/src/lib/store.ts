@@ -240,6 +240,8 @@ type State = {
   hoveredTool: string | null;
   /** NEURAL CHAT: ochiqmi va yadroga xabar yetib borgan payt (performance.now) */
   chatOpen: boolean;
+  /** Hamma nomlarni ko'rsatish (odatda faqat ARES Core va fokusdagi agent) */
+  showLabels: boolean;
   /** Koinot rejimi: panellar yig'ilgan, faqat tarmoq */
   cosmos: boolean;
   chatPulse: number;
@@ -286,6 +288,7 @@ let state: State = {
   hoveredTool: null,
   agentFx: {},
   chatOpen: false,
+  showLabels: false,
   cosmos: false,
   chatPulse: 0,
 };

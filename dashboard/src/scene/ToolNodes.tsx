@@ -7,6 +7,7 @@ import { getState, setState, toolKey, useStore, type ToolInfo } from "../lib/sto
 import { BREATHE_GLSL, breatheJs } from "./layout";
 import { toolLayout, toolVisual } from "./network";
 import { nodeSprite } from "./textures";
+import { dimFor, focus } from "../lib/focus";
 import { timeAgo } from "../ui/format";
 
 /**
@@ -26,26 +27,27 @@ const lineVertex = /* glsl */ `
   uniform float uOk[${MAX}];
   uniform float uErr[${MAX}];
   uniform float uHot[${MAX}];
+  uniform float uDim[${MAX}];
   attribute float aT;
   attribute float aTool;
-  varying float vT; varying float vAct; varying float vOk; varying float vErr; varying float vHot;
+  varying float vT; varying float vAct; varying float vOk; varying float vErr; varying float vHot; varying float vDim;
   void main() {
     int i = int(aTool + 0.5);
-    vT = aT; vAct = uAct[i]; vOk = uOk[i]; vErr = uErr[i]; vHot = uHot[i];
+    vT = aT; vAct = uAct[i]; vOk = uOk[i]; vErr = uErr[i]; vHot = uHot[i]; vDim = uDim[i];
     gl_Position = projectionMatrix * modelViewMatrix * vec4(breathe(position), 1.0);
   }
 `;
 const lineFragment = /* glsl */ `
   uniform float uTime;
   uniform vec3 uGold;
-  varying float vT; varying float vAct; varying float vOk; varying float vErr; varying float vHot;
+  varying float vT; varying float vAct; varying float vOk; varying float vErr; varying float vHot; varying float vDim;
   void main() {
     float f = fract(vT * 1.5 - uTime * 1.3);
     float spark = exp(-pow((f - 0.5) * 10.0, 2.0)) * vAct;
     vec3 c = mix(uGold, vec3(0.4, 1.0, 0.6), vOk * 0.85);
     c = mix(c, vec3(1.0, 0.3, 0.35), vErr * 0.9);
     float a = 0.16 + vHot * 0.35 + vAct * 0.45 + spark * 1.2 + (vOk + vErr) * 0.5;
-    gl_FragColor = vec4(c * (1.0 + spark), a * (1.0 - vT * 0.25));
+    gl_FragColor = vec4(c * (1.0 + spark) * vDim, a * (1.0 - vT * 0.25) * vDim);
   }
 `;
 const pointVertex = /* glsl */ `
@@ -55,6 +57,7 @@ const pointVertex = /* glsl */ `
   uniform float uOk[${MAX}];
   uniform float uErr[${MAX}];
   uniform float uHot[${MAX}];
+  uniform float uDim[${MAX}];
   attribute float aTool;
   attribute float aUsed;
   varying vec3 vColor; varying float vA;
@@ -67,7 +70,8 @@ const pointVertex = /* glsl */ `
     c = mix(c, vec3(1.0, 0.3, 0.35), uErr[i] * 0.9);
     vColor = c;
     float pulse = 0.5 + 0.5 * sin(uTime * 6.0);
-    vA = (0.35 + aUsed * 0.25 + uAct[i] * (0.9 + pulse * 0.4) + uHot[i] * 0.6 + uOk[i] + uErr[i]);
+    vA = (0.35 + aUsed * 0.25 + uAct[i] * (0.9 + pulse * 0.4) + uHot[i] * 0.6 + uOk[i] + uErr[i]) * uDim[i];
+    vColor *= uDim[i];
     gl_PointSize = (0.34 + uAct[i] * 0.2 + uHot[i] * 0.16) * uScale / -mv.z;
   }
 `;
@@ -95,7 +99,7 @@ export function ToolNodes() {
   const layout = useMemo(() => toolLayout(list, agentPos), [list]);
   const index = useMemo(() => new Map(list.map((t, i) => [toolKey(t.agent, t.tool), i])), [list]);
 
-  const fx = useMemo(() => ({ uAct: { value: zeros() }, uOk: { value: zeros() }, uErr: { value: zeros() }, uHot: { value: zeros() } }), []);
+  const fx = useMemo(() => ({ uAct: { value: zeros() }, uOk: { value: zeros() }, uErr: { value: zeros() }, uHot: { value: zeros() }, uDim: { value: new Array(MAX).fill(1) } }), []);
   const lineUniforms = useMemo(() => ({ ...fx, uTime: { value: 0 }, uGold: { value: GOLD.clone() } }), [fx]);
   const pointUniforms = useMemo(() => ({ ...fx, uTime: { value: 0 }, uScale: { value: 1 }, uMap: { value: nodeSprite() } }), [fx]);
 
@@ -163,7 +167,8 @@ export function ToolNodes() {
       fx.uAct.value[i] = off ? 0 : v.act;
       fx.uOk.value[i] = v.ok;
       fx.uErr.value[i] = Math.max(v.err, down);
-      fx.uHot.value[i] = Math.max(v.hot, sel === t.agent ? 0.45 : 0);
+      fx.uHot.value[i] = Math.max(v.hot, sel === t.agent || focus.agent === t.agent ? 0.45 * (focus.agent === t.agent ? focus.amount : 1) : 0);
+      fx.uDim.value[i] = dimFor(t.agent);
     });
   });
 
@@ -172,7 +177,11 @@ export function ToolNodes() {
   const hovered = hoveredTool ? list[index.get(hoveredTool) ?? -1] : undefined;
   const hoveredPos = hoveredTool ? layout.get(hoveredTool)?.pos : undefined;
   // tanlangan agentning tool nomlari (yaqindan ko'rilganda) — boshqa paytda yozuv yo'q (ustma-ust tushmasin)
-  const labelled = selectedAgent ? list.filter((t) => t.agent === selectedAgent) : [];
+  // fokusdagi agent (ustiga kelingan, bosilgan yoki tool'i ustida) — tool nomlari kichik shriftda; "Nomlarni ko'rsatish" — hammasi
+  const hoverAgent = useStore((s) => (s.hovered && s.hovered !== "core" ? s.hovered : s.hoveredTool ? s.hoveredTool.split(":")[0] : null));
+  const showAll = useStore((s) => s.showLabels);
+  const fa = hoverAgent ?? selectedAgent;
+  const labelled = showAll ? list : fa ? list.filter((t) => t.agent === fa) : [];
 
   return (
     <group>
