@@ -11,6 +11,10 @@ import {
   consumeLoginCode,
   consumeLoginLink,
   createLoginCode,
+  loginWithPassword,
+  passwordLocked,
+  passwordSet,
+  recordPasswordFail,
   isAuthed,
   isRateLimited,
   readCookie,
@@ -63,6 +67,12 @@ type CodeSender = (code: string, from: { ip: string; ua: string }) => Promise<vo
 let codeSender: CodeSender | null = null;
 export function setCodeSender(fn: CodeSender) {
   codeSender = fn;
+}
+/** Kirish hodisalari haqida egasiga xabar (index.ts o'rnatadi — Telegram) */
+type AuthNotifier = (kind: "login" | "fail" | "locked", from: { ip: string; ua: string }) => Promise<void>;
+let authNotifier: AuthNotifier | null = null;
+export function setAuthNotifier(fn: AuthNotifier) {
+  authNotifier = fn;
 }
 export const publicBase = () =>
   (process.env.PUBLIC_URL ?? (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "")).replace(/\/$/, "") || null;
@@ -148,6 +158,29 @@ export function startServer() {
       const p = url.pathname;
 
       if (p === "/health") return send(res, 200, "ok", "text/plain");
+
+      // PAROL BILAN KIRISH
+      if (p === "/auth/status" && req.method === "GET") return send(res, 200, JSON.stringify({ passwordSet: await passwordSet() }));
+      if (p === "/auth/password" && req.method === "POST") {
+        if (!sameOrigin(req)) return send(res, 403, JSON.stringify({ error: "origin" }));
+        const ip = clientIp(req);
+        const ua = String(req.headers["user-agent"] ?? "");
+        const lockMin = passwordLocked();
+        if (lockMin) return send(res, 423, JSON.stringify({ error: `Juda ko'p noto'g'ri urinish — parol bilan kirish ${lockMin} daqiqaga yopildi. Telegram'da /kod bilan kirishingiz mumkin.` }));
+        if (isRateLimited(ip)) return send(res, 429, JSON.stringify({ error: "Juda ko'p noto'g'ri urinish. 15 daqiqadan keyin qayta urining." }));
+        if (!(await passwordSet())) return send(res, 409, JSON.stringify({ error: "Parol hali o'rnatilmagan — Telegram botga /parol yozing." }));
+        const body = await readJson(req).catch(() => ({}));
+        const session = await loginWithPassword(String(body?.password ?? ""), ua);
+        audit("auth", "Dashboard'ga kirish (parol)", { decision: session ? "muvaffaqiyatli" : "rad etildi — parol noto'g'ri", detail: `${ip} · ${ua.slice(0, 120)}` });
+        if (!session) {
+          recordFail(ip);
+          const locked = recordPasswordFail();
+          void authNotifier?.(locked ? "locked" : "fail", { ip, ua });
+          return send(res, 401, JSON.stringify({ error: "Parol noto'g'ri" }));
+        }
+        void authNotifier?.("login", { ip, ua });
+        return send(res, 200, JSON.stringify({ ok: true }), "application/json", { "set-cookie": sessionCookie(session) });
+      }
 
       // KIRISH KODI: sahifadan so'rash (kod faqat egasining Telegram'iga boradi) va kiritish
       if (p === "/auth/code/request" && req.method === "POST") {
