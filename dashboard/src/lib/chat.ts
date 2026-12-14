@@ -143,6 +143,7 @@ export async function send(text: string, attachments: Attachment[]) {
       sending: false,
       fx: { ...s.fx, up: performance.now() }, // server qabul qildi → xabar yadroga uchadi
     }));
+    replayEarly(); // javob kelguncha WS orqali kelgan hodisalar
     // zarracha yadroga yetganda — yadro impulsi
     setTimeout(() => setScene({ chatPulse: performance.now() }), 750);
     if (isNew) void loadConvs();
@@ -180,11 +181,31 @@ export async function transcribeVoice(blob: Blob): Promise<string> {
   return String(j.text ?? "");
 }
 
+/**
+ * Server birinchi hodisalarni (start, delta, step) /api/chat/send javobi brauzerga yetguncha yuborishi mumkin
+ * (ayniqsa yangi suhbatda — suhbat raqami hali noma'lum). Ular yo'qolmasin: qisqa muddat saqlanib, keyin qo'llanadi.
+ */
+let early: { at: number; ev: any }[] = [];
+function replayEarly() {
+  const now = performance.now();
+  const keep: typeof early = [];
+  const apply: any[] = [];
+  for (const e of early) {
+    if (now - e.at > 30_000) continue;
+    if (e.ev.conv === state.convId && state.messages.some((m) => m.id === e.ev.msg)) apply.push(e.ev);
+    else keep.push(e);
+  }
+  early = keep;
+  apply.forEach(applyChatEvent);
+}
+
 /** WS: { type: "chat", chat: {...} } */
 export function applyChatEvent(ev: any) {
   if (!ev || typeof ev.msg !== "number") return;
-  if (ev.conv !== state.convId) {
-    if (ev.op === "final" || ev.op === "error") void loadConvs();
+  const known = ev.conv === state.convId && state.messages.some((m) => m.id === ev.msg);
+  if (!known) {
+    if (state.sending || ev.conv === state.convId) early = [...early.slice(-300), { at: performance.now(), ev }];
+    else if (ev.op === "final" || ev.op === "error") void loadConvs();
     return;
   }
   setChat((s) => {
@@ -200,6 +221,7 @@ export function applyChatEvent(ev: any) {
         m.status = "running";
         break;
       case "delta":
+        if (m.status === "queued") m.status = "running";
         if (m.segment !== ev.segment) {
           m.segment = ev.segment;
           m.live = "";
@@ -208,6 +230,7 @@ export function applyChatEvent(ev: any) {
         m.live = (m.live ?? "") + ev.text;
         break;
       case "step": {
+        if (m.status === "queued") m.status = "running";
         const st = ev.step as Step;
         const steps = [...m.steps];
         const j =
