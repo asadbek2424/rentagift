@@ -4,7 +4,7 @@ import { sql } from "../db.js";
 
 /** Shared Memory — barcha agentlar uchun umumiy xotira (Postgres: memory jadvali). */
 
-const CATEGORIES = ["project", "decision", "instruction", "history", "fact"] as const;
+const CATEGORIES = ["project", "decision", "instruction", "task", "history", "fact"] as const;
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -31,7 +31,7 @@ export const memoryServer = createSdkMcpServer({
         content: z.string(),
         tags: z.array(z.string()).optional(),
         id: z.string().optional(),
-        agent: z.enum(["core", "developer", "research", "computer", "business", "secretary", "security"]).optional().describe("Yozuvni saqlayotgan agent (o'z id'ing)"),
+        agent: z.enum(["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory"]).optional().describe("Yozuvni saqlayotgan agent (o'z id'ing)"),
       },
       async (a) => {
         if (a.id) {

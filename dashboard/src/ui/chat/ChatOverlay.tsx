@@ -356,6 +356,7 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
 
   const plan = m.steps.find((x): x is Extract<Step, { t: "plan" }> => x.t === "plan");
   const verify = m.steps.find((x): x is Extract<Step, { t: "verify" }> => x.t === "verify");
+  const mem = m.steps.find((x): x is Extract<Step, { t: "memory" }> => x.t === "memory");
   const results = m.steps.filter((s): s is Extract<Step, { t: "tool" }> => s.t === "tool" && s.agent !== "core" && s.agent !== s.by && s.phase !== "start" && !!s.detail);
 
   return (
@@ -374,7 +375,7 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
           </div>
           {plan && <PlanCard plan={plan} steps={m.steps} busy={busy} />}
           {verify && <VerifyCard v={verify} />}
-          {m.steps.some((x) => x.t !== "plan" && x.t !== "verify") && <Steps steps={m.steps.filter((x) => x.t !== "plan" && x.t !== "verify")} />}
+          {m.steps.some((x) => x.t === "agent" || x.t === "tool" || x.t === "perm") && <Steps steps={m.steps.filter((x) => x.t === "agent" || x.t === "tool" || x.t === "perm")} />}
           {html ? (
             <div ref={body} className={`md ${m.live !== undefined ? "streaming" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />
           ) : busy ? (
@@ -384,6 +385,18 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
               <i />
             </div>
           ) : null}
+          {mem && (
+            <div className="nmem" onClick={() => setState({ drawer: "memory" })} title="Xotira oynasini ochish">
+              <Icon path={IC.archive} size={14} />
+              <b>Eslab qolindi</b>
+              {mem.items.map((x) => (
+                <span key={x.id} className="mchip">
+                  {x.action === "update" ? "↻ " : "+ "}
+                  {x.title}
+                </span>
+              ))}
+            </div>
+          )}
           {m.status === "error" && m.error && m.error !== m.content && <div className="err">⚠ {m.error}</div>}
           {m.status === "timeout" && <div className="err">⏱ Vaqt tugadi — topshiriq to'xtatildi. {m.error}</div>}
           {m.status === "aborted" && <div className="err muted">⏹ To'xtatildi</div>}

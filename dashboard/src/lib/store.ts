@@ -192,7 +192,7 @@ type State = {
   hovered: AgentId | null;
   link: Link;
   /** Boshqaruv oynasi: qaysi bo'lim ochiq */
-  drawer: "queue" | "contacts" | "status" | "tasks" | null;
+  drawer: "queue" | "contacts" | "status" | "tasks" | "memory" | null;
   /** To'liq suhbat oynasi ochilgan kontakt */
   convo: number | null;
   /** Kill switch holati */

@@ -17,6 +17,8 @@ import { startReminderLoop } from "./tools/reminders.js";
 import { registerApprovalHandlers } from "./permissions.js";
 import { createCore, planText, type CoreSink } from "./core.js";
 import { migrateChat, registerChat } from "./chat/chat.js";
+import { migrateMemoryEngine } from "./memory/engine.js";
+import { registerMemoryApi } from "./memory/api.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
@@ -70,6 +72,7 @@ await migrateStudioModule();
 await migrateNeural();
 await migrateTools();
 await migrateChat();
+await migrateMemoryEngine();
 console.log("🗄  Baza tayyor");
 startServer();
 registerNeuralApi();
@@ -85,6 +88,7 @@ const bot = new Bot(BOT_TOKEN);
 registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun)
 const core = createCore(bot, WORKSPACE); // markaziy orkestrator: Telegram va dashboard chat'i uchun umumiy
 registerChat(core, OWNER_ID); // ARES Neural Chat (dashboard)
+registerMemoryApi(); // ARES MEMORY oynasi
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
@@ -197,6 +201,9 @@ function telegramSink(chatId: number): CoreSink {
     // TASK ENGINE: reja to'liq bajarilmagan bo'lsa — qayta urinish haqida xabar
     onVerify: async (v) => {
       if (v.retry) await bot.api.sendMessage(chatId, `🔁 Tekshiruv: ${v.issues.join("; ")} — qayta urinilmoqda`.slice(0, 1000)).catch(() => {});
+    },
+    onMemory: async (items) => {
+      await bot.api.sendMessage(chatId, `🧠 Eslab qolindi: ${items.map((m) => m.title).join("; ")}`.slice(0, 600)).catch(() => {});
     },
     onAgent: async ({ agent, phase }) => {
       if (phase === "start" && AGENT_NAMES[agent]) await bot.api.sendMessage(chatId, `${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});
