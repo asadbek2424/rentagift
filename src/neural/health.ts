@@ -42,6 +42,9 @@ export function servicesOf(agent: string, tool: string): ServiceId[] {
   if (["Read", "Write", "Edit", "Glob", "Grep", "Bash"].includes(tool)) return ["workspace"];
   if (tool === "WebSearch" || tool === "WebFetch") return ["claude"];
   if (tool === "send_file") return ["telegram", "workspace"];
+  if (tool.startsWith("ops_") || tool.startsWith("devops_backup") || tool === "plan") return ["postgres"];
+  if (tool.startsWith("social_")) return tool === "social_stats" ? ["telegram", "youtube"] : ["telegram"];
+  if (tool.startsWith("browser_")) return ["workspace"];
   return [];
 }
 

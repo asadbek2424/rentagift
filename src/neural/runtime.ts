@@ -9,6 +9,8 @@
  *   online  — oxirgi 5 daqiqada faol bo'lgan
  *   idle    — tayyor, ish yo'q
  */
+import fs from "node:fs";
+import { browserAvailable } from "../tools/browser.js";
 import { sql, kvGet } from "../db.js";
 import { bus, type AgentId } from "../events.js";
 import { errorAgent } from "../universe.js";
@@ -85,10 +87,15 @@ async function offlineReason(agent: string): Promise<string | null> {
   }
   if (agent === "studio") return ffmpegAvailable() ? null : "Serverda ffmpeg yo'q";
   if (agent === "memory") return null; // PostgreSQL
+  if (agent === "browser" && !browserAvailable()) return "Serverda Chromium yo'q";
+  if (agent === "data" && !pythonAvailable()) return "Serverda Python (pandas) yo'q";
+  if (agent === "ops") return null; // ichki ma'lumot (PostgreSQL) — har doim
   // Core (xabar tahlili), Secretary (vazifa, pochta), Security (haqorat tekshiruvi) API key bilan ham ishlaydi
   if (agent === "core" || agent === "secretary" || agent === "security") return hasSub || hasKey ? null : "AI token yo'q";
   return hasSub ? null : "CLAUDE_CODE_OAUTH_TOKEN yo'q (subagentlar Pro obuna bilan ishlaydi)";
 }
+
+const pythonAvailable = () => ["/usr/bin/python3", "/usr/local/bin/python3"].some((p) => fs.existsSync(p));
 
 /** ai_usage.source → agent (resurs sarfi) */
 const USAGE_SOURCES: Record<string, string[]> = {

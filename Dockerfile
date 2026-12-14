@@ -1,8 +1,12 @@
 FROM node:22-slim
 
-# git — Developer AI uchun, ca-certificates — HTTPS uchun, ffmpeg — Stick War Video Studio (tahlil va montaj)
+# git — Developer AI, ca-certificates — HTTPS, ffmpeg — Stick War Video Studio (tahlil va montaj)
+# python3 + pandas/matplotlib/openpyxl — Data/Analyst AI (CSV/Excel tahlili, grafiklar)
+# chromium + shriftlar — Browser AI (haqiqiy brauzer, playwright-core orqali)
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates ffmpeg \
+    python3 python3-pandas python3-matplotlib python3-openpyxl \
+    chromium fonts-dejavu-core fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -25,7 +29,9 @@ RUN npm run build \
  && npm prune --omit=dev
 
 ENV NODE_ENV=production \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    CHROMIUM_PATH=/usr/bin/chromium \
+    MPLBACKEND=Agg
 
 EXPOSE 8080
 CMD ["node", "dist/index.js"]

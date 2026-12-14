@@ -75,8 +75,36 @@ export function ownerOf(actor: AgentId, toolId: string): AgentId {
   if (toolId.startsWith("reminder_")) return "secretary";
   if (toolId.startsWith("studio_")) return "studio";
   if (toolId.startsWith("repo_")) return "developer";
+  if (toolId === "plan") return "planner";
+  if (toolId.startsWith("ops_")) return "ops";
+  if (toolId.startsWith("social_")) return "social";
+  if (toolId.startsWith("browser_")) return "browser";
+  if (toolId.startsWith("devops_")) return "devops";
   return actor;
 }
+
+/** Yangi agentlar tool'lari: [label, tavsif, siyosat] */
+const EXTRA: Record<string, [string, string, string]> = {
+  plan: ["Reja (ARES BRAIN)", "Topshiriqni agentlarga bo'lib reja tuzish (mcp__brain__plan)", "ruxsatsiz"],
+  ops_status: ["Tizim holati", "Xizmatlar, xatolar, AI sarfi, xarajat, limitlar, server", "faqat o'qish"],
+  ops_errors: ["Xatolar jurnali", "error_log bo'yicha so'nggi xatolar", "faqat o'qish"],
+  social_channels: ["Kanallar", "ARES admin bo'lgan Telegram kanallari", "faqat o'qish"],
+  social_stats: ["Statistika", "Telegram, YouTube, Instagram ko'rsatkichlari", "faqat o'qish"],
+  social_tg_post: ["Telegram post", "Kanalga post — egasining tasdig'i bilan", "faqat egasi tasdiqlasa joylanadi"],
+  social_ig_post: ["Instagram post", "Instagram'ga rasm post — egasining tasdig'i bilan", "faqat egasi tasdiqlasa joylanadi"],
+  browser_open: ["Sahifa ochish", "Haqiqiy brauzerda sahifa: matn va elementlar", "ruxsatsiz (ichki tarmoq taqiqlangan)"],
+  browser_extract: ["Ma'lumot yig'ish", "Selektor yoki jadvallar bo'yicha matn", "ruxsatsiz"],
+  browser_screenshot: ["Skrinshot", "Sahifa rasmi → output/*.png", "ruxsatsiz"],
+  browser_click: ["Bosish", "Sahifadagi elementni bosish", "egasining ruxsati bilan"],
+  browser_fill: ["Yozish", "Formaga matn yozish (parol taqiqlangan)", "egasining ruxsati bilan"],
+  browser_select: ["Tanlash", "Ro'yxatdan qiymat tanlash", "egasining ruxsati bilan"],
+  browser_press: ["Klavisha", "Enter/Tab va h.k.", "egasining ruxsati bilan"],
+  devops_backup: ["Zaxira olish", "Baza zaxirasi (JSON, gzip) /data/backups", "ruxsatsiz"],
+  devops_backups: ["Zaxiralar", "Mavjud zaxiralar ro'yxati", "faqat o'qish"],
+  devops_railway_status: ["Deploy holati", "Railway: oxirgi deploylar", "faqat o'qish (RAILWAY_API_TOKEN)"],
+  devops_railway_logs: ["Deploy loglari", "Railway: deploy loglari", "faqat o'qish (RAILWAY_API_TOKEN)"],
+  devops_redeploy: ["Qayta deploy", "Railway xizmatini qayta deploy", "egasining ruxsati bilan"],
+};
 
 function build(): ToolDef[] {
   const out: ToolDef[] = [];
@@ -92,10 +120,11 @@ function build(): ToolDef[] {
       const tool = toolIdOf(raw);
       const owner = ownerOf(id as AgentId, tool);
       if (owner !== id) continue; // xotira/jarvis/eslatma — o'z agentida
-      const s = SDK[tool];
-      add({ agent: id as AgentId, tool, label: s?.[0] ?? tool, kind: s ? "sdk" : "mcp", desc: s?.[1] ?? tool, policy: s?.[2] ?? "ruxsatsiz" });
+      const s = SDK[tool] ?? EXTRA[tool];
+      add({ agent: id as AgentId, tool, label: s?.[0] ?? tool, kind: SDK[tool] ? "sdk" : "mcp", desc: s?.[1] ?? tool, policy: s?.[2] ?? "ruxsatsiz" });
     }
   }
+  add({ agent: "planner", tool: "plan", label: EXTRA.plan[0], kind: "mcp", desc: EXTRA.plan[1], policy: EXTRA.plan[2] });
   for (const [tool, desc] of REMINDERS) add({ agent: "secretary", tool, label: tool, kind: "mcp", desc, policy: "ruxsatsiz (faqat o'z eslatmalaringiz)" });
   for (const [tool, desc] of MEMORY) add({ agent: "memory", tool, label: tool, kind: "mcp", desc, policy: "ruxsatsiz; guruhdan olingan yozuvlar ishonchsiz deb belgilanadi" });
   add({ agent: "telegram", tool: "jarvis", label: "Telegram CRM", kind: "mcp", desc: "mcp__jarvis__*: inbox, suhbatlar, qoidalar, vazifalar, loyihalar, statistika", policy: "Core va Business AI uchun; begona matnli natijalar ishonchsiz deb belgilanadi" });

@@ -32,7 +32,7 @@ export const memoryServer = createSdkMcpServer({
         content: z.string(),
         tags: z.array(z.string()).optional(),
         id: z.string().optional(),
-        agent: z.enum(["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory"]).optional().describe("Yozuvni saqlayotgan agent (o'z id'ing)"),
+        agent: z.enum(["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "planner", "critic", "ops", "social", "data", "browser", "devops"]).optional().describe("Yozuvni saqlayotgan agent (o'z id'ing)"),
       },
       async (a) => {
         if (a.id) {

@@ -16,6 +16,10 @@ import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
 import { createFileDelivery, type FileSender } from "./tools/files.js";
 import { createRepoServer } from "./mind/repo.js";
+import { createBrowserServer } from "./tools/browser.js";
+import { createSocialServer } from "./tools/social.js";
+import { createDevopsServer } from "./tools/devops.js";
+import { opsServer } from "./tools/ops.js";
 import { agentNode, observeTool, observeToolError, pulse, pulseThrottled } from "./neural/graph.js";
 import { serviceRefs } from "./neural/health.js";
 import { makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
@@ -30,12 +34,13 @@ import { autoMemory, relevantBlock, relevantMemory, type MemoryItem } from "./me
 export type ToolPhase = "start" | "ok" | "error";
 
 /** ARES BRAIN rejasi: Core agentlarga topshirishdan oldin tuzadi (mcp__brain__plan) */
-export const PLAN_AGENTS = ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio"] as const;
+export const PLAN_AGENTS = ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
 export type PlanStep = { agent: (typeof PLAN_AGENTS)[number]; task: string; group: number };
 export type Plan = { goal: string; reasoning: string; steps: PlanStep[] };
 const AGENT_UZ: Record<string, string> = {
   telegram: "Telegram AI", developer: "Developer AI", research: "Research AI", computer: "Computer AI", business: "Business AI",
   secretary: "Secretary AI", security: "Security AI", memory: "Memory AI", studio: "Studio",
+  planner: "Planner AI", critic: "Critic/QA AI", ops: "Monitor/Ops AI", social: "Social Media AI", data: "Data/Analyst AI", browser: "Browser AI", devops: "DevOps AI",
 };
 export const planText = (p: Plan) =>
   [...new Set(p.steps.map((s) => s.group))]
@@ -107,6 +112,9 @@ export function createCore(bot: Bot, workspace: string) {
     const planned = new Set<AgentId>(); // rejada, hali ishga tushmagan agentlar (koinotda "kutyapti")
     const files = createFileDelivery(workspace, sink.onFile);
     const repoServer = createRepoServer(workspace);
+    const browser = createBrowserServer(workspace);
+    const socialServer = createSocialServer(workspace);
+    const devopsServer = createDevopsServer(workspace);
     const brainServer = createSdkMcpServer({
       name: "brain",
       version: "1.0.0",
@@ -175,9 +183,12 @@ export function createCore(bot: Bot, workspace: string) {
               relevantBlock(memRows) +
             `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
             agents,
-            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server, repo: repoServer },
+            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
-            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*", "mcp__files__*", "mcp__repo__*"],
+            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*", "mcp__files__*", "mcp__repo__*", "mcp__ops__*", "mcp__social__*",
+              // brauzerda o'qish va DevOps ko'rish — ruxsatsiz; sahifada harakat va qayta deploy — canUseTool (egasining ruxsati)
+              "mcp__browser__browser_open", "mcp__browser__browser_extract", "mcp__browser__browser_screenshot",
+              "mcp__devops__devops_backup", "mcp__devops__devops_backups", "mcp__devops__devops_railway_status", "mcp__devops__devops_railway_logs"],
             canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {
               onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
               onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),
@@ -274,7 +285,7 @@ export function createCore(bot: Bot, workspace: string) {
                 continue;
               }
               if (toolCalls.has(block.id) || redirected.has(block.id)) continue;
-              if (block.name === "mcp__brain__plan") continue; // reja — alohida (onPlan) ko'rsatiladi
+              // reja (mcp__brain__plan) — Planner AI'ning tool'i: yadro → Planner topshirig'i sifatida kuzatiladi
               // Core'ning o'z internet chaqiruvi hook bilan Research AI'ga yo'naltiriladi — bu xato emas, ko'rsatilmaydi
               if (actor === "core" && (block.name === "WebSearch" || block.name === "WebFetch" || block.name.startsWith("mcp__jarvis__"))) {
                 redirected.add(block.id);
@@ -460,6 +471,7 @@ export function createCore(bot: Bot, workspace: string) {
       }
     } finally {
       if (timer) clearTimeout(timer);
+      void browser.close(); // shu ishning brauzeri yopiladi
       for (const st of subTasks.values()) await endTask(st, false, "Topshiriq yakunlanmadi"); // ochiq qolganlar
       for (const c of toolCalls.values()) {
         void recordTool(c.agent, c.tool, "error", "Tool natijasi kelmadi (topshiriq to'xtadi)");

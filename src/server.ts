@@ -1,4 +1,5 @@
 import { audit } from "./security/audit.js";
+import crypto from "node:crypto";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -68,6 +69,16 @@ let codeSender: CodeSender | null = null;
 export function setCodeSender(fn: CodeSender) {
   codeSender = fn;
 }
+/** Vaqtinchalik ochiq fayl havolasi (masalan, Instagram rasmni yuklab olishi uchun): /pub/<tasodifiy token> */
+const publicFiles = new Map<string, { file: string; exp: number }>();
+export function sharePublicFile(file: string, ttlMs: number): string | null {
+  const base = publicBase();
+  if (!base) return null;
+  const t = crypto.randomBytes(24).toString("base64url");
+  publicFiles.set(t, { file, exp: Date.now() + ttlMs });
+  return `${base}/pub/${t}/${encodeURIComponent(path.basename(file))}`;
+}
+
 /** Kirish hodisalari haqida egasiga xabar (index.ts o'rnatadi — Telegram) */
 type AuthNotifier = (kind: "login" | "fail" | "locked", from: { ip: string; ua: string }) => Promise<void>;
 let authNotifier: AuthNotifier | null = null;
@@ -158,6 +169,15 @@ export function startServer() {
       const p = url.pathname;
 
       if (p === "/health") return send(res, 200, "ok", "text/plain");
+      if (p.startsWith("/pub/") && req.method === "GET") {
+        const t = p.split("/")[2] ?? "";
+        const f = publicFiles.get(t);
+        for (const [k, v] of publicFiles) if (v.exp < Date.now()) publicFiles.delete(k);
+        if (!f || f.exp < Date.now() || !fs.existsSync(f.file)) return send(res, 404, "not found", "text/plain");
+        const ext = path.extname(f.file).toLowerCase();
+        res.writeHead(200, { "content-type": ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+        return void fs.createReadStream(f.file).pipe(res);
+      }
 
       // PAROL BILAN KIRISH
       if (p === "/auth/status" && req.method === "GET") return send(res, 200, JSON.stringify({ passwordSet: await passwordSet() }));

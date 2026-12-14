@@ -21,6 +21,8 @@ import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
 import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
 import { migrateMind, registerMindApi, startMind } from "./mind/mind.js";
+import { migrateSocial, registerSocial } from "./tools/social.js";
+import { startOpsMonitor } from "./tools/ops.js";
 import { registerLegalPages } from "./legal.js";
 import { migrateGraph } from "./neural/graph.js";
 import { registerHealthApi, startHealth } from "./neural/health.js";
@@ -80,6 +82,7 @@ await migrateChat();
 await migrateMemoryEngine();
 await migrateAudit();
 await migrateMind();
+await migrateSocial();
 await migrateGraph(); // TIRIK TARMOQ (birinchi marta — bazadagi tarixdan tiklanadi)
 console.log("🗄  Baza tayyor");
 startServer();
@@ -99,6 +102,7 @@ registerChat(core, OWNER_ID); // ARES Neural Chat (dashboard)
 registerMemoryApi(); // ARES MEMORY oynasi
 registerHealthApi(bot, api); // TIRIK TARMOQ: tool'lar haqiqiy tekshiruvi
 startHealth(bot);
+startOpsMonitor(bot, OWNER_ID); // Monitor/Ops AI: xizmat ishdan chiqsa, xatolar ko'paysa, xarajat oshsa — ogohlantirish
 registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
 registerLegalPages(); // /privacy va /terms — Google OAuth uchun ochiq sahifalar
 registerMindApi(); // ARES ONG: kundalik, maqsadlar, reja
@@ -127,6 +131,7 @@ startMind({
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
+registerSocial(bot, OWNER_ID); // Social Media AI: kanallar ro'yxati (keyingi handlerlarga o'tkazadi) + post tasdiqlari
 registerStudioEarly(bot); // Studio kanali — HQ'dan oldin (yangi kanal HQ deb olinib qolmasin)
 registerHq(bot, (chatId, text) => enqueue(chatId, text)); // HQ kanal + boshqaruv guruhi (oddiy guruhlardan oldin)
 registerGroups(bot);
@@ -270,6 +275,13 @@ const AGENT_NAMES: Record<string, string> = {
   computer: "🖥 Computer AI",
   business: "💼 Business AI",
   secretary: "📅 Secretary AI",
+  planner: "🧭 Planner AI",
+  critic: "🔍 Critic/QA AI",
+  ops: "📟 Monitor/Ops AI",
+  social: "📣 Social Media AI",
+  data: "📊 Data/Analyst AI",
+  browser: "🌐 Browser AI",
+  devops: "🚀 DevOps AI",
   telegram: "✈️ Telegram AI",
   security: "🛡 Security AI",
 };

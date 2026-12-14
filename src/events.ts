@@ -29,6 +29,13 @@ export const AGENT_IDS = [
   "security",
   "memory",
   "studio",
+  "planner",
+  "critic",
+  "ops",
+  "social",
+  "data",
+  "browser",
+  "devops",
 ] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 

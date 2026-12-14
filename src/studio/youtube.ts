@@ -283,6 +283,15 @@ export async function updateSnippet(ytId: string, m: YtMeta) {
 }
 
 /** Sog'liq tekshiruvi (kvota sarflamaydi): saqlangan refresh token bilan access token olinadimi */
+/** Kanal statistikasi (Social Media AI uchun, faqat o'qish) */
+export async function ytChannelStats(): Promise<{ title: string; subscribers: number | null; views: number; videos: number }> {
+  const j = await api("GET", "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true");
+  const c = j.items?.[0];
+  if (!c) throw new Error("YouTube kanal topilmadi");
+  const st = c.statistics ?? {};
+  return { title: c.snippet?.title ?? "", subscribers: st.hiddenSubscriberCount ? null : Number(st.subscriberCount ?? 0), views: Number(st.viewCount ?? 0), videos: Number(st.videoCount ?? 0) };
+}
+
 export async function ytHealth(): Promise<{ ok: boolean; detail: string }> {
   if (ytMissing().length) return { ok: false, detail: `Sozlanmagan: ${ytMissing().join(", ")}` };
   const ch = await getChannel();

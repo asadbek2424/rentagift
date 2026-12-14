@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { AGENT_MAP, type AgentId } from "../lib/agents";
-import { setState, useStore, type AresEvent, type Snapshot } from "../lib/store";
+import { getState, setState, useStore, type AresEvent, type Snapshot } from "../lib/store";
 import { Icon } from "./Icon";
 import { timeAgo, KIND_LABEL } from "./format";
 import { AgentRuntimeSection, STATUS5 } from "./Neural";
@@ -88,6 +88,7 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
         modules: [["PostgreSQL", dbOk], ["ARES Core", hasSub ? "ok" : "pending"]],
       };
     default: {
+      const rt = getState().agentsRt[id];
       const extra: Record<string, Module[]> = {
         developer: [["Workspace (fayllar)", "ok"], ["Bash — tasdiq bilan", "ok"]],
         research: [["Web Search", "ok"], ["Web Fetch — ishonchsiz manbadan keyin tasdiq bilan", "ok"]],
@@ -95,6 +96,13 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
         business: [["Telegram ma'lumotlari", "ok"]],
         secretary: [["Eslatmalar", "ok"], ["Kalendar", "off", "Google Calendar integratsiyasi hali qo'shilmagan"]],
         security: [["Faqat o'qish rejimi", "ok"]],
+        planner: [["Reja tool'i (ARES BRAIN)", "ok"], ["Faqat o'qish (repo tahlili)", "ok"]],
+        critic: [["Build/test — Bash tasdiq bilan", "ok"], ["Faktlarni manbadan tekshirish", "ok"]],
+        ops: [["Xizmat tekshiruvlari (real ping)", "ok"], ["Telegram ogohlantirishlari", "ok"]],
+        social: [["Telegram kanallari", "ok"], ["Post — faqat sizning tasdig'ingiz bilan", "ok"], ["Instagram", "pending", "IG_USER_ID va IG_ACCESS_TOKEN qo'yilsa ishlaydi"]],
+        data: [["Python: pandas, matplotlib, openpyxl", rt?.status === "offline" ? "off" : "ok", rt?.reason ?? undefined]],
+        browser: [["Chromium (haqiqiy brauzer)", rt?.status === "offline" ? "off" : "ok", rt?.reason ?? undefined], ["Bosish/yozish — ruxsat bilan", "ok"]],
+        devops: [["Baza zaxirasi", "ok"], ["Railway API", "pending", "RAILWAY_API_TOKEN qo'yilsa deploy holati/loglari/qayta deploy ishlaydi"]],
       };
       return { metrics: base, modules: [sub, ["Shared Memory", dbOk], ...(extra[id] ?? [])] };
     }
