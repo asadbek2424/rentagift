@@ -137,7 +137,8 @@ export function CosmosControls() {
       </div>
       <button className={`cosmos-btn ${showLabels ? "on" : ""}`} onClick={toggleLabels} title="Hamma nomlarni ko'rsatish / yashirish (N)">
         <Icon path={IC.doc} size={15} />
-        {showLabels ? "Nomlarni yashirish" : "Nomlarni ko'rsatish"}
+        <span className="lbl">{showLabels ? "Nomlarni yashirish" : "Nomlarni ko'rsatish"}</span>
+        <span className="lbl-s">Nomlar</span>
       </button>
       <button className={`cosmos-btn ${cosmos ? "on" : ""}`} onClick={() => setCosmos(!cosmos)} title="Koinot rejimi: panellarni yig'ish (F)">
         <Icon path={cosmos ? IC.bars : IC.brain} size={15} />

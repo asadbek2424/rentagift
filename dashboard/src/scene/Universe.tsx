@@ -11,18 +11,26 @@ import { LivingGraph } from "./LivingGraph";
 import { CoreProjector } from "./coreScreen";
 import { ToolNodes } from "./ToolNodes";
 import { CoreCrystal } from "./CoreCrystal";
+import { Atmosphere } from "./Atmosphere";
 import { ELLIPSE, PALETTE } from "./layout";
 import { devPanelAllowed } from "../ui/DevPanel";
 import { stepFocus } from "../lib/focus";
 
 const FOV = 50;
 const IDLE_RETURN_SEC = 4.5;
+/** Sayyora biroz qiya ko'rinadi (≈17°) — chiroyliroq */
+const HOME_TILT = 0.3;
+/** Sekin o'z-o'zidan aylanish (rad/s); sudrab qo'yib yuborilgach 1.5 s dan keyin davom etadi */
+const SPIN = 0.11;
+const SPIN_RESUME_MS = 1500;
+const reducedMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /** Butun ellips ekranga sig'adigan masofa (old tomondan) */
 function homeDistance(aspect: number) {
   const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   const byHeight = (ELLIPSE.b * 1.5) / t; // shar + tepa/pastdagi agent yozuvlari sig'sin
-  const byWidth = (ELLIPSE.a * (aspect < 1.3 ? 1.42 : 1.28)) / (t * aspect); // chetdagi agent klasterlari va tool tugunlari ham sig'adi
+  // sayyora (shar) + sirtdagi tool'lar; tor ekranda (telefon) shar ekran kengligini to'ldiradi
+  const byWidth = (ELLIPSE.a * (aspect < 0.8 ? 0.98 : aspect < 1.3 ? 1.3 : 1.28)) / (t * aspect);
   return Math.max(byHeight, byWidth);
 }
 
@@ -62,7 +70,10 @@ function CameraRig() {
     const chat = getState().chatOpen;
     // Chat ochiq: biroz uzoqroqdan, Core ekranning yuqori qismiga suriladi (pastda — chat oynasi)
     const d = homeDistance(size.width / size.height) * (chat ? (size.width < 860 ? 1.25 : 1.55) : 1);
-    c.setLookAt(0, 0, d, 0, 0, 0, smooth);
+    // aylanish burchagi (azimut) saqlanadi — sayyora qayerga aylangan bo'lsa, o'sha yerdan davom etadi
+    const az = c.azimuthAngle;
+    const pol = Math.PI / 2 - HOME_TILT;
+    c.setLookAt(d * Math.sin(pol) * Math.sin(az), d * Math.cos(pol), d * Math.sin(pol) * Math.cos(az), 0, 0, 0, smooth);
     const half = d * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
     c.setFocalOffset(0, chat ? half * (size.width < 860 ? 0.6 : 0.36) : 0, 0, smooth);
     away.current = false;
@@ -96,9 +107,13 @@ function CameraRig() {
     };
   }, []);
 
-  useFrame(() => {
-    if (getState().selected || !away.current || dragging.current) return;
-    if (performance.now() - lastTouch.current > IDLE_RETURN_SEC * 1000) goHome();
+  useFrame((_, dt) => {
+    const c = controls.current;
+    if (!c || getState().selected || dragging.current) return;
+    const idle = performance.now() - lastTouch.current;
+    // sekin aylanish: drag qilinganda to'xtaydi, qo'yib yuborilgach o'zi davom etadi
+    if (!reducedMotion && !(window as any).__aresNoSpin && idle > SPIN_RESUME_MS) c.rotate(SPIN * Math.min(dt, 0.05), 0, false);
+    if (away.current && idle > IDLE_RETURN_SEC * 1000) goHome(); // zoom/qiyalik asl holatga silliq qaytadi
   });
 
   return (
@@ -156,6 +171,7 @@ export function Universe() {
       <FpsMeter />
       <FocusDriver />
       <DevSceneHook />
+      <Atmosphere />
       <LivingGraph low={low} />
       <CoreCrystal />
       <CoreProjector />

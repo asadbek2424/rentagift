@@ -1457,3 +1457,12 @@ button.stat:hover { border-color: var(--line-2); }
 @keyframes labelFlash { 0% { opacity: 0; } 12% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
 .tool-label { font-size: 9.5px !important; opacity: 0.85; }
 .agent-tip .sum { color: #9fd8ff; font-weight: 600; }
+
+.cosmos-btn .lbl-s { display: none; }
+@media (max-width: 600px) {
+  .cosmos-btn .lbl { display: none; }
+  .cosmos-btn .lbl-s { display: inline; }
+}
+@media (max-width: 600px) {
+  .hud.cosmos .cosmos-bar { top: 72px; }
+}

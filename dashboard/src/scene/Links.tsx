@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { dimFor } from "../lib/focus";
+import { DEPTH_GLSL } from "./depth";
 import { AGENTS, AGENT_MAP, type AgentId } from "../lib/agents";
 import { getState, hasConnection, isThinking, nodeId, pairKey, setState, useStore, type Pulse } from "../lib/store";
 import { agentCurve, eventPath, pairCurve } from "./curves";
@@ -16,7 +17,9 @@ import { nodeSprite } from "./textures";
  */
 const vertex = /* glsl */ `
   varying float vT;
-  void main() { vT = uv.x; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  varying float vFade;
+  ${DEPTH_GLSL}
+  void main() { vT = uv.x; vec4 mv = modelViewMatrix * vec4(position, 1.0); vFade = depthFade(mv.xyz); gl_Position = projectionMatrix * mv; }
 `;
 const fragment = /* glsl */ `
   uniform float uBase;
@@ -25,6 +28,7 @@ const fragment = /* glsl */ `
   uniform float uError;
   uniform float uGold;
   varying float vT;
+  varying float vFade;
   void main() {
     vec3 core = vec3(0.85, 0.94, 1.0);
     vec3 edge = vec3(0.3, 0.6, 1.0);
@@ -33,7 +37,7 @@ const fragment = /* glsl */ `
     c = mix(c, vec3(1.0, 0.3, 0.37), uError);
     float flow = uActive > 0.0 ? smoothstep(0.75, 1.0, sin((vT * 9.0 - uTime * 3.0))) : 0.0;
     float a = uBase * (1.0 - vT * 0.4) + uActive * (0.35 + flow * 0.65) + uError * 0.35;
-    gl_FragColor = vec4(c * (1.0 + flow * uActive), a);
+    gl_FragColor = vec4(c * (1.0 + flow * uActive), a * vFade);
   }
 `;
 export const agentState = (id: AgentId) => {
@@ -88,6 +92,7 @@ function useTube(curve: THREE.Curve<THREE.Vector3>, radius: number, onClick: () 
 function AgentLink({ id }: { id: AgentId }) {
   const a = "core";
   const b = nodeId(id);
+  const raw = useRef({ base: 0, active: 0 });
   const { uniforms, line, hit, handlers } = useTube(useMemo(() => agentCurve(id), [id]), 0.02, () => setState({ selectedLink: { a, b }, selectedEvent: null, selectedNode: null }));
   useFrame(({ clock }) => {
     const st = agentState(id);
@@ -97,11 +102,11 @@ function AgentLink({ id }: { id: AgentId }) {
     const fx = linkFx(a, b, now);
     const think = st === "ok" && (isThinking(id) || s.agentsRt[id]?.status === "working") ? 1 : 0;
     const base = st === "error" ? 0.05 : st === "not_configured" ? 0.025 : 0.16 + hot;
-    uniforms.uBase.value = THREE.MathUtils.lerp(uniforms.uBase.value, base, 0.1);
-    uniforms.uActive.value = THREE.MathUtils.lerp(uniforms.uActive.value, Math.max(think, fx.active), 0.08);
+    raw.current.base = THREE.MathUtils.lerp(raw.current.base, base, 0.1);
+    raw.current.active = THREE.MathUtils.lerp(raw.current.active, Math.max(think, fx.active), 0.08);
     const dimL = dimFor(id); // fokus boshqa agentda — bu ip xiralashadi
-    uniforms.uBase.value *= dimL;
-    uniforms.uActive.value *= dimL;
+    uniforms.uBase.value = raw.current.base * dimL;
+    uniforms.uActive.value = raw.current.active * dimL;
     uniforms.uError.value = THREE.MathUtils.lerp(uniforms.uError.value, fx.err > 0 ? 0.85 : 0, 0.1);
     uniforms.uTime.value = clock.elapsedTime;
   });
@@ -116,18 +121,19 @@ function AgentLink({ id }: { id: AgentId }) {
 function PairLink({ a, b }: { a: AgentId; b: AgentId }) {
   const na = nodeId(a);
   const nb = nodeId(b);
+  const raw = useRef({ base: 0, active: 0 });
   const { uniforms, line, hit, handlers } = useTube(useMemo(() => pairCurve(a, b), [a, b]), 0.012, () => setState({ selectedLink: { a: na, b: nb }, selectedEvent: null, selectedNode: null }), 1);
   useFrame(({ clock }) => {
     const s = getState();
     const fx = linkFx(na, nb, performance.now());
     const hot = s.selectedLink && pairKey(s.selectedLink.a, s.selectedLink.b) === pairKey(na, nb) ? 0.3 : 0;
-    uniforms.uBase.value = THREE.MathUtils.lerp(uniforms.uBase.value, 0.1 + hot, 0.1);
-    uniforms.uActive.value = THREE.MathUtils.lerp(uniforms.uActive.value, fx.active, 0.08);
+    raw.current.base = THREE.MathUtils.lerp(raw.current.base, 0.1 + hot, 0.1);
+    raw.current.active = THREE.MathUtils.lerp(raw.current.active, fx.active, 0.08);
     uniforms.uError.value = THREE.MathUtils.lerp(uniforms.uError.value, fx.err > 0 ? 0.85 : 0, 0.1);
     uniforms.uTime.value = clock.elapsedTime;
     const dimP = Math.max(dimFor(a), dimFor(b));
-    uniforms.uBase.value *= dimP;
-    uniforms.uActive.value *= dimP;
+    uniforms.uBase.value = raw.current.base * dimP;
+    uniforms.uActive.value = raw.current.active * dimP;
   });
   return (
     <>
