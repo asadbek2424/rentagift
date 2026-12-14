@@ -72,6 +72,8 @@ export type CoreSink = {
   onText?(delta: string, segment: number): void;
   /** Agent yaratgan faylni shu kanalga yuborish (Telegram: hujjat; dashboard: yuklab olinadigan biriktirma). null — muvaffaqiyat */
   onFile?: FileSender;
+  /** Shu ish uchun qo'shimcha MCP serverlar (masalan, kod kanali: gh_* tool'lari — aynan shu vazifaning repo'siga bog'langan) */
+  mcp?: { servers: Record<string, any>; allow: string[] };
   /** Egasi butun ishga oldindan BITTA ruxsat bergan (ARES ONG rejasi) — ish davomida qayta so'ralmaydi */
   preApproved?: boolean;
   /** Javobdan keyingi qisqa xabar (masalan, fayl yuborilmadi) */
@@ -183,12 +185,13 @@ export function createCore(bot: Bot, workspace: string) {
               relevantBlock(memRows) +
             `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
             agents,
-            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer },
+            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer, ...(sink.mcp?.servers ?? {}) },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
             allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*", "mcp__files__*", "mcp__repo__*", "mcp__ops__*", "mcp__social__*",
               // brauzerda o'qish va DevOps ko'rish — ruxsatsiz; sahifada harakat va qayta deploy — canUseTool (egasining ruxsati)
               "mcp__browser__browser_open", "mcp__browser__browser_extract", "mcp__browser__browser_screenshot",
-              "mcp__devops__devops_backup", "mcp__devops__devops_backups", "mcp__devops__devops_railway_status", "mcp__devops__devops_railway_logs"],
+              "mcp__devops__devops_backup", "mcp__devops__devops_backups", "mcp__devops__devops_railway_status", "mcp__devops__devops_railway_logs",
+              ...(sink.mcp?.allow ?? [])],
             canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {
               onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
               onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),

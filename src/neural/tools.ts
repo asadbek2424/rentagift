@@ -76,6 +76,8 @@ export function ownerOf(actor: AgentId, toolId: string): AgentId {
   if (toolId.startsWith("studio_")) return "studio";
   if (toolId.startsWith("repo_")) return "developer";
   if (toolId === "plan") return "planner";
+  if (toolId === "gh_verdict") return "critic";
+  if (toolId.startsWith("gh_")) return "developer";
   if (toolId.startsWith("ops_")) return "ops";
   if (toolId.startsWith("social_")) return "social";
   if (toolId.startsWith("browser_")) return "browser";
@@ -104,6 +106,10 @@ const EXTRA: Record<string, [string, string, string]> = {
   devops_railway_status: ["Deploy holati", "Railway: oxirgi deploylar", "faqat o'qish (RAILWAY_API_TOKEN)"],
   devops_railway_logs: ["Deploy loglari", "Railway: deploy loglari", "faqat o'qish (RAILWAY_API_TOKEN)"],
   devops_redeploy: ["Qayta deploy", "Railway xizmatini qayta deploy", "egasining ruxsati bilan"],
+  gh_clone: ["Repo olish", "Kod kanali: vazifa repo'sini workspace'ga clone qilish", "faqat ulangan akkauntlar"],
+  gh_diff: ["O'zgarishlar", "git diff (kod kanali)", "faqat o'qish"],
+  gh_open_pr: ["PR ochish", "Yangi branch + Pull Request (main'ga to'g'ridan-to'g'ri emas)", "Critic PASS bo'lsagina"],
+  gh_verdict: ["QA hukmi", "Critic: PASS/FAIL qayd etish", "faqat Critic"],
 };
 
 function build(): ToolDef[] {
@@ -124,6 +130,7 @@ function build(): ToolDef[] {
       add({ agent: id as AgentId, tool, label: s?.[0] ?? tool, kind: SDK[tool] ? "sdk" : "mcp", desc: s?.[1] ?? tool, policy: s?.[2] ?? "ruxsatsiz" });
     }
   }
+  add({ agent: "developer", tool: "gh_open_pr", label: EXTRA.gh_open_pr[0], kind: "mcp", desc: EXTRA.gh_open_pr[1], policy: EXTRA.gh_open_pr[2] });
   add({ agent: "planner", tool: "plan", label: EXTRA.plan[0], kind: "mcp", desc: EXTRA.plan[1], policy: EXTRA.plan[2] });
   for (const [tool, desc] of REMINDERS) add({ agent: "secretary", tool, label: tool, kind: "mcp", desc, policy: "ruxsatsiz (faqat o'z eslatmalaringiz)" });
   for (const [tool, desc] of MEMORY) add({ agent: "memory", tool, label: tool, kind: "mcp", desc, policy: "ruxsatsiz; guruhdan olingan yozuvlar ishonchsiz deb belgilanadi" });
