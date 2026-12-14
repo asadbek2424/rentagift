@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { dimFor } from "../lib/focus";
 import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
@@ -47,6 +48,23 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
   const waiting = useStore((s) => s.scene.planned[agent.id] !== undefined);
   const status0 = rtStatus ?? (legacy === "active" ? "online" : legacy === "not_configured" ? "offline" : legacy === "error" ? "error" : "idle");
   const status = waiting && status0 !== "working" ? "waiting" : status0;
+  const showAll = useStore((s) => s.showLabels);
+  const peek = useStore((s) => s.hovered === agent.id); // telefonda bir marta bosish ham shu
+  const toolCount = useStore((s) => s.tools.filter((t) => t.agent === agent.id).length);
+  const tasks24 = useStore((s) => s.agentsRt[agent.id]?.resource_usage?.tasks_24h ?? null);
+  // Ishlay boshlagan agent nomi o'zi chiqadi va ~3 soniyadan keyin so'nadi
+  const [flashName, setFlashName] = useState(false);
+  const prevStatus = useRef(status);
+  useEffect(() => {
+    const was = prevStatus.current;
+    prevStatus.current = status;
+    if (status === "working" && was !== "working") {
+      setFlashName(true);
+      const t = window.setTimeout(() => setFlashName(false), 3000);
+      return () => clearTimeout(t);
+    }
+  }, [status]);
+  const labelOn = showAll || hover || peek || selected || flashName;
   const R = agent.size;
   const out = useMemo(() => new THREE.Vector3(agent.position[0], agent.position[1], 0).normalize(), [agent]);
   // yozuv odatda klasterning tashqi tomonida; agent tanlanganda (tool nomlari chiqadi) — ichki tomonga o'tadi, ustma-ust tushmasin
@@ -75,15 +93,16 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
     // bo'sh — xira; ishlayapti — yorqin
     const waitPulse = v.wait ? 0.25 + 0.25 * Math.sin(t * 2.2) : 0;
     const level = v.off ? 0.45 : 0.75 + v.act * 1.4 + waitPulse + pulse * 0.5 + v.hot * 0.6 + v.ok * 0.8 + v.err * 0.6 + flash;
+    const dim = dimFor(agent.id);
     if (core.current) {
-      (core.current.material as THREE.SpriteMaterial).color.copy(color).multiplyScalar(level * 1.6);
+      (core.current.material as THREE.SpriteMaterial).color.copy(color).multiplyScalar(level * 1.6 * dim);
       core.current.scale.setScalar(R * (0.85 + v.act * 0.18 + pulse * 0.12 + v.hot * 0.15));
     }
     if (glow.current) {
       glowColor.copy(color);
       const m = glow.current.material as THREE.SpriteMaterial;
       m.color.copy(glowColor);
-      m.opacity = v.off ? 0.08 : 0.16 + v.act * 0.32 + v.hot * 0.15 + v.ok * 0.35 + v.err * 0.3;
+      m.opacity = (v.off ? 0.08 : 0.16 + v.act * 0.32 + v.hot * 0.15 + v.ok * 0.35 + v.err * 0.3) * dim;
       glow.current.scale.setScalar(R * (3.4 + v.act * 1.2 + pulse * 0.4));
     }
     const pn = getState().scene.pending[agent.id] ?? 0;
@@ -98,7 +117,13 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
   return (
     <group ref={group} position={agent.position}>
       <mesh
-        onClick={(e) => (e.stopPropagation(), pick())}
+        onClick={(e) => {
+          e.stopPropagation();
+          // Telefon: 1-bosish — nom va fokus, 2-bosish — panel. Sichqoncha: darhol panel (pin)
+          const touch = (e.nativeEvent as PointerEvent).pointerType === "touch";
+          if (touch && getState().hovered !== agent.id && getState().selected !== agent.id) setState({ hovered: agent.id });
+          else pick();
+        }}
         onPointerOver={(e) => {
           e.stopPropagation();
           setHover(true);
@@ -135,13 +160,16 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
       </group>
 
       <Html center position={labelPos} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
-        <div className={`node-label ${hover || selected ? "on" : ""} ${status === "offline" || status === "error" ? "dim" : ""}`}>{agent.name}</div>
+        <div className={`node-label ${labelOn ? "show" : "hidden"} ${hover || selected || peek ? "on" : ""} ${flashName && !hover && !selected ? "flash" : ""} ${status === "offline" || status === "error" ? "dim" : ""}`}>{agent.name}</div>
       </Html>
 
-      {hover && (
+      {(hover || (peek && !selected)) && (
         <Html center position={[0, R * 0.7 + 1.2, 0]} style={{ pointerEvents: "none" }} zIndexRange={[30, 0]}>
           <div className="agent-tip">
             <b>{agent.name}</b>
+            <small className="sum">
+              {toolCount} tool{tasks24 != null ? ` · 24 soatda ${tasks24} vazifa` : ""}
+            </small>
             <span className={`st st-${status}`}>{STATUS_UZ[status] ?? status}</span>
             <small className="task">{task ? `Vazifa: ${task}` : agent.subtitle}</small>
             {todayNumbers(agent.id).map((l) => (

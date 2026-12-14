@@ -1,5 +1,6 @@
 import { GraphCard, GraphTimeline } from "./ui/GraphUi";
 import { CosmosControls, initCosmos } from "./ui/Cosmos";
+import { initLabels } from "./lib/focus";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Universe } from "./scene/Universe";
@@ -28,7 +29,7 @@ function App() {
   }, []);
   const locked = useStore((s) => s.link === "locked");
   const cosmos = useStore((s) => s.cosmos);
-  useEffect(() => initCosmos(), []);
+  useEffect(() => (initCosmos(), initLabels()), []);
   return (
     <>
       <div className="stage">

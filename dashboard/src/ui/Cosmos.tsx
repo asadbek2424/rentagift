@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { graph, TYPE_INFO, useGraphVersion, type GNode } from "../lib/graph";
 import { getState, setState, useStore } from "../lib/store";
 import { Icon } from "./Icon";
+import { toggleLabels } from "../lib/focus";
 import { IC } from "./icons";
 
 /**
@@ -58,6 +59,7 @@ export function CosmosControls() {
   const cosmos = useStore((s) => s.cosmos);
   const chatOpen = useStore((s) => s.chatOpen);
   const drawer = useStore((s) => s.drawer);
+  const showLabels = useStore((s) => s.showLabels);
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -69,6 +71,7 @@ export function CosmosControls() {
       const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
       if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "f" || e.key === "F") setCosmos(!getState().cosmos);
+      else if (e.key === "n" || e.key === "N") toggleLabels();
       else if (e.key === "/") {
         e.preventDefault();
         setOpen(true);
@@ -132,6 +135,10 @@ export function CosmosControls() {
           </ul>
         )}
       </div>
+      <button className={`cosmos-btn ${showLabels ? "on" : ""}`} onClick={toggleLabels} title="Hamma nomlarni ko'rsatish / yashirish (N)">
+        <Icon path={IC.doc} size={15} />
+        {showLabels ? "Nomlarni yashirish" : "Nomlarni ko'rsatish"}
+      </button>
       <button className={`cosmos-btn ${cosmos ? "on" : ""}`} onClick={() => setCosmos(!cosmos)} title="Koinot rejimi: panellarni yig'ish (F)">
         <Icon path={cosmos ? IC.bars : IC.brain} size={15} />
         {cosmos ? "Panellar" : "Koinot"}

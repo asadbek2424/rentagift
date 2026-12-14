@@ -13,6 +13,7 @@ import { ToolNodes } from "./ToolNodes";
 import { CoreCrystal } from "./CoreCrystal";
 import { ELLIPSE, PALETTE } from "./layout";
 import { devPanelAllowed } from "../ui/DevPanel";
+import { stepFocus } from "../lib/focus";
 
 const FOV = 50;
 const IDLE_RETURN_SEC = 4.5;
@@ -119,6 +120,12 @@ function DevSceneHook() {
   return null;
 }
 
+/** Focus effektini har kadrda silliq yangilaydi */
+function FocusDriver() {
+  useFrame((_, dt) => stepFocus(dt));
+  return null;
+}
+
 /** FPS o'lchagich: har 1 soniyada o'rtacha kadr tezligi. */
 function FpsMeter() {
   const acc = useRef({ frames: 0, t: 0 });
@@ -142,11 +149,12 @@ export function Universe() {
       dpr={low ? [1, 1.25] : [1, 2]}
       camera={{ position: [0, 0, homeDistance(aspect)], fov: FOV, near: 0.1, far: 300 }}
       gl={{ antialias: !low, powerPreference: "high-performance" }}
-      onPointerMissed={() => setState({ selected: null, selectedNode: null, selectedEvent: null, selectedLink: null, selectedTool: null })}
+      onPointerMissed={() => setState({ hovered: null, selected: null, selectedNode: null, selectedEvent: null, selectedLink: null, selectedTool: null })}
     >
       <color attach="background" args={[PALETTE.bg]} />
       <CameraRig />
       <FpsMeter />
+      <FocusDriver />
       <DevSceneHook />
       <LivingGraph low={low} />
       <CoreCrystal />
