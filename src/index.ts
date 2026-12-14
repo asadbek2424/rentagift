@@ -28,8 +28,8 @@ import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
 import { registerReports } from "./jarvis/reports.js";
 import { startEventsCleanup } from "./events.js";
-import { api, startServer, dashboardUrl } from "./server.js";
-import { migrateAuth, createLoginLink, revokeAllSessions } from "./auth.js";
+import { api, startServer, dashboardUrl, publicBase, setCodeSender } from "./server.js";
+import { migrateAuth, createLoginCode, createLoginLink, revokeAllSessions } from "./auth.js";
 import { migrateFiles } from "./jarvis/files.js";
 import { logError } from "./usage.js";
 import { registerApi } from "./api.js";
@@ -153,6 +153,24 @@ bot.command("start", (ctx) =>
       "/jarvis — Telegram avto-javobchi holati\n/settings — javob qoidalari\n/report — kunlik hisobot\n/groups — guruhlar\n/summary — guruh xulosasi\n/dashboard — 3D ARES Universe"
   )
 );
+
+// KIRISH KODI: sahifadagi "Kod yuborish" — kod faqat egasining shaxsiy chatiga keladi
+setCodeSender(async (code, from) => {
+  const dev = /iPhone|iPad/.test(from.ua) ? "iPhone/iPad" : /Android/.test(from.ua) ? "Android" : /Windows/.test(from.ua) ? "Windows" : /Mac OS/.test(from.ua) ? "Mac" : /Linux/.test(from.ua) ? "Linux" : "noma'lum qurilma";
+  await bot.api.sendMessage(
+    OWNER_ID,
+    `🔐 <b>Dashboard kirish kodi:</b> <code>${code}</code>\n\n5 daqiqa amal qiladi, bir marta ishlaydi.\nSo'radi: ${dev} · IP ${from.ip.replace(/[<>&]/g, "")}\n\n⚠️ Agar siz so'ramagan bo'lsangiz — kodni hech kimga bermang. Hamma qurilmalardan chiqarish: /dashboard reset`,
+    { parse_mode: "HTML" }
+  );
+});
+
+bot.command("kod", async (ctx) => {
+  if (ctx.from?.id !== OWNER_ID) return;
+  const code = await createLoginCode();
+  audit("auth", "Kirish kodi so'raldi (/kod)", { decision: "telegram" });
+  const base = publicBase();
+  await ctx.reply(`🔐 Kirish kodi: <code>${code}</code>\n5 daqiqa amal qiladi, bir marta ishlaydi.${base ? `\n\nSayt: ${base}` : ""}`, { parse_mode: "HTML" });
+});
 
 bot.command("dashboard", async (ctx) => {
   if (ctx.match.trim() === "reset") {
@@ -295,6 +313,7 @@ await bot.api.setMyCommands([
   { command: "dashboard", description: "3D ARES Universe havolasi" },
   { command: "settings", description: "Javob qoidalari va sozlamalar" },
   { command: "report", description: "Kunlik hisobot (hozir)" },
+  { command: "kod", description: "🔐 Dashboard kirish kodi (5 daqiqa)" },
   { command: "ong", description: "🧠 ARES ONG: hozir o'ylab, reja tuzsin" },
   { command: "groups", description: "Guruhlar va rejimlar" },
   { command: "userbot", description: "Bot qo'shilmagan guruhlar (akkauntingiz orqali)" },

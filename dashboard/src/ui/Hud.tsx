@@ -225,10 +225,46 @@ export function Legend() {
   );
 }
 
-/** Sessiya yo'q — hech qanday ma'lumot ko'rsatilmaydi. */
+/** Sessiya yo'q — hech qanday ma'lumot ko'rsatilmaydi. Kirish: Telegram'ga keladigan 6 xonali kod yoki /dashboard havolasi. */
 export function LockScreen() {
   const link = useStore((s) => s.link);
+  const [code, setCode] = useState("");
+  const [msg, setMsg] = useState<{ t: string; bad?: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
   if (link !== "locked") return null;
+  const post = async (path: string, body: object) => {
+    const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error ?? `Xato (${r.status})`);
+    return j;
+  };
+  const request = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await post("/auth/code/request", {});
+      setSent(true);
+      setMsg({ t: "Kod Telegram'ingizga yuborildi (5 daqiqa amal qiladi)." });
+    } catch (e: any) {
+      setMsg({ t: e.message, bad: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = async (c = code) => {
+    if (c.length !== 6) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      await post("/auth/code", { code: c });
+      location.reload();
+    } catch (e: any) {
+      setMsg({ t: e.message, bad: true });
+      setCode("");
+      setBusy(false);
+    }
+  };
   return (
     <div className="lock">
       <div className="lock-card">
@@ -237,8 +273,39 @@ export function LockScreen() {
         </div>
         <h2>ARES</h2>
         <p>Dashboard faqat egasi uchun.</p>
+        <form
+          className="lock-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <input
+            className="lock-code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            placeholder="••••••"
+            value={code}
+            disabled={busy}
+            autoFocus
+            aria-label="Kirish kodi"
+            onChange={(e) => {
+              const v = e.target.value.replace(/\D/g, "").slice(0, 6);
+              setCode(v);
+              if (v.length === 6) void submit(v);
+            }}
+          />
+          <button type="submit" className="lock-btn primary" disabled={busy || code.length !== 6}>
+            Kirish
+          </button>
+        </form>
+        <button type="button" className="lock-btn" disabled={busy} onClick={request}>
+          {sent ? "Kodni qayta yuborish" : "Telegram'ga kod yuborish"}
+        </button>
+        {msg && <p className={`lock-msg ${msg.bad ? "bad" : ""}`}>{msg.t}</p>}
         <p className="muted">
-          Telegram botga <b>/dashboard</b> yozing — 5 daqiqalik, bir martalik kirish havolasi keladi.
+          Yoki botga <b>/kod</b> yozing — 6 xonali kod keladi. <b>/dashboard</b> esa bir martalik havola beradi.
         </p>
       </div>
     </div>

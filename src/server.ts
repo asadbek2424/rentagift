@@ -7,7 +7,10 @@ import { bus, snapshot, type AresEvent, type SceneEvent } from "./events.js";
 import {
   clearCookie,
   clientIp,
+  codeRequestAllowed,
+  consumeLoginCode,
   consumeLoginLink,
+  createLoginCode,
   isAuthed,
   isRateLimited,
   readCookie,
@@ -54,6 +57,15 @@ const SECURITY_HEADERS: Record<string, string> = {
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
 };
+
+/** Kirish kodini egasiga yetkazuvchi (index.ts o'rnatadi — Telegram) */
+type CodeSender = (code: string, from: { ip: string; ua: string }) => Promise<void>;
+let codeSender: CodeSender | null = null;
+export function setCodeSender(fn: CodeSender) {
+  codeSender = fn;
+}
+export const publicBase = () =>
+  (process.env.PUBLIC_URL ?? (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "")).replace(/\/$/, "") || null;
 
 export function dashboardUrl(loginToken: string): string | null {
   const base =
@@ -136,6 +148,31 @@ export function startServer() {
       const p = url.pathname;
 
       if (p === "/health") return send(res, 200, "ok", "text/plain");
+
+      // KIRISH KODI: sahifadan so'rash (kod faqat egasining Telegram'iga boradi) va kiritish
+      if (p === "/auth/code/request" && req.method === "POST") {
+        if (!sameOrigin(req)) return send(res, 403, JSON.stringify({ error: "origin" }));
+        const ip = clientIp(req);
+        if (isRateLimited(ip)) return send(res, 429, JSON.stringify({ error: "Juda ko'p urinish. 15 daqiqadan keyin." }));
+        if (!codeSender) return send(res, 503, JSON.stringify({ error: "Bot hali tayyor emas" }));
+        if (!codeRequestAllowed()) return send(res, 429, JSON.stringify({ error: "Kod yaqinda yuborilgan — Telegram'ni tekshiring yoki 1 daqiqadan keyin qayta so'rang." }));
+        await codeSender(await createLoginCode(), { ip, ua: String(req.headers["user-agent"] ?? "") });
+        audit("auth", "Kirish kodi so'raldi (sahifadan)", { decision: "yuborildi", detail: `${ip} · ${String(req.headers["user-agent"] ?? "").slice(0, 120)}` });
+        return send(res, 200, JSON.stringify({ ok: true }));
+      }
+      if (p === "/auth/code" && req.method === "POST") {
+        if (!sameOrigin(req)) return send(res, 403, JSON.stringify({ error: "origin" }));
+        const ip = clientIp(req);
+        if (isRateLimited(ip)) return send(res, 429, JSON.stringify({ error: "Juda ko'p noto'g'ri urinish. 15 daqiqadan keyin." }));
+        const body = await readJson(req).catch(() => ({}));
+        const session = await consumeLoginCode(String(body?.code ?? ""), req.headers["user-agent"]);
+        audit("auth", "Dashboard'ga kirish (kod)", { decision: session ? "muvaffaqiyatli" : "rad etildi — kod noto'g'ri", detail: `${ip} · ${String(req.headers["user-agent"] ?? "").slice(0, 120)}` });
+        if (!session) {
+          recordFail(ip);
+          return send(res, 401, JSON.stringify({ error: "Kod noto'g'ri yoki eskirgan" }));
+        }
+        return send(res, 200, JSON.stringify({ ok: true }), "application/json", { "set-cookie": sessionCookie(session) });
+      }
 
       // Bir martalik havola → sessiya
       if (p === "/auth") {
