@@ -23,6 +23,12 @@ export async function migrateAuth() {
       expires_at TIMESTAMPTZ NOT NULL,
       used       BOOLEAN NOT NULL DEFAULT false
     );
+    -- Kirish kodi (6 raqam, 5 daqiqa, 5 urinish) — faqat egasining Telegram'iga yuboriladi
+    CREATE TABLE IF NOT EXISTS login_codes (
+      hash       TEXT PRIMARY KEY,
+      expires_at TIMESTAMPTZ NOT NULL,
+      attempts   INT NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS sessions (
       hash       TEXT PRIMARY KEY,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -64,6 +70,50 @@ export async function consumeLoginLink(t: string, userAgent: string | undefined)
 export async function revokeAllSessions() {
   await sql(`DELETE FROM sessions`);
   await sql(`DELETE FROM login_links`);
+  await sql(`DELETE FROM login_codes`);
+}
+
+// ---------- KIRISH KODI ----------
+const CODE_TTL_MIN = 5;
+const CODE_MAX_ATTEMPTS = 5;
+
+async function newSession(userAgent: string | undefined): Promise<string> {
+  const s = newToken();
+  await sql(`INSERT INTO sessions (hash, expires_at, user_agent) VALUES ($1, now() + ($2 || ' days')::interval, $3)`, [
+    hash(s),
+    String(SESSION_DAYS),
+    (userAgent ?? "").slice(0, 200),
+  ]);
+  return s;
+}
+
+/** Yangi 6 xonali kod (eskisi bekor bo'ladi). Bazada faqat hash. */
+export async function createLoginCode(): Promise<string> {
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+  await sql(`DELETE FROM login_codes`);
+  await sql(`INSERT INTO login_codes (hash, expires_at) VALUES ($1, now() + ($2 || ' minutes')::interval)`, [hash(`code:${code}`), String(CODE_TTL_MIN)]);
+  return code;
+}
+
+/** Kodni tekshirish: to'g'ri bo'lsa sessiya; noto'g'ri — urinish sanaladi, 5 tadan keyin kod bekor */
+export async function consumeLoginCode(code: string, userAgent: string | undefined): Promise<string | null> {
+  const c = String(code ?? "").replace(/\D/g, "");
+  if (c.length !== 6) return null;
+  const ok = await sql(`DELETE FROM login_codes WHERE hash=$1 AND expires_at > now() AND attempts < $2 RETURNING hash`, [hash(`code:${c}`), CODE_MAX_ATTEMPTS]);
+  if (ok.length) return newSession(userAgent);
+  await sql(`UPDATE login_codes SET attempts = attempts + 1`);
+  await sql(`DELETE FROM login_codes WHERE attempts >= $1 OR expires_at < now()`, [CODE_MAX_ATTEMPTS]);
+  return null;
+}
+
+/** Kod so'rash cheklovi (sahifadan): 60 soniyada 1 ta, soatiga 6 ta — egasini spam qilib bo'lmasin */
+const codeReqs: number[] = [];
+export function codeRequestAllowed(): boolean {
+  const now = Date.now();
+  while (codeReqs.length && now - codeReqs[0] > 3_600_000) codeReqs.shift();
+  if (codeReqs.length >= 6 || (codeReqs.length && now - codeReqs[codeReqs.length - 1] < 60_000)) return false;
+  codeReqs.push(now);
+  return true;
 }
 
 export async function revokeSession(token: string) {
