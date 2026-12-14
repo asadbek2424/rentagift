@@ -29,7 +29,7 @@ function privateIp(ip: string) {
   return v === "::1" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe80") || v.startsWith("::ffff:127.") || v.startsWith("::ffff:10.") || v.startsWith("::ffff:192.168.");
 }
 const ALLOW_LOCAL = process.env.BROWSER_TEST_ALLOW_LOCAL === "1"; // faqat lokal testlar uchun
-async function safeUrl(raw: string): Promise<URL> {
+export async function safeUrl(raw: string): Promise<URL> {
   let u: URL;
   try {
     u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
