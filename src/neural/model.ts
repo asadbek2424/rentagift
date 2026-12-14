@@ -16,7 +16,7 @@
  */
 import { sql, kvGet, kvSet } from "../db.js";
 
-export const AGENT_LIST = ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio"] as const;
+export const AGENT_LIST = ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
 
 /** Kod bilan tasdiqlangan bog'lanishlar (agents.ts va tool ruxsatlari): orkestrator → subagentlar, subagentlar → xotira. */
 const CODE_LINKS: [string, string, string, string][] = [
@@ -26,6 +26,15 @@ const CODE_LINKS: [string, string, string, string][] = [
   ["core", "agent:business", "dispatch", "Orkestrator Agent tool orqali topshiradi (agents.ts)"],
   ["core", "agent:secretary", "dispatch", "Orkestrator Agent tool orqali topshiradi (agents.ts)"],
   ["core", "agent:security", "dispatch", "Orkestrator Agent tool orqali topshiradi (agents.ts)"],
+  ["core", "agent:planner", "plan", "ARES BRAIN rejasi Planner AI'ning plan tool'i orqali tuziladi (core.ts)"],
+  ["core", "agent:critic", "dispatch", "Natijani tekshirish — Critic/QA AI (agents.ts)"],
+  ["core", "agent:ops", "dispatch", "Monitor/Ops AI: xizmatlar, xatolar, xarajat (tools/ops.ts)"],
+  ["agent:ops", "core", "alert", "Ops ogohlantirishlari (xizmat ishdan chiqsa, xatolar ko'paysa, xarajat oshsa)"],
+  ["core", "agent:social", "dispatch", "Social Media AI: kanallar, statistika, post (tasdiq bilan) (tools/social.ts)"],
+  ["core", "agent:data", "dispatch", "Data/Analyst AI: CSV/Excel tahlili, grafiklar (agents.ts)"],
+  ["core", "agent:browser", "dispatch", "Browser AI: haqiqiy brauzer (tools/browser.ts)"],
+  ["core", "agent:devops", "dispatch", "DevOps AI: zaxira, Railway deploy (tools/devops.ts)"],
+  ["agent:developer", "agent:critic", "review", "Kod o'zgarishi Critic/QA tekshiruvidan o'tadi"],
   ["agent:telegram", "core", "message", "Telegram Business / guruh xabarlari yadroga keladi (handlers.ts, groups.ts)"],
   ["core", "agent:telegram", "reply", "Javob va eslatmalar Telegram orqali ketadi"],
   ["agent:studio", "core", "result", "Studio natijalari va hodisalari (studio/pipeline.ts)"],

@@ -101,7 +101,7 @@ Vazifang:
 3) mood — bitta so'z bilan tizim holati (masalan: barqaror, band, muammoli, sokin) — ma'lumotdan kelib chiqib.
 4) goals — faol maqsadlar ro'yxati (ko'pi bilan 6): mavjudlarini id bilan yangila (progress 0-100, status), kerak bo'lsa yangisini qo'sh.
    Maqsadlar faqat egasining loyihalari, qarorlari va ochiq vazifalaridan kelib chiqsin.
-5) plan — HOZIR bajariladigan aniq qadamlar (0-5 ta). Har biri: agent (core, telegram, developer, research, secretary, studio, memory),
+5) plan — HOZIR bajariladigan aniq qadamlar (0-5 ta). Har biri: agent (core, telegram, developer, research, secretary, studio, memory, planner, critic, ops, social, data, browser, devops),
    action (aniq topshiriq — agent nima qiladi), why (nega), kind:
    safe — ichki ish (xotira, eslatma, hisobot, tahlil); message — kimgadir xabar yozish; code — ARES kodini yaxshilash (faqat PR orqali); other.
    Muammo bo'lmasa, plan bo'sh bo'lishi mumkin — keraksiz ish o'ylab topma.

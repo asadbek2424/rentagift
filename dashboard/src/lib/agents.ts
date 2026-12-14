@@ -10,7 +10,14 @@ export type AgentId =
   | "secretary"
   | "security"
   | "memory"
-  | "studio";
+  | "studio"
+  | "planner"
+  | "critic"
+  | "ops"
+  | "social"
+  | "data"
+  | "browser"
+  | "devops";
 
 export type AgentDef = {
   id: AgentId;
@@ -137,6 +144,82 @@ export const AGENTS: AgentDef[] = [
     size: 1.05,
     functions: ["Tahlil", "Janglar", "Montaj", "Ovoz", "Thumbnail", "YouTube"],
     icon: "M4 6h16v12H4zM4 9h16M4 15h16M8 6v3M12 6v3M16 6v3M8 15v3M12 15v3M16 15v3M10.5 10.8v2.4l2.2-1.2z",
+  },  {
+    id: "planner",
+    name: "Planner AI",
+    kicker: "PLANNER AGENT",
+    subtitle: "Reja va bosqichlar",
+    color: "#7fd4ff",
+    position: perimeterPoint(135, 0.9, 1.4),
+    size: 0.82,
+    functions: ["Reja", "Bosqichlar", "Mezonlar"],
+    icon: "M9 4h6v3H9zM6 6h3M15 6h3v15H6V6M9 12h6M9 16h4",
+  },
+  {
+    id: "critic",
+    name: "Critic/QA AI",
+    kicker: "QA AGENT",
+    subtitle: "Tekshiruv: kod va faktlar",
+    color: "#7fd4ff",
+    position: perimeterPoint(45, 0.9, -1.6),
+    size: 0.8,
+    functions: ["Build", "Test", "Faktlar"],
+    icon: "M10.5 3a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15zM16 16l5 5M7.5 10.5l2 2 4-4",
+  },
+  {
+    id: "ops",
+    name: "Monitor/Ops AI",
+    kicker: "OPS AGENT",
+    subtitle: "Xizmatlar, xatolar, xarajat",
+    color: "#7fd4ff",
+    position: perimeterPoint(0, 0.92, 1.2),
+    size: 0.8,
+    functions: ["Holat", "Xatolar", "Xarajat", "Ogohlantirish"],
+    icon: "M3 12h4l2-6 4 12 2-6h6",
+  },
+  {
+    id: "social",
+    name: "Social Media AI",
+    kicker: "SOCIAL AGENT",
+    subtitle: "Kanallar, YouTube, Instagram",
+    color: "#7fd4ff",
+    position: perimeterPoint(180, 0.92, -1.2),
+    size: 0.8,
+    functions: ["Post", "Statistika", "Kanallar"],
+    icon: "M4 10v4h3l5 4V6L7 10zM16 8.5a4 4 0 0 1 0 7M18.5 6a7.5 7.5 0 0 1 0 12",
+  },
+  {
+    id: "data",
+    name: "Data/Analyst AI",
+    kicker: "DATA AGENT",
+    subtitle: "Excel/CSV tahlili, grafik",
+    color: "#7fd4ff",
+    position: perimeterPoint(-135, 0.9, -1.4),
+    size: 0.8,
+    functions: ["Tahlil", "Grafik", "Hisobot"],
+    icon: "M4 20V10M10 20V4M16 20v-8M22 20H2",
+  },
+  {
+    id: "browser",
+    name: "Browser AI",
+    kicker: "BROWSER AGENT",
+    subtitle: "Haqiqiy brauzer",
+    color: "#7fd4ff",
+    position: perimeterPoint(-45, 0.9, 1.5),
+    size: 0.8,
+    functions: ["Sahifa", "Ma'lumot", "Skrinshot", "Forma"],
+    icon: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3",
+  },
+  {
+    id: "devops",
+    name: "DevOps AI",
+    kicker: "DEVOPS AGENT",
+    subtitle: "Deploy va zaxira",
+    color: "#7fd4ff",
+    position: perimeterPoint(-90, 0.95, -0.9),
+    size: 0.82,
+    functions: ["Deploy", "Loglar", "Zaxira"],
+    icon: "M12 2c3 2 5 5.5 5 9.5L15 16H9l-2-4.5C7 7.5 9 4 12 2zM9 16l-2 4 3-1 2 3 2-3 3 1-2-4M12 9.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3",
   },
 ];
 
