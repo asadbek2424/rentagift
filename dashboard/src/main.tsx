@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Universe } from "./scene/Universe";
 import { AgentPanel } from "./ui/AgentPanel";
 import { ToolPanel } from "./ui/ToolPanel";
+import { ChatOverlay } from "./ui/chat/ChatOverlay";
 import { ActivityFeed, Header, Legend, LockScreen } from "./ui/Hud";
 import { ConversationModal, Drawer } from "./ui/Control";
 import { NodeCard } from "./ui/NodeCard";
@@ -42,6 +43,7 @@ function App() {
           <DevPanel />
           <AgentPanel />
           <ToolPanel />
+          <ChatOverlay />
           <Drawer />
           <ConversationModal />
         </div>

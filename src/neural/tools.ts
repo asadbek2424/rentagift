@@ -57,6 +57,7 @@ const STUDIO: [string, string, string][] = [
   ["thumb", "Thumbnail", "Thumbnail yaratish"],
   ["upload", "YouTube yuklash", "YouTube'ga PRIVATE yuklash"],
   ["publish", "Public qilish", "Siz tasdiqlagach public qilish"],
+  ["studio_overview", "Holat (AI)", "Core uchun: Studio statistikasi va videolar ro'yxati (faqat o'qish)"],
 ];
 
 /** SDK'dagi tool nomi → registrdagi id ("mcp__memory__memory_save" → "memory_save", jarvis — bitta guruh) */
@@ -71,6 +72,7 @@ export function ownerOf(actor: AgentId, toolId: string): AgentId {
   if (toolId.startsWith("memory_")) return "memory";
   if (toolId === "jarvis") return "telegram";
   if (toolId.startsWith("reminder_")) return "secretary";
+  if (toolId.startsWith("studio_")) return "studio";
   return actor;
 }
 
@@ -96,7 +98,15 @@ function build(): ToolDef[] {
   for (const [tool, desc] of MEMORY) add({ agent: "memory", tool, label: tool, kind: "mcp", desc, policy: "ruxsatsiz; guruhdan olingan yozuvlar ishonchsiz deb belgilanadi" });
   add({ agent: "telegram", tool: "jarvis", label: "Telegram CRM", kind: "mcp", desc: "mcp__jarvis__*: inbox, suhbatlar, qoidalar, vazifalar, loyihalar, statistika", policy: "Core va Business AI uchun; begona matnli natijalar ishonchsiz deb belgilanadi" });
   for (const [tool, label, desc] of TELEGRAM) add({ agent: "telegram", tool, label, kind: "module", desc, policy: tool === "tg_reply" ? "javob rejimi bo'yicha: avto / qoralama / faqat eslatma" : "avtomatik" });
-  for (const [tool, label, desc] of STUDIO) add({ agent: "studio", tool, label, kind: "module", desc, policy: tool === "publish" ? "faqat sizning tasdig'ingiz bilan" : tool === "upload" ? "har doim PRIVATE" : "avtomatik" });
+  for (const [tool, label, desc] of STUDIO)
+    add({
+      agent: "studio",
+      tool,
+      label,
+      kind: tool.startsWith("studio_") ? "mcp" : "module",
+      desc,
+      policy: tool === "publish" ? "faqat sizning tasdig'ingiz bilan" : tool === "upload" ? "har doim PRIVATE" : tool.startsWith("studio_") ? "faqat o'qish" : "avtomatik",
+    });
   return out;
 }
 

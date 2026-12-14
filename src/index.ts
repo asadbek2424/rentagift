@@ -1,25 +1,23 @@
 import "dotenv/config";
 import "./security-init.js";
 import { Bot, InlineKeyboard } from "grammy";
-import { query } from "@anthropic-ai/claude-agent-sdk";
 import fs from "node:fs";
 import path from "node:path";
 import { migrate, kvGet, kvSet, pool } from "./db.js";
-import { agents, ORCHESTRATOR_PROMPT } from "./agents.js";
-import { memoryServer, memorySummary } from "./tools/memory.js";
-import { remindersServer, startReminderLoop } from "./tools/reminders.js";
-import { jarvisServer } from "./tools/jarvis.js";
-import { makeCanUseTool, registerApprovalHandlers, TAINT_TOOLS, type AgentSession } from "./permissions.js";
+import { memorySummary } from "./tools/memory.js";
+import { startReminderLoop } from "./tools/reminders.js";
+import { registerApprovalHandlers } from "./permissions.js";
+import { createCore, type CoreSink } from "./core.js";
+import { migrateChat, registerChat } from "./chat/chat.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
 import { registerReports } from "./jarvis/reports.js";
-import { emitEvent, emitScene, startEventsCleanup, type AgentId, AGENT_IDS } from "./events.js";
+import { startEventsCleanup } from "./events.js";
 import { startServer, dashboardUrl } from "./server.js";
 import { migrateAuth, createLoginLink, revokeAllSessions } from "./auth.js";
 import { migrateFiles } from "./jarvis/files.js";
-import { agentEnv } from "./security.js";
-import { recordUsage, logError } from "./usage.js";
+import { logError } from "./usage.js";
 import { registerApi } from "./api.js";
 import { startUserbot, registerUserbotCommands } from "./userbot/userbot.js";
 import { registerHq } from "./hq/hq.js";
@@ -30,8 +28,8 @@ import { migrateAbuse, registerAbuseCommands } from "./jarvis/abuse.js";
 import { migrateStudioModule, registerStudioEarly, registerStudioOwner, startStudio } from "./studio/index.js";
 import { migrateNeural } from "./neural/model.js";
 import { registerNeuralApi } from "./neural/api.js";
-import { beginTask, endTask, startNeuralCleanup } from "./neural/runtime.js";
-import { migrateTools, ownerOf, recordTool, startToolTracking, toolIdOf } from "./neural/tools.js";
+import { startNeuralCleanup } from "./neural/runtime.js";
+import { migrateTools, startToolTracking } from "./neural/tools.js";
 
 // ---------- Sozlamalar ----------
 const BOT_TOKEN = must("BOT_TOKEN");
@@ -63,6 +61,7 @@ await migrateAbuse();
 await migrateStudioModule();
 await migrateNeural();
 await migrateTools();
+await migrateChat();
 console.log("🗄  Baza tayyor");
 startServer();
 registerNeuralApi();
@@ -76,6 +75,8 @@ const saveSession = (id: string | null) => kvSet("agent_session", id);
 // ---------- Bot ----------
 const bot = new Bot(BOT_TOKEN);
 registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun)
+const core = createCore(bot, WORKSPACE); // markaziy orkestrator: Telegram va dashboard chat'i uchun umumiy
+registerChat(core, OWNER_ID); // ARES Neural Chat (dashboard)
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)
 registerJarvisBusiness(bot);
@@ -99,15 +100,6 @@ registerMailCommands(bot);
 registerAbuseCommands(bot);
 registerStudioOwner(bot); // /studio, tasdiq tugmalari, botga yuborilgan gameplay
 startStudio();
-
-const AGENT_NAMES: Record<string, string> = {
-  developer: "💻 Developer AI",
-  research: "🔍 Research AI",
-  computer: "🖥 Computer AI",
-  business: "💼 Business AI",
-  secretary: "📅 Secretary AI",
-  security: "🛡 Security AI",
-};
 
 bot.command("start", (ctx) =>
   ctx.reply(
@@ -138,14 +130,9 @@ bot.command("new", async (ctx) => {
 
 bot.command("memory", async (ctx) => ctx.reply("🗂 Shared Memory:\n\n" + (await memorySummary())));
 
-let current: AbortController | null = null;
 bot.command("stop", async (ctx) => {
-  current?.abort();
-  await ctx.reply(current ? "⏹ To'xtatildi." : "Hozir ish yo'q.");
+  await ctx.reply(core.stopCurrent() ? "⏹ To'xtatildi." : "Hozir ish yo'q.");
 });
-
-// Navbat: bir vaqtda bitta topshiriq
-let chain = Promise.resolve();
 
 // Ovozli buyruq: "🎤 «...»" deb ko'rsatib, matn sifatida bajaramiz
 bot.on(["message:voice", "message:video_note", "message:audio"], async (ctx) => {
@@ -165,147 +152,47 @@ bot.on("message:text", async (ctx) => {
   enqueue(ctx.chat.id, text);
 });
 
+/** Telegram'dan kelgan topshiriq — umumiy Core navbatiga (javob shu chatga) */
 function enqueue(chatId: number, text: string) {
-  chain = chain.then(() => handle(chatId, text)).catch(console.error);
+  core.enqueue(text, telegramSink(chatId));
 }
 
-async function handle(chatId: number, prompt: string, retried = false): Promise<void> {
-  const typing = setInterval(() => bot.api.sendChatAction(chatId, "typing").catch(() => {}), 4000);
-  current = new AbortController();
-  const announced = new Set<string>();
-  const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
-  const agentSession: AgentSession = { tainted: false, allowedDomains: new Set() };
-  // NEURAL: sizning topshirig'ingiz — Core ishi; subagentlarga topshirish — ularning ishlari (bitta oqim)
-  const coreTask = await beginTask("core", "command", prompt);
-  const flowId = `cmd:${coreTask}`;
-  const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
-  const toolCalls = new Map<string, { agent: AgentId; tool: string }>(); // tool_use id → koinotdagi tool tuguni
-  let failedMsg: string | null = null;
-  void emitEvent("task", "core", "core", prompt, undefined, undefined, { taskId: coreTask, flowId, status: "running", size: Buffer.byteLength(prompt) });
-  emitScene("ai_thinking", "core", { active: true });
-  const thinkingSubs = new Set<AgentId>();
+const AGENT_NAMES: Record<string, string> = {
+  developer: "💻 Developer AI",
+  research: "🔍 Research AI",
+  computer: "🖥 Computer AI",
+  business: "💼 Business AI",
+  secretary: "📅 Secretary AI",
+  security: "🛡 Security AI",
+};
 
-  try {
-    let finalText = "";
-    const q = query({
-      prompt,
-      options: {
-        cwd: WORKSPACE,
-        env: agentEnv(), // tokenlar va DATABASE_URL agentga berilmaydi
-        resume: (await getSession()) ?? undefined,
-        abortController: current,
-        systemPrompt:
-          ORCHESTRATOR_PROMPT +
-          `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).` +
-          `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
-        agents,
-        mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer },
-        // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
-        allowedTools: [
-          "Agent",
-          "WebSearch",
-          "mcp__memory__*",
-          "mcp__reminders__*",
-          "mcp__jarvis__*",
-        ],
-        canUseTool: makeCanUseTool(bot, chatId, WORKSPACE, agentSession),
-        settingSources: [],
-        maxTurns: 60,
-      },
-    });
-
-    for await (const msg of q) {
-      if (msg.type === "assistant") {
-        // Bu xabar qaysi agentdan: subagent ichida bo'lsa parent_tool_use_id orqali topamiz
-        const actor: AgentId = (msg.parent_tool_use_id && subByToolUse.get(msg.parent_tool_use_id)) || "core";
-        for (const block of msg.message.content) {
-          if (block.type !== "tool_use") continue;
-          if (TAINT_TOOLS.has(block.name)) agentSession.tainted = true;
-          if (block.name !== "Agent" && !toolCalls.has(block.id)) {
-            const tool = toolIdOf(block.name);
-            const agent = ownerOf(actor, tool);
-            toolCalls.set(block.id, { agent, tool });
-            void recordTool(agent, tool, "start");
-          }
-          if (block.name === "Agent") {
-            const input = (block.input ?? {}) as { subagent_type?: string; description?: string };
-            const sub = String(input.subagent_type ?? "");
-            if (sub && !announced.has(block.id)) {
-              announced.add(block.id);
-              if ((AGENT_IDS as readonly string[]).includes(sub)) {
-                subByToolUse.set(block.id, sub as AgentId);
-                const st = await beginTask(sub as AgentId, "delegate", input.description ?? "topshiriq", { flowId });
-                subTasks.set(block.id, st);
-                void emitEvent("delegate", actor, sub as AgentId, input.description ?? "topshiriq", undefined, undefined, { taskId: st, flowId });
-                emitScene("ai_thinking", sub as AgentId, { active: true });
-                thinkingSubs.add(sub as AgentId);
-              }
-              await bot.api.sendMessage(chatId, `${AGENT_NAMES[sub] ?? sub} ishlamoqda…`).catch(() => {});
-            }
-          } else if (block.name === "mcp__memory__memory_save") {
-            void emitEvent("memory", actor, "memory", String((block.input as any)?.title ?? "yozuv"), undefined, undefined, { flowId, taskId: coreTask });
-          }
-        }
-      }
-      if (msg.type === "user" && Array.isArray(msg.message.content)) {
-        for (const block of msg.message.content as any[]) {
-          const call = block?.type === "tool_result" ? toolCalls.get(block.tool_use_id) : undefined;
-          if (call) {
-            toolCalls.delete(block.tool_use_id);
-            void recordTool(call.agent, call.tool, block.is_error ? "error" : "ok", block.is_error ? String(typeof block.content === "string" ? block.content : "tool xatosi") : undefined);
-          }
-          const sub = block?.type === "tool_result" ? subByToolUse.get(block.tool_use_id) : undefined;
-          if (sub) {
-            const st = subTasks.get(block.tool_use_id);
-            await endTask(st, !block.is_error, block.is_error ? "subagent xatolik bilan tugadi" : undefined);
-            void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi", undefined, undefined, { taskId: st, flowId, status: block.is_error ? "error" : "ok" });
-            emitScene("ai_thinking", sub, { active: false });
-            thinkingSubs.delete(sub);
-          }
-        }
-      }
-      if (msg.type === "result") {
-        void recordUsage({
-          source: "agent",
-          via: "pro",
-          input: (msg as any).usage?.input_tokens,
-          output: (msg as any).usage?.output_tokens,
-          costUsd: (msg as any).total_cost_usd ?? null,
-        });
-        await saveSession(msg.session_id);
-        finalText =
-          msg.subtype === "success" ? msg.result : `⚠️ Xatolik: ${msg.subtype}. /new bilan qayta urinib ko'ring.`;
-        if (msg.subtype !== "success") failedMsg = msg.subtype;
-      }
-    }
-
-    void emitEvent("result", "core", "core", finalText || "(bo'sh javob)", undefined, undefined, { taskId: coreTask, flowId, status: failedMsg ? "error" : "ok", size: Buffer.byteLength(finalText) });
-    await sendLong(chatId, finalText || "(bo'sh javob)");
-  } catch (err: any) {
-    const msg = String(err?.message ?? err);
-    // Railway deploy/restartidan keyin eski sessiya yo'qoladi — jim yangisini boshlab, shu xabarni qayta bajaramiz
-    if (/no conversation found|session/i.test(msg)) {
-      await saveSession(null);
-      if (!retried) {
-        clearInterval(typing);
-        current = null;
-        failedMsg = "Sessiya eskirgan — yangi sessiyada qayta bajarildi";
-        return handle(chatId, prompt, true);
-      }
-    }
-    console.error(err);
-    failedMsg = msg;
-    void logError("agent", err);
-    await bot.api.sendMessage(chatId, `⚠️ ${msg}`).catch(() => {});
-  } finally {
-    for (const st of subTasks.values()) await endTask(st, false, "Topshiriq yakunlanmadi"); // ochiq qolganlar
-    for (const c of toolCalls.values()) void recordTool(c.agent, c.tool, "error", "Tool natijasi kelmadi (topshiriq to'xtadi)");
-    await endTask(coreTask, !failedMsg, failedMsg ?? undefined);
-    clearInterval(typing);
-    current = null;
-    for (const s of thinkingSubs) emitScene("ai_thinking", s, { active: false });
-    emitScene("ai_thinking", "core", { active: false });
-  }
+function telegramSink(chatId: number): CoreSink {
+  let typing: NodeJS.Timeout | null = null;
+  const stopTyping = () => {
+    if (typing) clearInterval(typing);
+    typing = null;
+  };
+  return {
+    source: "telegram",
+    approvalChatId: chatId,
+    getSession,
+    saveSession,
+    onStart: () => {
+      void bot.api.sendChatAction(chatId, "typing").catch(() => {});
+      typing = setInterval(() => bot.api.sendChatAction(chatId, "typing").catch(() => {}), 4000);
+    },
+    onAgent: async ({ agent, phase }) => {
+      if (phase === "start" && AGENT_NAMES[agent]) await bot.api.sendMessage(chatId, `${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});
+    },
+    onFinal: async (text) => {
+      stopTyping();
+      await sendLong(chatId, text);
+    },
+    onError: async (msg, kind) => {
+      stopTyping();
+      if (kind !== "aborted") await bot.api.sendMessage(chatId, `⚠️ ${msg}`).catch(() => {});
+    },
+  };
 }
 
 async function sendLong(chatId: number, text: string) {

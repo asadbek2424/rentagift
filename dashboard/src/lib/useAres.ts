@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { applyChatEvent } from "./chat";
 import { applySceneEvent, applyToolEvent, getState, pushEvent, setState, syncSceneFromSnapshot, type AresEvent, type EventKind, type SceneEvent, type SceneType, type Snapshot, type StudioLive } from "./store";
 import type { AgentId } from "./agents";
 import { demoUniverse, loadUniverse, scheduleUniverse } from "./universe";
@@ -96,6 +97,7 @@ export function useAres() {
           setState((s) => ({ agentsRt: { ...s.agentsRt, [rt.agent_id]: rt } }));
         }
         if (data.type === "tool") applyToolEvent(data.tool);
+        if (data.type === "chat") applyChatEvent(data.chat);
         if (data.type === "studio") {
           const ev = data.event as Omit<StudioLive, "at">;
           setState((s) => ({ studioLive: { ...s.studioLive, [ev.id]: { ...ev, at: Date.now() } } }));

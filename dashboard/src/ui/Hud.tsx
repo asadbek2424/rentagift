@@ -8,6 +8,8 @@ import { KIND_LABEL, clock } from "./format";
 import { ControlBar } from "./Control";
 import { savePref } from "../lib/prefs";
 import { IC } from "./icons";
+import { closeChat, getChat, openChat } from "../lib/chat";
+import { SHORTCUT } from "./chat/ChatOverlay";
 import { isDemo as isDemoMode } from "../lib/api";
 
 const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO — soxta ma'lumot", locked: "KIRISH KERAK" } as const;
@@ -37,6 +39,10 @@ export function Header() {
           {LINK_LABEL[link]}
         </span>
         <ControlBar>
+          <button className="tab chat-tab" onClick={() => (getChat().open && !getChat().minimized ? closeChat() : void openChat())} title={`ARES Neural Chat (${SHORTCUT})`}>
+            <Icon path={IC.chat} size={18} />
+            Chat
+          </button>
           <button className="tab studio-tab" onClick={() => (location.hash = "#studio/dashboard")} title="Stick War Video Studio">
             <Icon path={IC.clapper} size={18} />
             Studio{(tgStudio?.awaiting ?? 0) > 0 ? <b className="count">{tgStudio!.awaiting}</b> : null}

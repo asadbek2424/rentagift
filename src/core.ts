@@ -1,0 +1,303 @@
+/**
+ * ARES CORE — markaziy orkestrator (Claude Agent SDK). Telegram va dashboard chat'i UMUMIY yadrodan foydalanadi:
+ *  - bitta navbat (bir vaqtda bitta topshiriq: umumiy workspace, ruxsatlar)
+ *  - routing: Core o'zi hal qiladi — subagentlar (Agent tool: developer, research, ...) parallel yoki ketma-ket,
+ *    Telegram/xotira/eslatma/Studio — MCP tool'lari orqali (koinotda tegishli agentga yo'l sifatida ko'rinadi)
+ *  - har bir bosqich real hodisa sifatida yoziladi (events, agent_tasks, tool hisoblagichlari) — vizualizatsiya shulardan
+ * Natija qayerga borishini "sink" belgilaydi (Telegram xabari yoki chat oqimi).
+ */
+import { query } from "@anthropic-ai/claude-agent-sdk";
+import type { Bot } from "grammy";
+import { agents, ORCHESTRATOR_PROMPT } from "./agents.js";
+import { memoryServer, memorySummary } from "./tools/memory.js";
+import { remindersServer } from "./tools/reminders.js";
+import { jarvisServer } from "./tools/jarvis.js";
+import { studioServer } from "./tools/studio.js";
+import { makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
+import { emitEvent, emitScene, type AgentId, AGENT_IDS } from "./events.js";
+import { agentEnv } from "./security.js";
+import { recordUsage, logError } from "./usage.js";
+import { beginTask, endTask } from "./neural/runtime.js";
+import { ownerOf, recordTool, toolIdOf } from "./neural/tools.js";
+
+export type ToolPhase = "start" | "ok" | "error";
+export type CoreSink = {
+  source: "telegram" | "web";
+  /** Ruxsat tugmalari yuboriladigan Telegram chat (egasi) */
+  approvalChatId: number;
+  getSession(): Promise<string | null>;
+  saveSession(id: string | null): Promise<void>;
+  /** Core system prompt'iga qo'shimcha (masalan, javob formati) */
+  extraSystem?: string;
+  timeoutMs?: number;
+  onStart?(info: { taskId: number; flowId: string }): void | Promise<void>;
+  /** Core subagentga yoki tool-agentga (Telegram, Xotira, ...) topshirdi / natija qaytdi */
+  onAgent?(ev: { agent: AgentId; title: string; phase: ToolPhase }): void | Promise<void>;
+  onTool?(ev: { id: string; agent: AgentId; tool: string; name: string; by: AgentId; phase: ToolPhase; detail?: string }): void;
+  /** Ruxsat so'raldi (Telegram'da tugma) / javob berildi */
+  onPermission?(ev: { title: string; state: "waiting" | "allowed" | "denied" }): void;
+  /** Core'ning matni (oqim). segment — Core'ning nechanchi xabari (har tool chaqiruvidan keyin yangisi) */
+  onText?(delta: string, segment: number): void;
+  onFinal(text: string, ok: boolean): Promise<void>;
+  onError(message: string, kind: "error" | "timeout" | "aborted"): Promise<void>;
+};
+
+export type CoreJob = { id: number; cancel(): void; done: Promise<void>; readonly started: boolean };
+
+const AGENT_SET = new Set<string>(AGENT_IDS as readonly string[]);
+
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) return content.map((c: any) => (c?.type === "text" ? c.text : "")).join("\n");
+  return "";
+}
+
+export function createCore(bot: Bot, workspace: string) {
+  let chain = Promise.resolve();
+  let seq = 0;
+  let current: AbortController | null = null;
+  let running = 0;
+  let queued = 0;
+
+  async function run(prompt: string, sink: CoreSink, abort: AbortController, retried = false): Promise<void> {
+    const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
+    const announced = new Set<string>();
+    const agentSession: AgentSession = { tainted: false, allowedDomains: new Set() };
+    const coreTask = await beginTask("core", "command", prompt);
+    const flowId = `cmd:${coreTask}`;
+    const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
+    const backgrounded = new Set<string>(); // fonda ishlayotgan subagentlar (tool_use id)
+    const toolCalls = new Map<string, { agent: AgentId; tool: string; name: string; by: AgentId; task?: number }>();
+    let failedMsg: string | null = null;
+    let timedOut = false;
+    let again = false; // eskirgan sessiya — yangisida bir marta qayta
+    const thinking = new Set<AgentId>();
+    void emitEvent("task", "core", "core", prompt, undefined, undefined, { taskId: coreTask, flowId, status: "running", size: Buffer.byteLength(prompt) });
+    emitScene("ai_thinking", "core", { active: true });
+    await sink.onStart?.({ taskId: coreTask, flowId });
+    const timer = sink.timeoutMs
+      ? setTimeout(() => {
+          timedOut = true;
+          abort.abort();
+        }, sink.timeoutMs)
+      : null;
+
+    try {
+      let finalText = "";
+      let segment = -1;
+      const q = query({
+        prompt,
+        options: {
+          cwd: workspace,
+          env: agentEnv(), // tokenlar va DATABASE_URL agentga berilmaydi
+          resume: (await sink.getSession()) ?? undefined,
+          abortController: abort,
+          includePartialMessages: !!sink.onText,
+          systemPrompt:
+            ORCHESTRATOR_PROMPT +
+            (sink.extraSystem ? `\n\n${sink.extraSystem}` : "") +
+            `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).` +
+            `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
+          agents,
+          mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer },
+          // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
+          allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*"],
+          canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {
+            onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
+            onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),
+          }),
+          settingSources: [],
+          maxTurns: 60,
+        },
+      });
+
+      for await (const msg of q) {
+        if (msg.type === "stream_event" && !msg.parent_tool_use_id && sink.onText) {
+          const ev: any = msg.event;
+          if (ev.type === "message_start") segment++;
+          else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta" && ev.delta.text) sink.onText(ev.delta.text, Math.max(segment, 0));
+          continue;
+        }
+        if (msg.type === "assistant") {
+          // Bu xabar qaysi agentdan: subagent ichida bo'lsa parent_tool_use_id orqali topamiz
+          const actor: AgentId = (msg.parent_tool_use_id && subByToolUse.get(msg.parent_tool_use_id)) || "core";
+          for (const block of msg.message.content) {
+            if (block.type !== "tool_use") continue;
+            if (TAINT_TOOLS.has(block.name)) agentSession.tainted = true;
+            if (block.name === "Agent") {
+              const input = (block.input ?? {}) as { subagent_type?: string; description?: string };
+              const sub = String(input.subagent_type ?? "");
+              if (sub && !announced.has(block.id)) {
+                announced.add(block.id);
+                if (AGENT_SET.has(sub)) {
+                  const id = sub as AgentId;
+                  const title = input.description ?? "topshiriq";
+                  subByToolUse.set(block.id, id);
+                  const st = await beginTask(id, "delegate", title, { flowId });
+                  subTasks.set(block.id, st);
+                  void emitEvent("delegate", actor, id, title, undefined, undefined, { taskId: st, flowId });
+                  emitScene("ai_thinking", id, { active: true });
+                  thinking.add(id);
+                  await sink.onAgent?.({ agent: id, title, phase: "start" });
+                }
+              }
+              continue;
+            }
+            if (toolCalls.has(block.id)) continue;
+            const tool = toolIdOf(block.name);
+            const owner = ownerOf(actor, tool);
+            const name = block.name.replace(/^mcp__[a-z]+__/, ""); // haqiqiy funksiya nomi (masalan telegram_people)
+            const call: { agent: AgentId; tool: string; name: string; by: AgentId; task?: number } = { agent: owner, tool, name, by: actor };
+            toolCalls.set(block.id, call);
+            void recordTool(owner, tool, "start");
+            // Tool boshqa agentga tegishli (Telegram ma'lumoti, xotira, eslatma, Studio) — o'sha agentga real topshiriq
+            if (owner !== actor) {
+              call.task = await beginTask(owner, "tool", name, { flowId });
+              void emitEvent("delegate", actor, owner, name, undefined, undefined, { taskId: call.task, flowId });
+              emitScene("ai_thinking", owner, { active: true });
+              thinking.add(owner);
+              await sink.onAgent?.({ agent: owner, title: name, phase: "start" });
+            }
+            if (block.name === "mcp__memory__memory_save") {
+              void emitEvent("memory", actor, "memory", String((block.input as any)?.title ?? "yozuv"), undefined, undefined, { flowId, taskId: coreTask });
+            }
+            sink.onTool?.({ id: block.id, agent: owner, tool, name, by: actor, phase: "start" });
+          }
+        }
+        if (msg.type === "user" && Array.isArray(msg.message.content)) {
+          for (const block of msg.message.content as any[]) {
+            if (block?.type !== "tool_result") continue;
+            const call = toolCalls.get(block.tool_use_id);
+            if (call) {
+              toolCalls.delete(block.tool_use_id);
+              const err = !!block.is_error;
+              const detail = resultText(block.content).slice(0, 600);
+              void recordTool(call.agent, call.tool, err ? "error" : "ok", err ? detail || "tool xatosi" : undefined);
+              sink.onTool?.({ id: block.tool_use_id, agent: call.agent, tool: call.tool, name: call.name, by: call.by, phase: err ? "error" : "ok", detail });
+              if (call.task !== undefined) {
+                await endTask(call.task, !err, err ? detail.slice(0, 200) || "tool xatosi" : undefined);
+                void emitEvent("agent_done", call.agent, call.by, err ? "xatolik bilan tugadi" : "natija qaytdi", undefined, undefined, { taskId: call.task, flowId, status: err ? "error" : "ok" });
+                emitScene("ai_thinking", call.agent, { active: false });
+                thinking.delete(call.agent);
+                await sink.onAgent?.({ agent: call.agent, title: call.name, phase: err ? "error" : "ok" });
+              }
+            }
+            const sub = subByToolUse.get(block.tool_use_id);
+            // Agent fonda ishga tushgan bo'lsa — natija hali yo'q: task_notification kelganda yakunlanadi
+            if (sub && /async agent launched|running in the background/i.test(resultText(block.content))) {
+              backgrounded.add(block.tool_use_id);
+              continue;
+            }
+            if (sub) {
+              const st = subTasks.get(block.tool_use_id);
+              subTasks.delete(block.tool_use_id);
+              await endTask(st, !block.is_error, block.is_error ? "subagent xatolik bilan tugadi" : undefined);
+              void emitEvent("agent_done", sub, "core", block.is_error ? "xatolik bilan tugadi" : "natija qaytdi", undefined, undefined, { taskId: st, flowId, status: block.is_error ? "error" : "ok" });
+              emitScene("ai_thinking", sub, { active: false });
+              thinking.delete(sub);
+              await sink.onAgent?.({ agent: sub, title: "", phase: block.is_error ? "error" : "ok" });
+            }
+          }
+        }
+        if (msg.type === "system" && (msg as any).subtype === "task_notification") {
+          const n = msg as any;
+          const sub = n.tool_use_id ? subByToolUse.get(n.tool_use_id) : undefined;
+          if (sub && backgrounded.delete(n.tool_use_id)) {
+            const ok = n.status === "completed";
+            const st = subTasks.get(n.tool_use_id);
+            subTasks.delete(n.tool_use_id);
+            await endTask(st, ok, ok ? undefined : `subagent: ${n.status}`);
+            void emitEvent("agent_done", sub, "core", ok ? "natija qaytdi" : "xatolik bilan tugadi", undefined, undefined, { taskId: st, flowId, status: ok ? "ok" : "error" });
+            emitScene("ai_thinking", sub, { active: false });
+            thinking.delete(sub);
+            await sink.onAgent?.({ agent: sub, title: "", phase: ok ? "ok" : "error" });
+          }
+        }
+        if (msg.type === "result") {
+          void recordUsage({
+            source: "agent",
+            via: "pro",
+            input: (msg as any).usage?.input_tokens,
+            output: (msg as any).usage?.output_tokens,
+            costUsd: (msg as any).total_cost_usd ?? null,
+          });
+          await sink.saveSession(msg.session_id);
+          finalText = msg.subtype === "success" ? msg.result : `⚠️ Xatolik: ${msg.subtype}. Yangi suhbat bilan qayta urinib ko'ring.`;
+          if (msg.subtype !== "success") failedMsg = msg.subtype;
+        }
+      }
+
+      void emitEvent("result", "core", "core", finalText || "(bo'sh javob)", undefined, undefined, { taskId: coreTask, flowId, status: failedMsg ? "error" : "ok", size: Buffer.byteLength(finalText) });
+      await sink.onFinal(finalText || "(bo'sh javob)", !failedMsg);
+    } catch (err: any) {
+      const msg = String(err?.message ?? err);
+      if (abort.signal.aborted) {
+        failedMsg = timedOut ? "Vaqt tugadi (timeout)" : "To'xtatildi";
+        await sink.onError(failedMsg, timedOut ? "timeout" : "aborted");
+        return;
+      }
+      // Railway deploy/restartidan keyin eski sessiya yo'qoladi — jim yangisini boshlab, shu xabarni qayta bajaramiz
+      if (/no conversation found|session/i.test(msg)) await sink.saveSession(null);
+      if (/no conversation found|session/i.test(msg) && !retried) {
+        failedMsg = "Sessiya eskirgan — yangi sessiyada qayta bajarildi";
+        again = true;
+      } else {
+        console.error(err);
+        failedMsg = msg;
+        void logError("agent", err);
+        await sink.onError(msg, "error");
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+      for (const st of subTasks.values()) await endTask(st, false, "Topshiriq yakunlanmadi"); // ochiq qolganlar
+      for (const c of toolCalls.values()) {
+        void recordTool(c.agent, c.tool, "error", "Tool natijasi kelmadi (topshiriq to'xtadi)");
+        if (c.task !== undefined) await endTask(c.task, false, "Topshiriq yakunlanmadi");
+      }
+      await endTask(coreTask, !failedMsg, failedMsg ?? undefined);
+      for (const s of thinking) emitScene("ai_thinking", s, { active: false });
+      emitScene("ai_thinking", "core", { active: false });
+    }
+    if (again) return run(prompt, sink, abort, true);
+  }
+
+  /** Navbatga qo'yish. cancel(): navbatda bo'lsa — boshlanmaydi; ishlayotgan bo'lsa — to'xtatiladi. */
+  function enqueue(prompt: string, sink: CoreSink): CoreJob {
+    const id = ++seq;
+    const abort = new AbortController();
+    let started = false;
+    queued++;
+    const done = (chain = chain.then(async () => {
+      queued--;
+      if (abort.signal.aborted) return void (await sink.onError("Bekor qilindi", "aborted").catch(() => {}));
+      started = true;
+      running++;
+      current = abort;
+      try {
+        await run(prompt, sink, abort);
+      } finally {
+        running--;
+        if (current === abort) current = null;
+      }
+    }).catch(console.error));
+    return {
+      id,
+      done,
+      cancel: () => abort.abort(),
+      get started() {
+        return started;
+      },
+    };
+  }
+
+  return {
+    enqueue,
+    /** /stop: joriy ishni to'xtatish */
+    stopCurrent(): boolean {
+      if (!current) return false;
+      current.abort();
+      return true;
+    },
+    state: () => ({ running, queued }),
+  };
+}

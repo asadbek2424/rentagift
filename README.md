@@ -479,3 +479,16 @@ Misol (bitta `flow_id` ostidagi Telegram xabari):
 - `studio` — Studio progressi.
 
 **Migratsiya.** Faqat qo'shuvchi (mavjud ma'lumot o'chirilmaydi). Birinchi ishga tushishda `events`, `tasks` va `memory` jadvallarining nusxasi `_bak_neural_v1_*` jadvallariga olinadi.
+
+## ARES Neural Chat (dashboard)
+
+Dashboard'da **Ctrl+K** (Mac: **⌘K**) yoki header'dagi **Chat** tugmasi — markaziy ARES Core bilan suhbat.
+Ctrl+U ishlatilmaydi: u brauzerlarda "sahifa kodini ko'rish" (view-source).
+
+- Chat Telegram'dagi kabi **umumiy Core**'dan o'tadi (`src/core.ts`): haqiqiy routing, subagentlar (parallel/ketma-ket), MCP tool'lar
+  (Telegram ma'lumotlari, xotira, eslatmalar, Studio holati), bitta navbat. Ruxsat kerak bo'lgan amallar uchun tasdiq — Telegram tugmasi orqali.
+- Javob oqim bilan yoziladi (Markdown, kod bloklari, jadvallar). Bosqichlar (qaysi agent, qaysi tool, natija, xato, ruxsat) chatda va koinotda real ko'rinadi.
+- Suhbatlar bazada (`chat_conversations`, `chat_messages`); har bir suhbatning o'z Agent SDK sessiyasi bor — tarixdan ochib davom ettirish mumkin.
+- "+" menyu: fayl, rasm, kod, hujjat (≤ 25 MB, `workspace/chat-uploads/`), havola. Mikrofon: ovozli kiritish / ovozli xabar (`GROQ_API_KEY` kerak).
+- Holatlar: navbatda, ishlayapti, tasdiq kutilmoqda, xato, timeout (`CHAT_TIMEOUT_MIN`, standart 15), to'xtatildi.
+- API: `/api/chat/*`, WS `{ type: "chat" }`. API kalitlari frontendga chiqmaydi.

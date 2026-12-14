@@ -82,9 +82,12 @@ export function checkOutbound(text: string): string | null {
 
 /** Agent (Claude Code) jarayoni uchun minimal muhit: faqat ishlashi uchun kerakli o'zgaruvchilar. */
 export function agentEnv(): Record<string, string | undefined> {
-  const keep = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "SHELL", "USER", "NODE_ENV", "CLAUDE_CODE_OAUTH_TOKEN", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"];
+  const keep = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "SHELL", "USER", "NODE_ENV", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"];
   const env: Record<string, string | undefined> = {};
   for (const k of keep) if (process.env[k]) env[k] = process.env[k];
+  // Subagentlar fonda emas, oldingi planda ishlasin: Core natijani kutadi (parallel chaqiruvlar baribir bir vaqtda ishlaydi),
+  // dashboard'dagi "agent ishlayapti → natija qaytdi" holati haqiqatga mos bo'ladi
+  env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = "1";
   return env;
 }
 

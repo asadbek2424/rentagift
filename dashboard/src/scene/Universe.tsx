@@ -10,6 +10,7 @@ import { AgentNode } from "./AgentNode";
 import { AgentLinks, Pulses } from "./Links";
 import { RealNodes } from "./RealNodes";
 import { EnergyNetwork } from "./EnergyNetwork";
+import { CoreProjector } from "./coreScreen";
 import { ToolNodes } from "./ToolNodes";
 import { CoreCrystal } from "./CoreCrystal";
 import { ELLIPSE, PALETTE } from "./layout";
@@ -55,14 +56,22 @@ function CameraRig() {
     };
   }, [dom]);
 
+  const chatOpen = useStore((s) => s.chatOpen);
   const goHome = (smooth = true) => {
     const c = controls.current;
     if (!c) return;
-    const d = homeDistance(size.width / size.height);
+    const chat = getState().chatOpen;
+    // Chat ochiq: biroz uzoqroqdan, Core ekranning yuqori qismiga suriladi (pastda — chat oynasi)
+    const d = homeDistance(size.width / size.height) * (chat ? (size.width < 860 ? 1.25 : 1.55) : 1);
     c.setLookAt(0, 0, d, 0, 0, 0, smooth);
-    c.setFocalOffset(0, 0, 0, smooth);
+    const half = d * Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    c.setFocalOffset(0, chat ? half * (size.width < 860 ? 0.6 : 0.36) : 0, 0, smooth);
     away.current = false;
   };
+  useEffect(() => {
+    if (!getState().selected) goHome();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatOpen]);
 
   useEffect(() => {
     const c = controls.current;
@@ -144,6 +153,7 @@ export function Universe() {
       <Background low={low} />
       <EnergyNetwork low={low} />
       <CoreCrystal />
+      <CoreProjector />
       {AGENTS.filter((a) => a.id !== "core").map((a) => (
         <AgentNode key={a.id} agent={a} />
       ))}

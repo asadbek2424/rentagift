@@ -70,7 +70,9 @@ export function CoreCrystal() {
     const busy = Math.min(1, n / 20);
     const last = s.scene.activeAt.core;
     const act = Math.max(isThinking("core") ? 0.6 : 0, last === undefined ? 0 : Math.max(0, 1 - (now - last) / 3000));
-    const k = busy * 0.7 + act + (hover || selected ? 0.35 : 0);
+    // Chat ochiq — yadro yorqinroq; xabar yadroga yetganda (real yuborish) — impuls
+    const chatPulse = s.chatPulse ? Math.max(0, 1 - (now - s.chatPulse) / 900) : 0;
+    const k = busy * 0.7 + act + (hover || selected ? 0.35 : 0) + (s.chatOpen ? 0.35 : 0) + chatPulse * 1.4;
     const breath = 1 + Math.sin(clock.elapsedTime * 1.3) * 0.03;
     hot.current?.scale.setScalar((1.7 + k * 0.5) * breath);
     if (glowSpr.current) {
