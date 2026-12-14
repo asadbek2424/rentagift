@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type http from "node:http";
-import { sql } from "./db.js";
+import { kvGet, kvSet, sql } from "./db.js";
 
 /**
  * Dashboard'ga kirish: bot /dashboard → muddatsiz, lekin BIR MARTA ishlaydigan havola (yangisi eskisini bekor qiladi) →
@@ -71,6 +71,58 @@ export async function revokeAllSessions() {
   await sql(`DELETE FROM sessions`);
   await sql(`DELETE FROM login_links`);
   await sql(`DELETE FROM login_codes`);
+}
+
+// ---------- PAROL (6 belgi: harf + raqam + belgi; Telegram'da /parol bilan o'rnatiladi) ----------
+type PwRecord = { salt: string; hash: string; set_at: string } | null;
+const PW_KEY = "dashboard_password";
+const scrypt = (pw: string, salt: string) =>
+  new Promise<Buffer>((res, rej) => crypto.scrypt(pw, salt, 64, { N: 16384, r: 8, p: 1 }, (e, k) => (e ? rej(e) : res(k))));
+
+/** Parol talablari: aynan 6 belgi, kamida 1 harf, 1 raqam, 1 belgi; bo'shliqsiz */
+export function passwordProblem(pw: string): string | null {
+  if ([...pw].length !== 6) return "Parol aynan 6 ta belgidan iborat bo'lsin.";
+  if (/\s/.test(pw)) return "Parolda bo'shliq bo'lmasin.";
+  if (!/\p{L}/u.test(pw)) return "Parolda kamida bitta harf bo'lsin.";
+  if (!/\d/.test(pw)) return "Parolda kamida bitta raqam bo'lsin.";
+  if (!/[^\p{L}\d\s]/u.test(pw)) return "Parolda kamida bitta belgi bo'lsin (masalan ! @ # $ % * - _).";
+  return null;
+}
+export async function passwordSet(): Promise<boolean> {
+  return Boolean(await kvGet<PwRecord>(PW_KEY, null));
+}
+export async function setPassword(pw: string) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = (await scrypt(pw, salt)).toString("hex");
+  await kvSet(PW_KEY, { salt, hash, set_at: new Date().toISOString() });
+}
+/** Parolni tekshirish (vaqtga chidamli taqqoslash). To'g'ri bo'lsa — yangi sessiya tokeni. */
+export async function loginWithPassword(pw: string, userAgent: string | undefined): Promise<string | null> {
+  const rec = await kvGet<PwRecord>(PW_KEY, null);
+  if (!rec || typeof pw !== "string" || pw.length > 64) return null;
+  const got = await scrypt(pw, rec.salt);
+  const want = Buffer.from(rec.hash, "hex");
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
+  return newSession(userAgent);
+}
+
+/** Umumiy himoya: soatiga 20 ta noto'g'ri parol (barcha IP'lardan) — parol bilan kirish 1 soatga yopiladi */
+const pwFails: number[] = [];
+let pwLockedUntil = 0;
+export function passwordLocked(): number {
+  return pwLockedUntil > Date.now() ? Math.ceil((pwLockedUntil - Date.now()) / 60000) : 0;
+}
+/** Noto'g'ri parol qayd etildi; qulflansa true qaytaradi */
+export function recordPasswordFail(): boolean {
+  const now = Date.now();
+  pwFails.push(now);
+  while (pwFails.length && now - pwFails[0] > 3_600_000) pwFails.shift();
+  if (pwFails.length >= 20) {
+    pwLockedUntil = now + 3_600_000;
+    pwFails.length = 0;
+    return true;
+  }
+  return false;
 }
 
 // ---------- KIRISH KODI ----------

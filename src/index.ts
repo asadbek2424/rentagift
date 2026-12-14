@@ -29,8 +29,8 @@ import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
 import { registerReports } from "./jarvis/reports.js";
 import { startEventsCleanup } from "./events.js";
-import { api, startServer, dashboardUrl, publicBase, setCodeSender } from "./server.js";
-import { migrateAuth, createLoginCode, createLoginLink, revokeAllSessions } from "./auth.js";
+import { api, startServer, dashboardUrl, publicBase, setAuthNotifier, setCodeSender } from "./server.js";
+import { migrateAuth, createLoginCode, createLoginLink, passwordProblem, passwordSet, revokeAllSessions, setPassword } from "./auth.js";
 import { migrateFiles } from "./jarvis/files.js";
 import { logError } from "./usage.js";
 import { registerApi } from "./api.js";
@@ -164,6 +164,46 @@ setCodeSender(async (code, from) => {
     `🔐 <b>Dashboard kirish kodi:</b> <code>${code}</code>\n\n5 daqiqa amal qiladi, bir marta ishlaydi.\nSo'radi: ${dev} · IP ${from.ip.replace(/[<>&]/g, "")}\n\n⚠️ Agar siz so'ramagan bo'lsangiz — kodni hech kimga bermang. Hamma qurilmalardan chiqarish: /dashboard reset`,
     { parse_mode: "HTML" }
   );
+});
+
+// PAROL: /parol — o'rnatish/almashtirish (xabar darhol o'chiriladi, barcha qurilmalar chiqariladi)
+const devName = (ua: string) =>
+  /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "noma'lum qurilma";
+let lastFailNote = 0;
+setAuthNotifier(async (kind, from) => {
+  const who = `${devName(from.ua)} · IP ${from.ip.replace(/[<>&]/g, "")}`;
+  if (kind === "fail" && Date.now() - lastFailNote < 10 * 60_000) return; // 10 daqiqada bir marta
+  if (kind === "fail") lastFailNote = Date.now();
+  const text =
+    kind === "login"
+      ? `✅ Dashboard'ga parol bilan kirildi\n${who}\n\nSiz bo'lmasangiz: /parol bilan parolni almashtiring va /dashboard reset yozing.`
+      : kind === "locked"
+        ? `🚨 Dashboard'ga juda ko'p noto'g'ri parol kiritildi — parol bilan kirish 1 soatga yopildi.\nOxirgi urinish: ${who}\n\nParolni almashtirish: /parol`
+        : `⚠️ Dashboard'ga noto'g'ri parol kiritildi\n${who}`;
+  await bot.api.sendMessage(OWNER_ID, text).catch(() => {});
+});
+
+bot.command("parol", async (ctx) => {
+  if (ctx.from?.id !== OWNER_ID || ctx.chat.type !== "private") return;
+  const pw = ctx.match.trim();
+  if (!pw) {
+    const has = await passwordSet();
+    return ctx.reply(
+      `🔑 Dashboard paroli: ${has ? "o'rnatilgan" : "hali o'rnatilmagan"}\n\n` +
+        `O'rnatish yoki almashtirish:\n<code>/parol Ab3$x9</code>\n\n` +
+        `Talab: aynan 6 belgi — kamida 1 harf, 1 raqam va 1 belgi (! @ # $ % * - _ …).\n` +
+        `Xabaringiz darhol o'chiriladi, parol bazada faqat shifrlangan (hash) holda saqlanadi. Almashtirilganda hamma qurilmalar chiqariladi.`,
+      { parse_mode: "HTML" }
+    );
+  }
+  await ctx.deleteMessage().catch(() => {}); // parol chatda qolmasin
+  const bad = passwordProblem(pw);
+  if (bad) return ctx.reply(`❌ ${bad}\nQayta urining: /parol <yangi parol>`);
+  await setPassword(pw);
+  await revokeAllSessions();
+  audit("auth", "Dashboard paroli o'rnatildi/almashtirildi", { decision: "telegram" });
+  const base = publicBase();
+  await ctx.reply(`✅ Yangi parol o'rnatildi. Xabaringiz o'chirildi, barcha qurilmalar chiqarildi.${base ? `\n\nKirish: ${base}` : ""}`);
 });
 
 bot.command("kod", async (ctx) => {
@@ -315,6 +355,7 @@ await bot.api.setMyCommands([
   { command: "dashboard", description: "3D ARES Universe havolasi" },
   { command: "settings", description: "Javob qoidalari va sozlamalar" },
   { command: "report", description: "Kunlik hisobot (hozir)" },
+  { command: "parol", description: "🔑 Dashboard parolini o'rnatish/almashtirish" },
   { command: "kod", description: "🔐 Dashboard kirish kodi (5 daqiqa)" },
   { command: "ong", description: "🧠 ARES ONG: hozir o'ylab, reja tuzsin" },
   { command: "groups", description: "Guruhlar va rejimlar" },

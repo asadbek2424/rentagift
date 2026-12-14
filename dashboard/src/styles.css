@@ -1436,3 +1436,14 @@ button.stat:hover { border-color: var(--line-2); }
 }
 @media (max-height: 820px) and (min-width: 861px) { .lg-stack { transform: scale(0.86); } }
 @media (prefers-reduced-motion: reduce) { .lg-fibers g, .lg-tag i, .lg-ring::after, .lg-card { animation: none; } }
+/* Parol kataklari: bitta yashirin input + 6 ta ko'rinadigan katak */
+.lg-pw { position: relative; cursor: text; }
+.lg-pw-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; font-size: 16px; color: transparent; caret-color: transparent; background: transparent; z-index: 1; }
+.lg-pw .cell { width: 62px; height: 68px; display: grid; place-items: center; font: 600 28px/1 ui-monospace, "JetBrains Mono", monospace; color: #eaf6ff; border-radius: 14px;
+  background: linear-gradient(180deg, rgba(10, 24, 50, 0.9), rgba(4, 12, 28, 0.9)); border: 1px solid rgba(110, 170, 230, 0.28); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.5); transition: border-color 0.15s, box-shadow 0.15s; }
+.lg-pw .cell.on { border-color: rgba(127, 208, 255, 0.65); }
+.lg-pw .cell.cur { border: 2px solid #7fd0ff; box-shadow: 0 0 18px -2px rgba(80, 180, 255, 0.9), inset 0 0 10px rgba(80, 180, 255, 0.25); }
+.lg-pw .cell.cur:empty::after { content: ""; width: 2px; height: 28px; background: #bfe6ff; animation: lgBlink 1s steps(1) infinite; }
+.lg-pw .dot { width: 13px; height: 13px; border-radius: 50%; background: #dff2ff; box-shadow: 0 0 10px rgba(120, 200, 255, 0.9); }
+@keyframes lgBlink { 50% { opacity: 0; } }
+@media (max-width: 520px) { .lg-pw .cell { width: 44px; height: 54px; font-size: 22px; border-radius: 11px; } .lg-pw .cell.cur:empty::after { height: 22px; } }
