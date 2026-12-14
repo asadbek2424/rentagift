@@ -1,3 +1,4 @@
+import { BOUND_R } from "./layout";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -415,11 +416,14 @@ export function LivingGraph({ low }: { low: boolean }) {
           if (dd < C && dd > 1e-4) b.v.addScaledVector(tmp, ((C - dd) / dd) * (list[j].anchor ? 3.5 : 1.6) * dt);
         }
       }
-      // tashqariga gullaydi (yadrodan uzoqlashadi), lekin juda tarqalib ketmaydi
-      const r = b.p.length();
-      b.v.addScaledVector(b.p, (0.35 / Math.max(r, 0.5)) * dt);
-      if (r < 4) b.v.addScaledVector(b.p, ((4 - r) / Math.max(r, 0.1)) * 2 * dt);
-      if (r > 19) b.v.addScaledVector(b.p, (-(r - 19) / r) * 2 * dt);
+      // DUMALOQ CHEGARA: tugunlar yadrodan biroz uzoqlashadi, lekin chegara doirasidan chiqmaydi; disk shaklida (yassi)
+      const r = Math.hypot(b.p.x, b.p.y);
+      tmp.set(b.p.x, b.p.y, 0);
+      b.v.addScaledVector(tmp, (0.25 / Math.max(r, 0.5)) * dt);
+      if (r < 3.2) b.v.addScaledVector(tmp, ((3.2 - r) / Math.max(r, 0.1)) * 2 * dt);
+      const lim = BOUND_R * 0.94;
+      if (r > lim * 0.9) b.v.addScaledVector(tmp, (-(r - lim * 0.9) / r) * 3 * dt);
+      b.v.z -= b.p.z * 1.6 * dt; // qalinlik kichik — chegara doirasi aniq ko'rinadi
     }
     for (const e of edges) {
       const ia = idx.get(e.src)!, ib = idx.get(e.dst)!;
@@ -435,6 +439,11 @@ export function LivingGraph({ low }: { low: boolean }) {
       b.v.multiplyScalar(Math.pow(0.05, dt)); // so'nish
       if (b.v.length() > 0.25) b.v.setLength(0.25);
       b.p.add(b.v);
+      // qattiq chegara: doiradan tashqariga chiqmaydi
+      const rr = Math.hypot(b.p.x, b.p.y);
+      const lim = BOUND_R * 0.94;
+      if (rr > lim) (b.p.x *= lim / rr), (b.p.y *= lim / rr), b.v.multiplyScalar(0.5);
+      if (Math.abs(b.p.z) > 2.2) b.p.z = Math.sign(b.p.z) * 2.2;
     }
 
     // 2) teksturalar
