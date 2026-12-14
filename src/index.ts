@@ -20,12 +20,14 @@ import { migrateChat, registerChat } from "./chat/chat.js";
 import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
 import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
+import { migrateGraph } from "./neural/graph.js";
+import { registerHealthApi, startHealth } from "./neural/health.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
 import { registerSettings } from "./jarvis/settings.js";
 import { registerReports } from "./jarvis/reports.js";
 import { startEventsCleanup } from "./events.js";
-import { startServer, dashboardUrl } from "./server.js";
+import { api, startServer, dashboardUrl } from "./server.js";
 import { migrateAuth, createLoginLink, revokeAllSessions } from "./auth.js";
 import { migrateFiles } from "./jarvis/files.js";
 import { logError } from "./usage.js";
@@ -75,6 +77,7 @@ await migrateTools();
 await migrateChat();
 await migrateMemoryEngine();
 await migrateAudit();
+await migrateGraph(); // TIRIK TARMOQ (birinchi marta — bazadagi tarixdan tiklanadi)
 console.log("🗄  Baza tayyor");
 startServer();
 registerNeuralApi();
@@ -91,6 +94,8 @@ registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun
 const core = createCore(bot, WORKSPACE); // markaziy orkestrator: Telegram va dashboard chat'i uchun umumiy
 registerChat(core, OWNER_ID); // ARES Neural Chat (dashboard)
 registerMemoryApi(); // ARES MEMORY oynasi
+registerHealthApi(bot, api); // TIRIK TARMOQ: tool'lar haqiqiy tekshiruvi
+startHealth(bot);
 registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
 
 // 1) Business xabarlar va guruhlar (owner filtridan oldin!)

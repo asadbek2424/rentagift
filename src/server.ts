@@ -241,6 +241,18 @@ export function startServer() {
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
   });
 
+  // TIRIK TARMOQ: graf o'sishi (yangi tugun/bog'lanish), impulslar, o'chgan tugunlar
+  bus.on("graph", (ev: unknown) => {
+    const msg = JSON.stringify({ type: "graph", graph: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
+
+  // TIRIK TARMOQ: xizmatlar sog'lig'i (tool'lar haqiqatan ulanganmi)
+  bus.on("health", (ev: unknown) => {
+    const msg = JSON.stringify({ type: "health", health: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
+
   // STICK WAR STUDIO: jonli progress (bazaga yozilmaydi)
   bus.on("studio", (ev: unknown) => {
     const msg = JSON.stringify({ type: "studio", event: ev });

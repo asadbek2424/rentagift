@@ -5,6 +5,7 @@ import { getSettings } from "./settings.js";
 import { jarvisEnabled } from "./brain.js";
 import { queueStats } from "../events.js";
 import { mailReportSection } from "../mail/mail.js";
+import { graphDigest } from "../neural/graph.js";
 
 /** Kunlik hisobot: shaxsiy chatlar + har bir guruh (126 ta xabar · 8 muhim · 3 sizga savol · 2 taklif · 1 spam). */
 
@@ -51,6 +52,7 @@ export async function buildReport(): Promise<string> {
   }
 
   out += await mailReportSection(TODAY).catch(() => "");
+  out += await graphDigest(TODAY).catch(() => "");
 
   const groups = await sql(`
     SELECT g.chat_id, g.title, count(m.id)::int AS n

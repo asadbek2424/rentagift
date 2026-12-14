@@ -153,11 +153,16 @@ export function ToolNodes() {
     pointUniforms.uTime.value = clock.elapsedTime;
     pointUniforms.uScale.value = (size.height * dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
     const sel = getState().selected;
+    const health = getState().health;
     list.forEach((t, i) => {
       const v = toolVisual(t, now);
-      fx.uAct.value[i] = v.act;
+      // xizmati ishlamayapti (real tekshiruv) — doimiy qizil pulsatsiya; sozlanmagan — o'chiq
+      const hs = (t.services ?? []).map((s) => health[s]?.state);
+      const down = hs.includes("down") ? 0.55 + 0.25 * Math.sin(clock.elapsedTime * 3) : hs.includes("warn") ? 0.25 : 0;
+      const off = hs.length > 0 && hs[0] === "off";
+      fx.uAct.value[i] = off ? 0 : v.act;
       fx.uOk.value[i] = v.ok;
-      fx.uErr.value[i] = v.err;
+      fx.uErr.value[i] = Math.max(v.err, down);
       fx.uHot.value[i] = Math.max(v.hot, sel === t.agent ? 0.45 : 0);
     });
   });
@@ -223,11 +228,28 @@ function ToolTip({ t, pos }: { t: ToolInfo; pos: THREE.Vector3 }) {
         <b>{t.label}</b>
         <span className={`st ${t.running ? "st-working" : t.errors && t.last_error ? "st-idle" : "st-idle"}`}>{t.running ? "ishlayapti" : t.calls ? "tayyor" : "ishlatilmagan"}</span>
         <small className="task">{t.desc}</small>
+        <ToolHealthLine t={t} />
         <small>
           {AGENT_MAP[t.agent].name} · {t.calls} chaqiruv{t.errors ? ` · ${t.errors} xato` : ""}
         </small>
         {t.last_at && <small>Oxirgi: {timeAgo(t.last_at)}</small>}
       </div>
     </Html>
+  );
+}
+
+const HS_UZ: Record<string, string> = { ok: "ulangan", warn: "diqqat", down: "ISHLAMAYAPTI", off: "sozlanmagan" };
+function ToolHealthLine({ t }: { t: ToolInfo }) {
+  const health = useStore((s) => s.health);
+  const labels = useStore((s) => s.healthLabels);
+  if (!t.services?.length) return null;
+  return (
+    <small className="hline">
+      {t.services.map((s) => (
+        <span key={s} className={`hs hs-${health[s]?.state ?? "unk"}`}>
+          {labels[s] ?? s}: {health[s] ? HS_UZ[health[s].state] : "tekshirilmoqda"}
+        </span>
+      ))}
+    </small>
   );
 }

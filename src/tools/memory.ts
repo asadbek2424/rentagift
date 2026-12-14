@@ -1,6 +1,7 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
+import { forgetNode, observeMemory } from "../neural/graph.js";
 
 /** Shared Memory — barcha agentlar uchun umumiy xotira (Postgres: memory jadvali). */
 
@@ -40,13 +41,17 @@ export const memoryServer = createSdkMcpServer({
              WHERE id=$1 RETURNING id`,
             [a.id, a.category, a.title, a.content, a.tags ?? null, a.agent ?? null]
           );
-          if (r.length) return text(`Yangilandi: ${a.id}`);
+          if (r.length) {
+            void observeMemory({ id: a.id, title: a.title, content: a.content, tags: a.tags, agent: a.agent });
+            return text(`Yangilandi: ${a.id}`);
+          }
         }
         const id = newId();
         await sql(
           `INSERT INTO memory (id, category, title, content, tags, agent_id) VALUES ($1,$2,$3,$4,$5,$6)`,
           [id, a.category, a.title, a.content, a.tags ?? [], a.agent ?? null]
         );
+        void observeMemory({ id, title: a.title, content: a.content, tags: a.tags, agent: a.agent });
         return text(`Saqlandi: ${id}`);
       }
     ),
@@ -88,6 +93,7 @@ export const memoryServer = createSdkMcpServer({
       { id: z.string() },
       async ({ id }) => {
         const r = await sql(`DELETE FROM memory WHERE id=$1 RETURNING id`, [id]);
+        if (r.length) void forgetNode(`memory:${id}`);
         return text(r.length ? "O'chirildi." : "Topilmadi.");
       }
     ),

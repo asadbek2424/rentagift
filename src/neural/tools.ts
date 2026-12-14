@@ -8,6 +8,7 @@
  * WS: { type: "tool", tool: { agent, tool, phase: "start" | "ok" | "error", at } }
  */
 import { sql } from "../db.js";
+import { servicesOf } from "./health.js";
 import { agents } from "../agents.js";
 import { bus, type AgentId, type AresEvent } from "../events.js";
 
@@ -127,7 +128,51 @@ export async function migrateTools() {
       last_error TEXT,
       PRIMARY KEY (agent_id, tool_id)
     );
+    -- Har bir real chaqiruv: kim chaqirdi, nima berildi, nima qaytdi, qancha vaqt (oxirgi ~3000 tasi saqlanadi)
+    CREATE TABLE IF NOT EXISTS neural_tool_calls (
+      id          BIGSERIAL PRIMARY KEY,
+      agent_id    TEXT NOT NULL,
+      tool_id     TEXT NOT NULL,
+      name        TEXT NOT NULL,
+      by_agent    TEXT NOT NULL,
+      status      TEXT NOT NULL DEFAULT 'running',
+      input       TEXT,
+      result      TEXT,
+      duration_ms INT,
+      started_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS neural_tool_calls_tool ON neural_tool_calls (agent_id, tool_id, id DESC);
   `);
+  await sql(`UPDATE neural_tool_calls SET status='interrupted' WHERE status='running'`);
+}
+
+/** Maxfiy qiymatlarni yashirish (jurnalga kalit/token tushmasin) */
+const mask = (s: string) =>
+  s
+    .replace(/(sk-ant-[\w-]{6})[\w-]+/g, "$1…")
+    .replace(/\b\d{8,}:[\w-]{30,}\b/g, "[bot-token]")
+    .replace(/((?:token|secret|password|api[_-]?key|session)["'\s:=]+)([^\s"',}]{8,})/gi, "$1[yashirildi]");
+
+/** Chaqiruv boshlandi — jurnal yozuvi id'si */
+export async function logToolStart(o: { agent: string; tool: string; name: string; by: string; input: unknown }): Promise<number | null> {
+  if (!hasTool(o.agent, o.tool) && o.agent !== "core") return null;
+  const inp = mask(typeof o.input === "string" ? o.input : JSON.stringify(o.input ?? {})).slice(0, 1500);
+  const [r] = await sql(`INSERT INTO neural_tool_calls (agent_id, tool_id, name, by_agent, input) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [o.agent, o.tool, o.name, o.by, inp]).catch(() => [null]);
+  return r?.id ?? null;
+}
+export async function logToolEnd(id: number | null, ok: boolean, result: string) {
+  if (!id) return;
+  await sql(
+    `UPDATE neural_tool_calls SET status=$2, result=$3, duration_ms=(EXTRACT(EPOCH FROM now()-started_at)*1000)::int WHERE id=$1`,
+    [id, ok ? "ok" : "error", mask(result).slice(0, 1500)]
+  ).catch(() => {});
+  if (Number(id) % 200 === 0) void sql(`DELETE FROM neural_tool_calls WHERE id < $1`, [Number(id) - 3000]).catch(() => {});
+}
+export async function toolCalls(agent: string, tool: string, limit = 15) {
+  return sql(
+    `SELECT id, name, by_agent, status, input, result, duration_ms, started_at FROM neural_tool_calls WHERE agent_id=$1 AND tool_id=$2 ORDER BY id DESC LIMIT $3`,
+    [agent, tool, limit]
+  );
 }
 
 /** Real chaqiruvni yozish va dashboardga uzatish. start → ok/error (bir martalik hodisalar to'g'ridan-to'g'ri ok/error). */
@@ -151,7 +196,7 @@ export async function toolList() {
   const m = new Map(rows.map((r: any) => [`${r.agent_id}:${r.tool_id}`, r]));
   return TOOLS.map((t) => {
     const r: any = m.get(`${t.agent}:${t.tool}`);
-    return { ...t, calls: r?.calls ?? 0, errors: r?.errors ?? 0, last_at: r?.last_at ?? null, last_error: r?.last_error ?? null, running: running.get(`${t.agent}:${t.tool}`) ?? 0 };
+    return { ...t, services: servicesOf(t.agent, t.tool), calls: r?.calls ?? 0, errors: r?.errors ?? 0, last_at: r?.last_at ?? null, last_error: r?.last_error ?? null, running: running.get(`${t.agent}:${t.tool}`) ?? 0 };
   });
 }
 

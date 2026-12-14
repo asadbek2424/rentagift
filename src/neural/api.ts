@@ -10,11 +10,12 @@
  *   POST /api/neural/tasks/:id/retry       — xato bilan tugagan vazifani chatda qayta bajarish
  *   GET /api/neural/tasks/:id              — agent ishi (operatsiya) + uning hodisalari
  */
+import { getGraph, graphHistory } from "./graph.js";
 import { api, HttpError } from "../server.js";
 import { sql } from "../db.js";
 import { agentRuntimes, AGENT_LIST } from "./runtime.js";
 import { LIVE_STATUS_SQL } from "./connections.js";
-import { toolList } from "./tools.js";
+import { toolCalls, toolList } from "./tools.js";
 import { startChatRun } from "../chat/chat.js";
 import { audit } from "../security/audit.js";
 
@@ -34,8 +35,23 @@ const CONN_SELECT = `
 const EVENT_COLS = `id, kind, src AS source, dst AS target, text, status, task_id, flow_id, connection_id, size, chat_id, node, created_at AS ts`;
 
 export function registerNeuralApi() {
+  // TIRIK TARMOQ: butun graf (hozirgi vaqtga so'ngan vaznlar bilan) va o'sish tarixi
+  api("GET", /^\/api\/graph$/, async () => getGraph());
+  api("GET", /^\/api\/graph\/history$/, async () => graphHistory());
+
   api("GET", /^\/api\/neural\/agents$/, async () => agentRuntimes());
   api("GET", /^\/api\/neural\/tools$/, async () => toolList());
+  // Tool'ning oxirgi real chaqiruvlari (kirish/natija/vaqt) va u tarmoqda nimalarga tekkani
+  api("GET", /^\/api\/neural\/tools\/([a-z]+)\/([\w-]+)\/calls$/, async ({ params }) => {
+    const [agent, tool] = params;
+    const tid = `tool:${agent}:${tool}`;
+    const touched = await sql(
+      `SELECT n.id, n.type, n.label, e.kind, e.hits, e.last_at FROM graph_edges e JOIN graph_nodes n ON n.id = e.dst
+        WHERE e.src = $1 AND n.gone_at IS NULL ORDER BY e.last_at DESC LIMIT 20`,
+      [tid]
+    );
+    return { calls: await toolCalls(agent, tool), touched };
+  });
 
   api("GET", /^\/api\/neural\/agents\/([a-z]+)$/, async ({ params }) => {
     const id = params[0];

@@ -281,3 +281,17 @@ export async function makePublic(ytId: string): Promise<"public" | "locked"> {
 export async function updateSnippet(ytId: string, m: YtMeta) {
   await api("PUT", "https://www.googleapis.com/youtube/v3/videos?part=snippet", { id: ytId, snippet: snippet(m) });
 }
+
+/** Sog'liq tekshiruvi (kvota sarflamaydi): saqlangan refresh token bilan access token olinadimi */
+export async function ytHealth(): Promise<{ ok: boolean; detail: string }> {
+  if (ytMissing().length) return { ok: false, detail: `Sozlanmagan: ${ytMissing().join(", ")}` };
+  const ch = await getChannel();
+  if (!ch) return { ok: false, detail: "Kanal ulanmagan (Studio → YouTube)" };
+  accessCache = null; // haqiqiy tekshiruv — keshdan emas
+  try {
+    await accessToken();
+    return { ok: true, detail: `Token yangilandi · ${ch.title}` };
+  } catch (e: any) {
+    return { ok: false, detail: String(e?.message ?? e).slice(0, 160) };
+  }
+}

@@ -66,8 +66,12 @@ export type ToolInfo = {
   last_at: string | null;
   last_error: string | null;
   running: number;
+  /** tool bog'liq real xizmatlar (birinchisi asosiy) */
+  services?: string[];
 };
 export const toolKey = (agent: string, tool: string) => `${agent}:${tool}`;
+/** Xizmat sog'lig'i (backend: /api/neural/health, WS "health") — tool haqiqatan ulanganmi */
+export type ServiceHealth = { service: string; state: "ok" | "warn" | "down" | "off"; detail: string; latency_ms: number | null; checked_at: string };
 
 /** Bazadagi bog'lanish (neural_connections) */
 export type Connection = {
@@ -210,11 +214,15 @@ type State = {
   /** Dynamic Neural Universe: bazadagi haqiqiy yulduzlar */
   universe: UNode[];
   selectedNode: string | null;
+  /** TIRIK TARMOQ: tanlangan graf tuguni (kontakt, xotira, sayt …) */
+  selectedGraph: string | null;
   hoveredNode: string | null;
   /** yulduz → effekt (xato / bajarildi / yangi) */
   nodeFx: Record<string, { kind: "error" | "done" | "new"; at: number }>;
   /** NEURAL ENGINE */
   agentsRt: Partial<Record<AgentId, AgentRuntime>>;
+  health: Record<string, ServiceHealth>;
+  healthLabels: Record<string, string>;
   connections: Connection[];
   /** bog'lanish juftligi ("core|agent:telegram") → oxirgi hodisa vaqti va xato vaqti (performance.now) */
   connFx: Record<string, { at: number; errorAt?: number }>;
@@ -232,6 +240,8 @@ type State = {
   hoveredTool: string | null;
   /** NEURAL CHAT: ochiqmi va yadroga xabar yetib borgan payt (performance.now) */
   chatOpen: boolean;
+  /** Koinot rejimi: panellar yig'ilgan, faqat tarmoq */
+  cosmos: boolean;
   chatPulse: number;
   /** agent → oxirgi muvaffaqiyat (yashil) va xato (qizil) signali (performance.now) — real hodisalardan */
   agentFx: Partial<Record<AgentId, { ok?: number; err?: number }>>;
@@ -257,9 +267,12 @@ let state: State = {
   scene: { thinking: {}, pending: {}, errorAt: {}, flash: {}, activeAt: {}, planned: {}, recent: [] },
   devPanel: false,
   selectedNode: null,
+  selectedGraph: null,
   hoveredNode: null,
   nodeFx: {},
   agentsRt: {},
+  health: {},
+  healthLabels: {},
   connections: [],
   connFx: {},
   selectedEvent: null,
@@ -273,6 +286,7 @@ let state: State = {
   hoveredTool: null,
   agentFx: {},
   chatOpen: false,
+  cosmos: false,
   chatPulse: 0,
 };
 

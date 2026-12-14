@@ -15,12 +15,14 @@ import { remindersServer } from "./tools/reminders.js";
 import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
 import { createFileDelivery, type FileSender } from "./tools/files.js";
+import { agentNode, observeTool, observeToolError, pulse, pulseThrottled } from "./neural/graph.js";
+import { serviceRefs } from "./neural/health.js";
 import { makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
 import { emitEvent, emitScene, type AgentId, AGENT_IDS } from "./events.js";
 import { agentEnv } from "./security.js";
 import { recordUsage, logError } from "./usage.js";
 import { beginTask, endTask } from "./neural/runtime.js";
-import { ownerOf, recordTool, toolIdOf } from "./neural/tools.js";
+import { logToolEnd, logToolStart, ownerOf, recordTool, toolIdOf } from "./neural/tools.js";
 import { audit } from "./security/audit.js";
 import { autoMemory, relevantBlock, relevantMemory, type MemoryItem } from "./memory/engine.js";
 
@@ -132,7 +134,7 @@ export function createCore(bot: Bot, workspace: string) {
       ],
     });
     const deny = (reason: string) => (audit("policy", "ARES qoidasi: urinish to'xtatildi va yo'naltirildi", { decision: "qoida", detail: reason }), { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: reason } });
-    const toolCalls = new Map<string, { agent: AgentId; tool: string; name: string; by: AgentId; task?: number }>();
+    const toolCalls = new Map<string, { agent: AgentId; tool: string; name: string; by: AgentId; task?: number; input?: unknown; log?: Promise<number | null> }>();
     let failedMsg: string | null = null;
     let timedOut = false;
     let again = false; // eskirgan sessiya — yangisida bir marta qayta
@@ -220,6 +222,16 @@ export function createCore(bot: Bot, workspace: string) {
         });
 
         for await (const msg of q) {
+          // TIRIK TARMOQ: model yozayotgan har bir bo'lak — impuls (Core → javob kanali; subagent → Core)
+          if (msg.type === "stream_event") {
+            const ev: any = msg.event;
+            if (ev.type === "content_block_delta") {
+              const sub = msg.parent_tool_use_id ? subByToolUse.get(msg.parent_tool_use_id) : null;
+              if (sub) pulseThrottled([agentNode(sub), "core"], "think", 320);
+              else if (origin === "telegram") pulseThrottled(["core", "agent:telegram"], "think", 320);
+              else pulseThrottled(["core"], "think", 320); // dashboard chat — yadroning o'zi "yozadi"
+            }
+          }
           if (msg.type === "stream_event" && !msg.parent_tool_use_id && sink.onText) {
             const ev: any = msg.event;
             if (ev.type === "message_start") segment++;
@@ -267,7 +279,9 @@ export function createCore(bot: Bot, workspace: string) {
               const tool = toolIdOf(block.name);
               const owner = ownerOf(actor, tool);
               const name = block.name.replace(/^mcp__[a-z]+__/, ""); // haqiqiy funksiya nomi (masalan telegram_people)
-              const call: { agent: AgentId; tool: string; name: string; by: AgentId; task?: number } = { agent: owner, tool, name, by: actor };
+              const call: { agent: AgentId; tool: string; name: string; by: AgentId; task?: number; input?: unknown; log?: Promise<number | null> } = { agent: owner, tool, name, by: actor, input: block.input };
+              call.log = logToolStart({ agent: owner, tool, name, by: actor, input: block.input });
+              pulse(actor === owner ? [agentNode(owner), `tool:${owner}:${tool}`] : [agentNode(actor), agentNode(owner), `tool:${owner}:${tool}`], "tool_start");
               toolCalls.set(block.id, call);
               void recordTool(owner, tool, "start");
               // Tool boshqa agentga tegishli (Telegram ma'lumoti, xotira, eslatma, Studio) — o'sha agentga real topshiriq
@@ -295,6 +309,9 @@ export function createCore(bot: Bot, workspace: string) {
                 const err = !!block.is_error;
                 const detail = resultText(block.content).slice(0, 600);
                 void recordTool(call.agent, call.tool, err ? "error" : "ok", err ? detail || "tool xatosi" : undefined);
+                void call.log?.then((id) => logToolEnd(id, !err, resultText(block.content)));
+                if (!err) void observeTool({ actor: call.by, owner: call.agent, tool: call.tool, toolName: call.name, input: call.input, result: resultText(block.content).slice(0, 20000), workspace, services: serviceRefs(call.agent, call.tool) });
+                else observeToolError({ actor: call.by, owner: call.agent, tool: call.tool });
                 sink.onTool?.({ id: block.tool_use_id, agent: call.agent, tool: call.tool, name: call.name, by: call.by, phase: err ? "error" : "ok", detail });
                 if (call.task !== undefined) {
                   await endTask(call.task, !err, err ? detail.slice(0, 200) || "tool xatosi" : undefined, detail);

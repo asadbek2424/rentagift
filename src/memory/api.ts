@@ -8,6 +8,7 @@ import { sql } from "../db.js";
 import { api, HttpError } from "../server.js";
 import { MEMORY_CATEGORIES } from "./engine.js";
 import { audit } from "../security/audit.js";
+import { forgetNode, observeMemory } from "../neural/graph.js";
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
@@ -44,6 +45,7 @@ export function registerMemoryApi() {
     }
     const id = newId();
     await sql(`INSERT INTO memory (id, category, title, content, tags, agent_id, source) VALUES ($1,$2,$3,$4,$5,'core','qo''lda')`, [id, category, title, content, tags]);
+    void observeMemory({ id, title, content, tags, agent: "core" });
     return { id, action: "create" };
   });
 
@@ -51,6 +53,7 @@ export function registerMemoryApi() {
     const r = await sql(`DELETE FROM memory WHERE id=$1 RETURNING id, title`, [params[0]]);
     if (!r.length) throw new HttpError(404, "Yozuv topilmadi");
     audit("memory", "Xotira yozuvi o'chirildi", { target: r[0].title, decision: "dashboard" });
+    void forgetNode(`memory:${params[0]}`);
     return { ok: true };
   });
 }

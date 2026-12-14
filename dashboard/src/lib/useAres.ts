@@ -1,13 +1,25 @@
+import { applyGraphEvent, loadGraph } from "./graph";
 import { useEffect } from "react";
 import { applyChatEvent } from "./chat";
 import { applySceneEvent, applyToolEvent, getState, pushEvent, setState, syncSceneFromSnapshot, type AresEvent, type EventKind, type SceneEvent, type SceneType, type Snapshot, type StudioLive } from "./store";
 import type { AgentId } from "./agents";
 import { demoUniverse, loadUniverse, scheduleUniverse } from "./universe";
 import { AGENTS } from "./agents";
-import type { AgentRuntime, Connection, ToolInfo } from "./store";
+import type { AgentRuntime, Connection, ServiceHealth, ToolInfo } from "./store";
 
 /** NEURAL ENGINE: agentlarning real holati va bazadagi bog'lanishlar (WS bilan yangilanadi, polling yo'q) */
 let connTimer: number | undefined;
+export async function loadHealth() {
+  try {
+    const r = await fetch("/api/neural/health", { cache: "no-store", credentials: "same-origin" });
+    if (!r.ok) return;
+    const d = (await r.json()) as { services: ServiceHealth[]; labels: Record<string, string> };
+    setState({ health: Object.fromEntries(d.services.map((x) => [x.service, x])), healthLabels: d.labels });
+  } catch {
+    /* keyinroq */
+  }
+}
+
 export async function loadNeural() {
   try {
     const [a, c] = await Promise.all([
@@ -82,6 +94,8 @@ export function useAres() {
         loadSnapshot();
         loadUniverse();
         loadNeural();
+        void loadGraph();
+        void loadHealth();
       };
       ws.onmessage = (m) => {
         const data = JSON.parse(m.data);
@@ -97,6 +111,8 @@ export function useAres() {
           setState((s) => ({ agentsRt: { ...s.agentsRt, [rt.agent_id]: rt } }));
         }
         if (data.type === "tool") applyToolEvent(data.tool);
+        if (data.type === "graph") applyGraphEvent(data.graph);
+        if (data.type === "health") setState((s) => ({ health: { ...s.health, [data.health.service]: data.health } }));
         if (data.type === "chat") applyChatEvent(data.chat);
         if (data.type === "studio") {
           const ev = data.event as Omit<StudioLive, "at">;

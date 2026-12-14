@@ -1,3 +1,4 @@
+import { graph, TYPE_INFO, useGraphVersion, type GNodeType } from "../lib/graph";
 import { Icon } from "./Icon";
 import { NODE_TYPES } from "../lib/universe";
 import { useEffect, useState } from "react";
@@ -154,9 +155,9 @@ export function Legend() {
   const drawer = useStore((s) => s.drawer);
   const collapsed = useStore((s) => s.legendCollapsed);
   const [open, setOpen] = useState(false);
-  const universe = useStore((s) => s.universe);
-  const counts: Record<string, number> = {};
-  for (const n of universe) counts[n.type] = (counts[n.type] ?? 0) + 1;
+  useGraphVersion();
+  const gcounts: Record<string, number> = {};
+  for (const n of graph.nodes.values()) gcounts[n.type] = (gcounts[n.type] ?? 0) + 1;
   const toggle = () => {
     savePref("legendCollapsed", !collapsed);
     setState({ legendCollapsed: !collapsed });
@@ -186,13 +187,15 @@ export function Legend() {
         ))}
       </div>
       <div className="types">
-        {(Object.keys(NODE_TYPES) as (keyof typeof NODE_TYPES)[]).map((k) => (
-          <span key={k} title={NODE_TYPES[k].desc}>
-            <i className="dot" style={{ background: NODE_TYPES[k].color, boxShadow: `0 0 6px ${NODE_TYPES[k].color}` }} />
-            <b>{NODE_TYPES[k].label}</b>
-            {k !== "core" && k !== "agent" && <em>{counts[k] ?? 0}</em>}
-          </span>
-        ))}
+        {(Object.keys(TYPE_INFO) as GNodeType[])
+          .filter((k) => k !== "core" && k !== "agent")
+          .map((k) => (
+            <span key={k}>
+              <i className="dot" style={{ background: TYPE_INFO[k].color, boxShadow: `0 0 6px ${TYPE_INFO[k].color}` }} />
+              <b>{TYPE_INFO[k].label}</b>
+              <em>{gcounts[k] ?? 0}</em>
+            </span>
+          ))}
       </div>
       <button className="legend-toggle" onClick={() => setOpen((o) => !o)}>
         {open ? "Yopish" : "Yulduzlar nimani bildiradi?"}
@@ -205,21 +208,13 @@ export function Legend() {
             exit={{ opacity: 0, height: 0 }}
           >
             <tbody>
-              <tr><td>Katta markaziy yulduz</td><td>ARES Core — faqat real hodisalarda yorishadi</td></tr>
-              <tr><td>Shar shaklidagi neyron to'r (fon nuqtalari va chiziqlari)</td><td>Dekorativ — ma'lumot emas</td></tr>
-              <tr><td>Agent ↔ Core qalin iplar</td><td>Bazadagi real bog'lanish (bosing: manba, nishon, tur, holat, hodisalar)</td></tr>
-              <tr><td>Impuls (uchayotgan nur)</td><td>Bitta real hodisa (event ID) — bosing; kattaligi = ma'lumot hajmi; qizil = xato</td></tr>
-              <tr><td>Qizil ip (2 daqiqa)</td><td>Shu bog'lanishda xato hodisasi bo'ldi</td></tr>
-              <tr><td>O'rtacha yulduz</td><td>AI agent</td></tr>
-              <tr><td>Kichik yulduzlar</td><td>Agent ichidagi funksiyalar</td></tr>
-              <tr><td>Yashil / sariq / pushti / ko'k</td><td>Haqiqiy loyiha / xotira / vazifa / integratsiya (bazadan)</td></tr>
-              <tr><td>Markazdan tortilgan nur</td><td>Yangi yulduz tug'ildi</td></tr>
-              <tr><td>Qizil pulsatsiya</td><td>Xatolik aniqlandi</td></tr>
-              <tr><td>Yashil chaqnash</td><td>Vazifa bajarildi</td></tr>
-              <tr><td>Fondagi xira yulduzlar</td><td>Dekorativ (ma'lumot emas)</td></tr>
-              <tr><td>Ingichka iplar (yulduzlar orasida)</td><td>Ma'lumotlar bog'lanishi (vazifa → agent, video → YouTube)</td></tr>
-
-              <tr><td>Yorqin pulsatsiya</td><td>Agent faol ishlayapti</td></tr>
+              <tr><td>Har bir tola va nuqta</td><td>Bazadagi HAQIQIY bog'lanish yoki obyekt — bezak yo'q</td></tr>
+              <tr><td>Tola qalinligi (iplar soni) va yorqinligi</td><td>Bog'lanish kuchi: har ishlatilganda kuchayadi, ishlatilmasa ~7 kunda so'nadi</td></tr>
+              <tr><td>Yangi nuqta otasidan unib chiqadi</td><td>Tarmoqqa yangi obyekt qo'shildi (kontakt, xotira, sayt, fayl…)</td></tr>
+              <tr><td>Tola bo'ylab yuguruvchi nur</td><td>Hozir bo'layotgan real ish qadami: xabar, tool chaqiruvi, model yozayotgan javob</td></tr>
+              <tr><td>Agent ↔ Core ingichka ip (bosiladi)</td><td>Hodisalar bog'lanishi: manba, nishon, so'nggi hodisalar</td></tr>
+              <tr><td>Agent atrofidagi kichik tugunlar</td><td>Agentning tool'lari</td></tr>
+              <tr><td>Pastdagi "O'sish tarixi"</td><td>Tarmoq 1-kundan bugungacha qanday o'sganini qayta ko'rsatadi</td></tr>
             </tbody>
           </motion.table>
         )}

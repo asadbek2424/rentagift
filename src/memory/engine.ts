@@ -10,6 +10,7 @@ import { sql } from "../db.js";
 import { askStructured } from "../jarvis/brain.js";
 import { emitEvent, emitScene } from "../events.js";
 import { beginTask, endTask } from "../neural/runtime.js";
+import { observeMemory } from "../neural/graph.js";
 
 export const MEMORY_CATEGORIES = ["project", "decision", "instruction", "task", "history", "fact"] as const;
 export type MemoryItem = { id: string; title: string; category: string; action: "create" | "update" };
@@ -115,10 +116,12 @@ export async function autoMemory(o: { prompt: string; answer: string; planGoal?:
       if (it.action === "update" && it.id && ids.has(it.id)) {
         await sql(`UPDATE memory SET category=$2, title=$3, content=$4, tags=$5, source=$6, agent_id='memory', updated_at=now() WHERE id=$1`, [it.id, category, title, content, tags, o.source]);
         out.push({ id: it.id, title, category, action: "update" });
+        void observeMemory({ id: it.id, title, content, tags, agent: "memory" });
       } else {
         const id = newId();
         await sql(`INSERT INTO memory (id, category, title, content, tags, agent_id, source) VALUES ($1,$2,$3,$4,$5,'memory',$6)`, [id, category, title, content, tags, o.source]);
         out.push({ id, title, category, action: "create" });
+        void observeMemory({ id, title, content, tags, agent: "memory" });
       }
     }
     await endTask(task, true, undefined, out.length ? out.map((m) => `${m.action === "update" ? "yangilandi" : "yangi"}: ${m.title}`).join("\n") : "Eslab qolishga arziydigan narsa yo'q");
