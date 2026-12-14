@@ -355,6 +355,7 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
   }, [html]);
 
   const plan = m.steps.find((x): x is Extract<Step, { t: "plan" }> => x.t === "plan");
+  const verify = m.steps.find((x): x is Extract<Step, { t: "verify" }> => x.t === "verify");
   const results = m.steps.filter((s): s is Extract<Step, { t: "tool" }> => s.t === "tool" && s.agent !== "core" && s.agent !== s.by && s.phase !== "start" && !!s.detail);
 
   return (
@@ -372,7 +373,8 @@ function AssistantMsg({ m }: { m: ChatMsg }) {
             )}
           </div>
           {plan && <PlanCard plan={plan} steps={m.steps} busy={busy} />}
-          {m.steps.some((x) => x.t !== "plan") && <Steps steps={m.steps.filter((x) => x.t !== "plan")} />}
+          {verify && <VerifyCard v={verify} />}
+          {m.steps.some((x) => x.t !== "plan" && x.t !== "verify") && <Steps steps={m.steps.filter((x) => x.t !== "plan" && x.t !== "verify")} />}
           {html ? (
             <div ref={body} className={`md ${m.live !== undefined ? "streaming" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />
           ) : busy ? (
@@ -464,6 +466,24 @@ function PlanCard({ plan, steps, busy }: { plan: Extract<Step, { t: "plan" }>; s
   );
 }
 
+/** TASK ENGINE: reja bajarilishini tekshirish natijasi (qayta urinish bo'lsa — shu ham ko'rinadi) */
+function VerifyCard({ v }: { v: Extract<Step, { t: "verify" }> }) {
+  const cls = v.ok ? "ok" : v.retry ? "retry" : "fail";
+  return (
+    <div className={`nverify ${cls}`}>
+      <Icon path={v.ok ? IC.check : v.retry ? IC.refresh : IC.alert} size={14} />
+      <b>{v.ok ? (v.attempt > 1 ? "Tekshiruv: qayta urinishdan keyin reja to'liq bajarildi" : "Tekshiruv: reja to'liq bajarildi") : v.retry ? "Tekshiruv: qayta urinilmoqda" : "Tekshiruv: hal bo'lmadi"}</b>
+      {v.issues.length > 0 && (
+        <ul>
+          {v.issues.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Steps({ steps }: { steps: Step[] }) {
   return (
     <ul className="nsteps">
@@ -484,7 +504,7 @@ function Steps({ steps }: { steps: Step[] }) {
               <small>{s.title}</small>
             </li>
           );
-        if (s.t !== "tool") return null; // reja — PlanCard'da
+        if (s.t !== "tool") return null; // reja va tekshiruv — alohida kartochkalarda
         return (
           <li key={i} className={`chip tool ${s.phase}`} title={s.detail ?? ""}>
             <Icon path={IC.gear} size={12} />

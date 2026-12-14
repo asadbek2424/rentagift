@@ -11,6 +11,7 @@ export type Step =
   | { t: "agent"; agent: AgentId; title: string; phase: "start" | "ok" | "error"; at: string }
   | { t: "tool"; id: string; agent: AgentId; by: AgentId; tool: string; name?: string; phase: "start" | "ok" | "error"; detail?: string; at: string }
   | { t: "perm"; title: string; state: "waiting" | "allowed" | "denied"; at: string }
+  | { t: "verify"; ok: boolean; issues: string[]; retry: boolean; attempt: number; at: string }
   | { t: "plan"; goal: string; reasoning: string; steps: { agent: AgentId; task: string; group: number }[]; at: string };
 
 export type Attachment = { path: string; name: string; kind: string; size: number };
@@ -241,8 +242,8 @@ export function applyChatEvent(ev: any) {
               ? steps.findIndex((x) => x.t === "tool" && x.id === st.id)
               : st.t === "perm"
                 ? steps.findIndex((x) => x.t === "perm" && x.title === st.title && x.state === "waiting")
-                : st.t === "plan"
-                  ? steps.findIndex((x) => x.t === "plan")
+                : st.t === "plan" || st.t === "verify"
+                  ? steps.findIndex((x) => x.t === st.t)
                   : -1;
         if (j >= 0) steps[j] = st;
         else steps.push(st);

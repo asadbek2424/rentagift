@@ -75,6 +75,10 @@ export async function migrateNeural() {
       finished_at TIMESTAMPTZ
     );
     CREATE INDEX IF NOT EXISTS agent_tasks_agent_idx ON agent_tasks (agent_id, id DESC);
+    -- TASK ENGINE: topshiriq matni, natija, urinish raqami
+    ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS input TEXT;
+    ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS result TEXT;
+    ALTER TABLE agent_tasks ADD COLUMN IF NOT EXISTS attempt INT NOT NULL DEFAULT 1;
     CREATE INDEX IF NOT EXISTS agent_tasks_running_idx ON agent_tasks (status) WHERE status='running';
 
     CREATE TABLE IF NOT EXISTS neural_nodes (

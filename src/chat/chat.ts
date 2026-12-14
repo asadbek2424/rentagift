@@ -37,6 +37,7 @@ export type Step =
   | { t: "agent"; agent: AgentId; title: string; phase: "start" | "ok" | "error"; at: string }
   | { t: "tool"; id: string; agent: AgentId; by: AgentId; tool: string; name: string; phase: "start" | "ok" | "error"; detail?: string; at: string }
   | { t: "perm"; title: string; state: "waiting" | "allowed" | "denied"; at: string }
+  | { t: "verify"; ok: boolean; issues: string[]; retry: boolean; attempt: number; at: string }
   | { t: "plan"; goal: string; reasoning: string; steps: { agent: string; task: string; group: number }[]; at: string };
 
 export async function migrateChat() {
@@ -139,6 +140,7 @@ function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
       }
     },
     onTool: (ev) => step({ t: "tool", ...ev, detail: ev.detail?.slice(0, 600), at: now() }, (x) => x.t === "tool" && x.id === ev.id),
+    onVerify: (v) => step({ t: "verify", ...v, at: now() }, (x) => x.t === "verify"),
     onPlan: (p) => step({ t: "plan", goal: p.goal, reasoning: p.reasoning, steps: p.steps, at: now() }, (x) => x.t === "plan"),
     onPermission: (ev) =>
       step({ t: "perm", title: ev.title, state: ev.state, at: now() }, (x) => x.t === "perm" && x.title === ev.title && x.state === "waiting"),
@@ -178,7 +180,24 @@ const json = (res: http.ServerResponse, o: unknown) => {
   res.end(JSON.stringify(o));
 };
 
+let coreRef: Core | null = null;
+let ownerRef = 0;
+
+/** Chatda yangi suhbat ochib, topshiriqni Core'ga yuborish (Task Engine "Qayta bajarish" uchun) */
+export async function startChatRun(text: string, title: string): Promise<{ conversation_id: number; message_id: number }> {
+  if (!coreRef) throw new HttpError(503, "Core tayyor emas");
+  const [c] = await sql(`INSERT INTO chat_conversations (title) VALUES ($1) RETURNING id`, [title.slice(0, 70)]);
+  await sql(`INSERT INTO chat_messages (conv_id, role, content, status) VALUES ($1,'user',$2,'done')`, [c.id, text]);
+  const [asst] = await sql(`INSERT INTO chat_messages (conv_id, role, content, status) VALUES ($1,'assistant','','queued') RETURNING id`, [c.id]);
+  const job = coreRef.enqueue(text, sinkFor(c.id, asst.id, ownerRef));
+  jobs.set(asst.id, job);
+  push(c.id, asst.id, "status", { status: "queued", queue: coreRef.state() });
+  return { conversation_id: c.id, message_id: asst.id };
+}
+
 export function registerChat(core: Core, ownerId: number) {
+  coreRef = core;
+  ownerRef = ownerId;
   api("GET", /^\/api\/chat\/meta$/, async () => ({ voice: voiceEnabled, queue: core.state(), timeoutMin: TIMEOUT_MS / 60_000 }));
 
   api("GET", /^\/api\/chat\/conversations$/, async () =>

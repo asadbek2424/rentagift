@@ -5,6 +5,7 @@ import { call, isDemo } from "../lib/api";
 import { clock, timeAgo } from "./format";
 import { Icon } from "./Icon";
 import { IC } from "./icons";
+import { TasksTab } from "./Tasks";
 
 /* =========================================================================
  * Boshqaruv: kill switch, Navbat, Kontaktlar, Holat, To'liq suhbat
@@ -64,7 +65,7 @@ export function ControlBar({ children }: { children?: React.ReactNode }) {
     }
   };
 
-  const open = (d: "queue" | "contacts" | "status") => setState({ drawer: drawer === d ? null : d, selected: null });
+  const open = (d: "queue" | "contacts" | "status" | "tasks") => setState({ drawer: drawer === d ? null : d, selected: null });
 
   return (
     <div className="controls">
@@ -79,6 +80,10 @@ export function ControlBar({ children }: { children?: React.ReactNode }) {
       <button className={`tab ${drawer === "contacts" ? "active" : ""}`} onClick={() => open("contacts")}>
         <Icon path={IC.users} size={18} />
         Kontaktlar
+      </button>
+      <button className={`tab ${drawer === "tasks" ? "active" : ""}`} onClick={() => open("tasks")} title="Task Engine: agentlar vazifalari">
+        <Icon path={IC.check} size={18} />
+        Vazifalar
       </button>
       <button className={`tab ${drawer === "status" ? "active" : ""}`} onClick={() => open("status")}>
         <Icon path={IC.bars} size={18} />
@@ -103,7 +108,7 @@ export function Drawer() {
           transition={{ type: "spring", stiffness: 280, damping: 30 }}
         >
           <header className="drawer-head">
-            <h2>{drawer === "queue" ? "📥 Navbat" : drawer === "contacts" ? "👥 Kontaktlar" : "📊 Holat va sarf"}</h2>
+            <h2>{drawer === "queue" ? "📥 Navbat" : drawer === "contacts" ? "👥 Kontaktlar" : drawer === "tasks" ? "✅ Vazifalar (Task Engine)" : "📊 Holat va sarf"}</h2>
             <button className="close" onClick={() => setState({ drawer: null })} aria-label="Yopish">
               ×
             </button>
@@ -114,6 +119,8 @@ export function Drawer() {
             <QueueTab />
           ) : drawer === "contacts" ? (
             <ContactsTab />
+          ) : drawer === "tasks" ? (
+            <TasksTab />
           ) : (
             <StatusTab />
           )}
