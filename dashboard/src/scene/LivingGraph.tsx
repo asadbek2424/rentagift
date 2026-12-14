@@ -421,8 +421,10 @@ export function LivingGraph({ low }: { low: boolean }) {
       tmp.set(b.p.x, b.p.y, 0);
       b.v.addScaledVector(tmp, (0.25 / Math.max(r, 0.5)) * dt);
       if (r < 3.2) b.v.addScaledVector(tmp, ((3.2 - r) / Math.max(r, 0.1)) * 2 * dt);
+      // ko'rinmas shisha devor: chetga yaqinlashgan sari kuchayib boradigan qaytaruvchi kuch — tugunlar devorga yopishib "halqa" hosil qilmaydi,
+      // ichkariga, yadro atrofidagi bo'sh joylarga to'lib boradi (idishga suv quyilgandek)
       const lim = BOUND_R * 0.94;
-      if (r > lim * 0.9) b.v.addScaledVector(tmp, (-(r - lim * 0.9) / r) * 3 * dt);
+      if (r > lim * 0.72) b.v.addScaledVector(tmp, (-Math.pow((r - lim * 0.72) / (lim * 0.28), 2) * 2.6) / Math.max(r, 0.1) * dt);
       b.v.z -= b.p.z * 1.6 * dt; // qalinlik kichik — chegara doirasi aniq ko'rinadi
     }
     for (const e of edges) {

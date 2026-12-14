@@ -8,7 +8,6 @@ import { getState, setState, useStore } from "../lib/store";
 import { AgentNode } from "./AgentNode";
 import { AgentLinks, Pulses } from "./Links";
 import { LivingGraph } from "./LivingGraph";
-import { BoundaryRing } from "./BoundaryRing";
 import { CoreProjector } from "./coreScreen";
 import { ToolNodes } from "./ToolNodes";
 import { CoreCrystal } from "./CoreCrystal";
@@ -149,7 +148,6 @@ export function Universe() {
       <CameraRig />
       <FpsMeter />
       <DevSceneHook />
-      <BoundaryRing />
       <LivingGraph low={low} />
       <CoreCrystal />
       <CoreProjector />
