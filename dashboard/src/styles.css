@@ -1085,3 +1085,40 @@ button.stat:hover { border-color: var(--line-2); }
 .nplan-step.skip { opacity: 0.6; border-style: dashed; }
 .nplan-why { margin-top: 8px; font-size: 11.5px; color: #8fb4d8; font-style: italic; }
 @media (max-width: 760px) { .nplan-step { min-width: 0; max-width: 100%; } .nplan-flow { flex-direction: column; } .nplan-group .arrow { transform: rotate(90deg); align-self: center; } }
+
+/* TASK ENGINE — tekshiruv kartochkasi va vazifalar taxtasi */
+.nverify { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; font-size: 12.5px; border: 1px solid; }
+.nverify b { font-weight: 600; }
+.nverify ul { flex-basis: 100%; margin: 2px 0 0; padding-left: 22px; font-size: 12px; }
+.nverify.ok { color: #9dffc6; border-color: rgba(70, 240, 138, 0.35); background: rgba(70, 240, 138, 0.06); }
+.nverify.retry { color: #ffd58a; border-color: rgba(255, 193, 90, 0.45); background: rgba(255, 193, 90, 0.07); }
+.nverify.fail { color: #ffb3ba; border-color: rgba(255, 107, 120, 0.45); background: rgba(255, 107, 120, 0.07); }
+.tasks { display: flex; flex-direction: column; gap: 10px; }
+.task-counts { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12.5px; color: #cfe7ff; }
+.task-counts span { display: inline-flex; align-items: center; gap: 6px; }
+.task-counts i { width: 8px; height: 8px; border-radius: 50%; }
+.task-counts .run i { background: #7fd4ff; box-shadow: 0 0 8px #7fd4ff; }
+.task-counts .ok i { background: #46f08a; }
+.task-counts .err i { background: #ff5d6c; }
+.task-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+.task-filters button { padding: 6px 12px; border-radius: 99px; font-size: 12.5px; cursor: pointer; color: #cfe7ff; background: rgba(14, 30, 62, 0.5); border: 1px solid rgba(110, 190, 255, 0.25); }
+.task-filters button.on { color: #fff; border-color: rgba(127, 212, 255, 0.75); background: rgba(61, 155, 255, 0.18); }
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.task { border-radius: 12px; border: 1px solid rgba(110, 190, 255, 0.18); background: rgba(8, 18, 40, 0.55); }
+.task.running { border-color: rgba(127, 212, 255, 0.5); }
+.task.failed { border-color: rgba(255, 107, 120, 0.35); }
+.task-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 11px; background: none; border: 0; color: inherit; cursor: pointer; text-align: left; }
+.task-row .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #9fd8ff; background: rgba(61, 155, 255, 0.12); border: 1px solid rgba(127, 212, 255, 0.3); }
+.task-row .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.task-row .main b { font-size: 13px; font-weight: 600; color: #eaf5ff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-row .main small, .task-row .meta small { font-size: 11px; color: #7f9fc0; }
+.task-row .meta { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; }
+.pill { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; text-transform: uppercase; letter-spacing: 0.04em; }
+.pill.running { color: #7fd4ff; background: rgba(61, 155, 255, 0.14); animation: toolPulse 1.2s ease-in-out infinite; }
+.pill.done { color: #7dffb0; background: rgba(70, 240, 138, 0.12); }
+.pill.failed { color: #ff8a95; background: rgba(255, 107, 120, 0.14); }
+.task-detail { padding: 0 12px 12px; font-size: 12.5px; }
+.task-detail h4 { margin: 8px 0 4px; font: 600 10.5px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: #7f9fc0; }
+.task-detail pre { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: 11.5px/1.5 var(--mono); color: #bcd6ef; background: rgba(0, 0, 0, 0.3); padding: 8px 10px; border-radius: 10px; }
+.task-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.task-actions .sw-btn { display: inline-flex; align-items: center; gap: 6px; }

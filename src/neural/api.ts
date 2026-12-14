@@ -6,6 +6,8 @@
  *   GET /api/neural/connections/:id        — bog'lanish + so'nggi hodisalar
  *   GET /api/neural/events/:id             — hodisa + shu oqimdagi boshqa hodisalar + agent ishi
  *   GET /api/neural/tools                  — agent tool'lari (koddan) + real ishlatish hisoblagichlari
+ *   GET /api/neural/tasks?status=&agent=     — TASK ENGINE: vazifalar taxtasi (oxirgi 150)
+ *   POST /api/neural/tasks/:id/retry       — xato bilan tugagan vazifani chatda qayta bajarish
  *   GET /api/neural/tasks/:id              — agent ishi (operatsiya) + uning hodisalari
  */
 import { api, HttpError } from "../server.js";
@@ -13,6 +15,7 @@ import { sql } from "../db.js";
 import { agentRuntimes, AGENT_LIST } from "./runtime.js";
 import { LIVE_STATUS_SQL } from "./connections.js";
 import { toolList } from "./tools.js";
+import { startChatRun } from "../chat/chat.js";
 
 const int = (s: string) => {
   const n = Number(s);
@@ -83,6 +86,40 @@ export function registerNeuralApi() {
       e.connection_id ? sql(`${CONN_SELECT} WHERE c.connection_id=$1`, [e.connection_id]) : Promise.resolve([]),
     ]);
     return { ...e, flow, task: task[0] ?? null, connection: conn[0] ?? null };
+  });
+
+  api("GET", /^\/api\/neural\/tasks$/, async ({ query }) => {
+    const status = query.get("status");
+    const agent = query.get("agent");
+    const where: string[] = [];
+    const args: unknown[] = [];
+    if (status && ["running", "done", "failed"].includes(status)) where.push(`status = $${args.push(status)}`);
+    if (agent && /^[a-z]+$/.test(agent)) where.push(`agent_id = $${args.push(agent)}`);
+    const rows = await sql(
+      `SELECT id, agent_id, kind, title, status, flow_id, ref, error, attempt, started_at, finished_at,
+              EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::float AS seconds,
+              left(input, 300) AS input_preview, left(result, 300) AS result_preview
+         FROM agent_tasks ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY id DESC LIMIT 150`,
+      args
+    );
+    const [counts] = await sql(
+      `SELECT count(*) FILTER (WHERE status='running')::int AS running, count(*) FILTER (WHERE status='failed' AND started_at > now() - interval '24 hours')::int AS failed_24h,
+              count(*) FILTER (WHERE status='done' AND started_at > now() - interval '24 hours')::int AS done_24h FROM agent_tasks`
+    );
+    return { tasks: rows, counts };
+  });
+
+  // Xato bilan tugagan vazifa: Core'ga chatda qayta topshiriladi (reja → agent → tekshiruv)
+  api("POST", /^\/api\/neural\/tasks\/(\d+)\/retry$/, async ({ params }) => {
+    const [t] = await sql(`SELECT id, agent_id, kind, title, status, input, error FROM agent_tasks WHERE id=$1`, [Number(params[0])]);
+    if (!t) throw new HttpError(404, "Vazifa topilmadi");
+    if (t.status !== "failed") throw new HttpError(409, "Faqat xato bilan tugagan vazifani qayta bajarish mumkin");
+    if (t.agent_id === "core" || !["delegate", "tool"].includes(t.kind)) throw new HttpError(409, "Bu turdagi vazifani bu yerdan qayta bajarib bo'lmaydi");
+    const text =
+      `Vazifani qayta bajar (#${t.id}, ${t.agent_id} agenti, oldingi urinish xato bilan tugagan: ${t.error ?? "noma'lum"}).\n` +
+      `Vazifa: ${t.input ?? t.title}\n` +
+      `Reja tuzib, uni ${t.agent_id} agentiga topshir va natijani tekshirib menga ayt.`;
+    return startChatRun(text, `Qayta: ${t.title}`);
   });
 
   api("GET", /^\/api\/neural\/tasks\/(\d+)$/, async ({ params }) => {

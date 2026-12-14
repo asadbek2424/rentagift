@@ -18,13 +18,20 @@ import { recordTool } from "./tools.js";
 
 export type AgentStatus = "online" | "idle" | "working" | "error" | "offline";
 
-export async function beginTask(agent: AgentId, kind: string, title: string, o: { flowId?: string | null; ref?: string | null } = {}): Promise<number> {
-  const [r] = await sql(`INSERT INTO agent_tasks (agent_id, kind, title, flow_id, ref) VALUES ($1,$2,$3,$4,$5) RETURNING id`, [
+export async function beginTask(
+  agent: AgentId,
+  kind: string,
+  title: string,
+  o: { flowId?: string | null; ref?: string | null; input?: string | null; attempt?: number } = {}
+): Promise<number> {
+  const [r] = await sql(`INSERT INTO agent_tasks (agent_id, kind, title, flow_id, ref, input, attempt) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [
     agent,
     kind,
     title.replace(/\s+/g, " ").slice(0, 200),
     o.flowId ?? null,
     o.ref ?? null,
+    o.input ? o.input.slice(0, 4000) : null,
+    o.attempt ?? 1,
   ]);
   await sql(`UPDATE agents SET current_task=$2, last_activity=now(), updated_at=now() WHERE agent_id=$1`, [agent, r.id]);
   void pushAgent(agent);
@@ -32,11 +39,11 @@ export async function beginTask(agent: AgentId, kind: string, title: string, o: 
   return r.id as number;
 }
 
-export async function endTask(id: number | null | undefined, ok: boolean, error?: string) {
+export async function endTask(id: number | null | undefined, ok: boolean, error?: string, result?: string) {
   if (!id) return;
   const [t] = await sql(
-    `UPDATE agent_tasks SET status=$2, error=$3, finished_at=now() WHERE id=$1 AND status='running' RETURNING agent_id, kind`,
-    [id, ok ? "done" : "failed", error ? error.slice(0, 500) : null]
+    `UPDATE agent_tasks SET status=$2, error=$3, result=COALESCE($4, result), finished_at=now() WHERE id=$1 AND status='running' RETURNING agent_id, kind`,
+    [id, ok ? "done" : "failed", error ? error.slice(0, 500) : null, result ? result.slice(0, 4000) : null]
   );
   if (!t) return;
   void recordTool(t.agent_id, t.kind, ok ? "ok" : "error", error);

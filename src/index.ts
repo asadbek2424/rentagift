@@ -194,6 +194,10 @@ function telegramSink(chatId: number): CoreSink {
     onPlan: async (plan) => {
       if (plan.steps.length >= 2) await bot.api.sendMessage(chatId, `🧭 Reja: ${planText(plan)}`.slice(0, 1000)).catch(() => {});
     },
+    // TASK ENGINE: reja to'liq bajarilmagan bo'lsa — qayta urinish haqida xabar
+    onVerify: async (v) => {
+      if (v.retry) await bot.api.sendMessage(chatId, `🔁 Tekshiruv: ${v.issues.join("; ")} — qayta urinilmoqda`.slice(0, 1000)).catch(() => {});
+    },
     onAgent: async ({ agent, phase }) => {
       if (phase === "start" && AGENT_NAMES[agent]) await bot.api.sendMessage(chatId, `${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});
     },
