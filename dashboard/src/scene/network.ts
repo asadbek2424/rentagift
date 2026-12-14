@@ -56,22 +56,21 @@ export function toolLayout(tools: ToolInfo[], agentPos: (id: AgentId) => THREE.V
   const out = new Map<string, { pos: THREE.Vector3; ctrl: THREE.Vector3; anchor: THREE.Vector3 }>();
   for (const [agent, list] of by) {
     if (agent === "core") continue;
+    // SAYYORA SIRTI: tool'lar agent atrofida, sharga yopishgan holda (tashqariga "soch" bo'lib chiqmaydi)
     const P = agentPos(agent);
-    const o = new THREE.Vector3(P.x, P.y, P.z * 0.3).normalize();
-    let u = new THREE.Vector3(0, 0, 1).cross(o);
-    if (u.lengthSq() < 1e-4) u = new THREE.Vector3(1, 0, 0);
+    const R = P.length();
+    const nrm = P.clone().normalize();
+    let u = new THREE.Vector3(0, 1, 0).cross(nrm);
+    if (u.lengthSq() < 1e-3) u = new THREE.Vector3(1, 0, 0);
     u.normalize();
-    const v = o.clone().cross(u).normalize();
+    const v = nrm.clone().cross(u).normalize();
     const n = list.length;
-    const spread = Math.min(0.38, 2.5 / Math.max(1, n));
     list.forEach((t, i) => {
-      const th = (i - (n - 1) / 2) * spread;
-      const R = 2.0 + (i % 2) * 0.45;
-      const pos = P.clone()
-        .addScaledVector(o, Math.cos(th) * R)
-        .addScaledVector(u, Math.sin(th) * R * 1.15)
-        .addScaledVector(v, i % 2 ? 0.35 : -0.35);
-      const ctrl = P.clone().addScaledVector(o, R * 0.55).addScaledVector(u, Math.sin(th) * R * 0.25);
+      const ang = (i / n) * Math.PI * 2 + 0.3;
+      const rr = 1.25 + (i % 2) * 0.45 + Math.floor(i / 12) * 0.5;
+      const p = P.clone().addScaledVector(u, Math.cos(ang) * rr).addScaledVector(v, Math.sin(ang) * rr);
+      const pos = p.normalize().multiplyScalar(R + 0.15); // sirtga qayta "bosamiz", biroz baland
+      const ctrl = P.clone().lerp(pos, 0.5).normalize().multiplyScalar(R + 0.35);
       out.set(toolKey(t.agent, t.tool), { pos, ctrl, anchor: P });
     });
   }

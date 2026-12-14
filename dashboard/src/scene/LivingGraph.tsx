@@ -1,4 +1,5 @@
 import { BOUND_R } from "./layout";
+import { DEPTH_GLSL, FRONT_LABEL, frontness, setLabelVisible } from "./depth";
 import { dimFor, focus } from "../lib/focus";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
@@ -48,6 +49,8 @@ const vertexLine = /* glsl */ `
   varying vec4 vE;
   varying vec3 vCol;
   varying float vSeed;
+  varying float vFade;
+  ${DEPTH_GLSL}
   vec4 texN(float i) { return texture2D(uPos, vec2((mod(i, ${TEX_W}.0) + 0.5) / ${TEX_W}.0, (floor(i / ${TEX_W}.0) + 0.5) / ${TEX_W}.0)); }
   vec4 texE(float i) { return texture2D(uEdge, vec2((mod(i, ${ETEX_W}.0) + 0.5) / ${ETEX_W}.0, (floor(i / ${ETEX_W}.0) + 0.5) / 64.0)); }
   void main() {
@@ -69,7 +72,9 @@ const vertexLine = /* glsl */ `
     vCol = mix(aColA, aColB, t);
     // ikki uchi ham ko'rinmasa (tarix rejimi / o'chgan) — chizilmaydi
     float vis = step(0.001, A.w) * step(0.001, B.w) * vE.a;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    vec4 mvp = modelViewMatrix * vec4(p, 1.0);
+    vFade = depthFade(mvp.xyz);
+    gl_Position = projectionMatrix * mvp;
     gl_Position.w = vis > 0.5 ? gl_Position.w : 0.0;
   }
 `;
@@ -79,6 +84,7 @@ const fragmentLine = /* glsl */ `
   varying vec4 vE;   // r: vazn (0..1), g: faollik (0..1), b: o'sish (0..1), a: ko'rinish
   varying vec3 vCol;
   varying float vSeed;
+  varying float vFade;
   void main() {
     if (vT > vE.b) discard;                       // yangi bog'lanish uchidan uchiga o'sadi
     float base = 0.05 + 0.55 * vE.r;              // so'ngan bog'lanish — juda xira, kuchli — yorqin
@@ -87,7 +93,7 @@ const fragmentLine = /* glsl */ `
     float ends = 0.55 + 0.45 * smoothstep(0.0, 0.18, min(vT, 1.0 - vT));
     float dimK = vE.a > 0.97 ? 1.0 : clamp((vE.a - 0.5) * 2.0, 0.12, 1.0); // fokus: boshqa agentlarning iplari xiralashadi
     vec3 c = (vCol * (base + vE.g * 0.5) * ends + vec3(0.85, 0.95, 1.0) * (flow * 1.4 + tip)) * dimK;
-    gl_FragColor = vec4(c, 1.0);
+    gl_FragColor = vec4(c * vFade, 1.0);
   }
 `;
 
@@ -100,6 +106,7 @@ const vertexNode = /* glsl */ `
   attribute float aSize;
   varying vec3 vCol;
   varying float vBright;
+  ${DEPTH_GLSL}
   vec2 uvOf(float i) { return vec2((mod(i, ${TEX_W}.0) + 0.5) / ${TEX_W}.0, (floor(i / ${TEX_W}.0) + 0.5) / ${TEX_W}.0); }
   void main() {
     vec4 P = texture2D(uPos, uvOf(aIndex));
@@ -108,8 +115,10 @@ const vertexNode = /* glsl */ `
     vBright = (F.r + F.g * 0.8 + F.b * 2.0) * F.a;
     vCol = aCol * F.a;
     vec4 mv = modelViewMatrix * vec4(P.xyz, 1.0);
+    float fade = depthFade(mv.xyz); // sayyoraning orqa tomoni xira va kichikroq
+    vCol *= fade; vBright *= fade;
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = P.w * aSize * (1.0 + F.g * 0.6 + F.b * 1.2) * uPx * (230.0 / -mv.z);
+    gl_PointSize = P.w * aSize * (1.0 + F.g * 0.6 + F.b * 1.2) * uPx * (230.0 / -mv.z) * mix(0.65, 1.0, fade);
   }
 `;
 const fragmentNode = /* glsl */ `
@@ -181,7 +190,8 @@ export function LivingGraph({ low }: { low: boolean }) {
       new THREE.ShaderMaterial({
         vertexShader: /* glsl */ `
           attribute float aSize; attribute vec3 aCol; varying vec3 vCol; uniform float uPx;
-          void main() { vCol = aCol; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aSize * uPx * (200.0 / -mv.z); }`,
+          ${DEPTH_GLSL}
+          void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vCol = aCol * depthFade(mv.xyz); gl_Position = projectionMatrix * mv; gl_PointSize = aSize * uPx * (200.0 / -mv.z); }`,
         fragmentShader: /* glsl */ `
           uniform sampler2D uMap; varying vec3 vCol;
           void main() { vec4 t = texture2D(uMap, gl_PointCoord); gl_FragColor = vec4(vCol * t.a * 1.6, t.a); }`,
@@ -436,15 +446,15 @@ export function LivingGraph({ low }: { low: boolean }) {
         }
       }
       // DUMALOQ CHEGARA: tugunlar yadrodan biroz uzoqlashadi, lekin chegara doirasidan chiqmaydi; disk shaklida (yassi)
-      const r = Math.hypot(b.p.x, b.p.y);
-      tmp.set(b.p.x, b.p.y, 0);
+      // SAYYORA: shar ichida, yadrodan biroz uzoqda; chegara — ko'rinmas shar devori (3D)
+      const r = b.p.length();
+      tmp.copy(b.p);
       b.v.addScaledVector(tmp, (0.25 / Math.max(r, 0.5)) * dt);
       if (r < 3.2) b.v.addScaledVector(tmp, ((3.2 - r) / Math.max(r, 0.1)) * 2 * dt);
       // ko'rinmas shisha devor: chetga yaqinlashgan sari kuchayib boradigan qaytaruvchi kuch — tugunlar devorga yopishib "halqa" hosil qilmaydi,
       // ichkariga, yadro atrofidagi bo'sh joylarga to'lib boradi (idishga suv quyilgandek)
       const lim = BOUND_R * 0.94;
       if (r > lim * 0.72) b.v.addScaledVector(tmp, (-Math.pow((r - lim * 0.72) / (lim * 0.28), 2) * 2.6) / Math.max(r, 0.1) * dt);
-      b.v.z -= b.p.z * 1.6 * dt; // qalinlik kichik — chegara doirasi aniq ko'rinadi
     }
     for (const e of edges) {
       const ia = idx.get(e.src)!, ib = idx.get(e.dst)!;
@@ -461,10 +471,9 @@ export function LivingGraph({ low }: { low: boolean }) {
       if (b.v.length() > 0.25) b.v.setLength(0.25);
       b.p.add(b.v);
       // qattiq chegara: doiradan tashqariga chiqmaydi
-      const rr = Math.hypot(b.p.x, b.p.y);
+      const rr = b.p.length();
       const lim = BOUND_R * 0.94;
-      if (rr > lim) (b.p.x *= lim / rr), (b.p.y *= lim / rr), b.v.multiplyScalar(0.5);
-      if (Math.abs(b.p.z) > 2.2) b.p.z = Math.sign(b.p.z) * 2.2;
+      if (rr > lim) b.p.multiplyScalar(lim / rr), b.v.multiplyScalar(0.5);
     }
 
     // 2) teksturalar
@@ -615,10 +624,14 @@ export function LivingGraph({ low }: { low: boolean }) {
 
 function NodeLabel({ node, body, strong }: { node: GNode; body: Body; strong: boolean }) {
   const g = useRef<THREE.Group>(null);
-  useFrame(() => g.current?.position.copy(body.p));
+  const el = useRef<HTMLDivElement>(null);
+  useFrame(({ camera }) => {
+    g.current?.position.copy(body.p);
+    setLabelVisible(el.current, strong || frontness(body.p, camera) > FRONT_LABEL);
+  });
   return (
     <group ref={g}>
-      <Html center style={{ pointerEvents: "none" }} zIndexRange={[5, 0]}>
+      <Html ref={el} center style={{ pointerEvents: "none" }} zIndexRange={[5, 0]}>
         <div className={`glabel ${strong ? "on" : ""}`} style={{ ["--c" as any]: TYPE_INFO[node.type]?.color }}>
           {node.label}
         </div>

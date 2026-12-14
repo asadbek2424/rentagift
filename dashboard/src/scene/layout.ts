@@ -106,6 +106,18 @@ export function ringPoint(deg: number): [number, number, number] {
   return [Math.cos(t) * ORBIT_R, Math.sin(t) * ORBIT_R, 0];
 }
 
+/**
+ * SAYYORA: agentlar shar sirtida Fibonacci usulida bir tekis tarqaladi (qutblarda to'planmaydi).
+ * i — tartib raqami, n — agentlar soni. Natija: [x, y, z], radius ORBIT_R.
+ */
+export function spherePoint(i: number, n: number): [number, number, number] {
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const y = 1 - ((i + 0.5) / n) * 2; // qutblardan biroz ichkarida
+  const r = Math.sqrt(1 - y * y);
+  const t = golden * i + 0.6;
+  return [Math.cos(t) * r * ORBIT_R, y * ORBIT_R, Math.sin(t) * r * ORBIT_R];
+}
+
 export function perimeterPoint(deg: number, inset = 0.97, z = 0): [number, number, number] {
   const t = (deg * Math.PI) / 180;
   const k = boundary(t) * inset;

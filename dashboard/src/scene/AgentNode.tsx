@@ -8,6 +8,7 @@ import { getState, setState, useStore } from "../lib/store";
 import { breatheJs, PALETTE } from "./layout";
 import { agentVisual } from "./network";
 import { coreGlowSprite, nodeSprite } from "./textures";
+import { depthFadeJs, FRONT_LABEL, frontness, setLabelVisible } from "./depth";
 
 /**
  * Agent — energiya tarmog'idagi yorqin neural klasterning markazi (shaffof shar/pufak YO'Q).
@@ -66,19 +67,24 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
   }, [status]);
   const labelOn = showAll || hover || peek || selected || flashName;
   const R = agent.size;
-  const out = useMemo(() => new THREE.Vector3(agent.position[0], agent.position[1], 0).normalize(), [agent]);
-  // yozuv odatda klasterning tashqi tomonida; agent tanlanganda (tool nomlari chiqadi) — ichki tomonga o'tadi, ustma-ust tushmasin
-  const k = R * 0.5 + 0.95;
-  const labelPos: [number, number, number] = selected
-    ? [-out.x * k, -out.y * k - 0.3, 0]
-    : [out.x * k, out.y * k - (Math.abs(out.y) < 0.4 ? 0.35 : 0), 0];
+  // yozuv tugun ostida (sayyora aylanganda ham joyi o'zgarmaydi); tanlanganda — ustida, tool nomlari bilan to'qnashmasin
+  const k = R * 0.5 + 0.75;
+  const labelPos: [number, number, number] = selected ? [0, k + 0.2, 0] : [0, -k, 0];
+  const labelRef = useRef<HTMLDivElement>(null);
+  const wpos = useMemo(() => new THREE.Vector3(), []);
   const color = useMemo(() => new THREE.Color(), []);
   const glowColor = useMemo(() => new THREE.Color(), []);
 
-  useFrame(({ clock }) => {
+  useFrame(({ clock, camera }) => {
     const t = clock.elapsedTime;
     const now = performance.now();
     const v = agentVisual(agent.id, now);
+    // sayyora chuqurligi: orqa tomondagi agent xira va kichikroq; nomi faqat old tomonda (yoki hover/tanlanganda)
+    wpos.set(agent.position[0], agent.position[1], agent.position[2]);
+    const front = frontness(wpos, camera);
+    const depth = depthFadeJs(front);
+    const st = getState();
+    setLabelVisible(labelRef.current, front > FRONT_LABEL || st.hovered === agent.id || st.selected === agent.id);
     const flashT = getState().scene.flash[agent.id];
     const flash = flashT === undefined ? 0 : Math.max(0, 1 - (now - flashT) / 1400);
     if (group.current) {
@@ -93,10 +99,10 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
     // bo'sh — xira; ishlayapti — yorqin
     const waitPulse = v.wait ? 0.25 + 0.25 * Math.sin(t * 2.2) : 0;
     const level = v.off ? 0.45 : 0.75 + v.act * 1.4 + waitPulse + pulse * 0.5 + v.hot * 0.6 + v.ok * 0.8 + v.err * 0.6 + flash;
-    const dim = dimFor(agent.id);
+    const dim = dimFor(agent.id) * depth;
     if (core.current) {
       (core.current.material as THREE.SpriteMaterial).color.copy(color).multiplyScalar(level * 1.6 * dim);
-      core.current.scale.setScalar(R * (0.85 + v.act * 0.18 + pulse * 0.12 + v.hot * 0.15));
+      core.current.scale.setScalar((0.7 + 0.3 * depth) * R * (0.85 + v.act * 0.18 + pulse * 0.12 + v.hot * 0.15));
     }
     if (glow.current) {
       glowColor.copy(color);
@@ -159,7 +165,7 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
         })}
       </group>
 
-      <Html center position={labelPos} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
+      <Html ref={labelRef} center position={labelPos} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
         <div className={`node-label ${labelOn ? "show" : "hidden"} ${hover || selected || peek ? "on" : ""} ${flashName && !hover && !selected ? "flash" : ""} ${status === "offline" || status === "error" ? "dim" : ""}`}>{agent.name}</div>
       </Html>
 

@@ -8,6 +8,7 @@ import { BREATHE_GLSL, breatheJs } from "./layout";
 import { toolLayout, toolVisual } from "./network";
 import { nodeSprite } from "./textures";
 import { dimFor, focus } from "../lib/focus";
+import { DEPTH_GLSL, FRONT_LABEL, frontness, setLabelVisible } from "./depth";
 import { timeAgo } from "../ui/format";
 
 /**
@@ -31,10 +32,12 @@ const lineVertex = /* glsl */ `
   attribute float aT;
   attribute float aTool;
   varying float vT; varying float vAct; varying float vOk; varying float vErr; varying float vHot; varying float vDim;
+  ${DEPTH_GLSL}
   void main() {
     int i = int(aTool + 0.5);
-    vT = aT; vAct = uAct[i]; vOk = uOk[i]; vErr = uErr[i]; vHot = uHot[i]; vDim = uDim[i];
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(breathe(position), 1.0);
+    vec4 mv = modelViewMatrix * vec4(breathe(position), 1.0);
+    vT = aT; vAct = uAct[i]; vOk = uOk[i]; vErr = uErr[i]; vHot = uHot[i]; vDim = uDim[i] * depthFade(mv.xyz);
+    gl_Position = projectionMatrix * mv;
   }
 `;
 const lineFragment = /* glsl */ `
@@ -61,6 +64,7 @@ const pointVertex = /* glsl */ `
   attribute float aTool;
   attribute float aUsed;
   varying vec3 vColor; varying float vA;
+  ${DEPTH_GLSL}
   void main() {
     int i = int(aTool + 0.5);
     vec4 mv = modelViewMatrix * vec4(breathe(position), 1.0);
@@ -71,8 +75,10 @@ const pointVertex = /* glsl */ `
     vColor = c;
     float pulse = 0.5 + 0.5 * sin(uTime * 6.0);
     vA = (0.35 + aUsed * 0.25 + uAct[i] * (0.9 + pulse * 0.4) + uHot[i] * 0.6 + uOk[i] + uErr[i]) * uDim[i];
-    vColor *= uDim[i];
-    gl_PointSize = (0.34 + uAct[i] * 0.2 + uHot[i] * 0.16) * uScale / -mv.z;
+    float fade = depthFade(mv.xyz);
+    vColor *= uDim[i] * fade;
+    vA *= fade;
+    gl_PointSize = (0.34 + uAct[i] * 0.2 + uHot[i] * 0.16) * uScale / -mv.z * mix(0.65, 1.0, fade);
   }
 `;
 const pointFragment = /* glsl */ `
@@ -219,14 +225,23 @@ export function ToolNodes() {
         if (!p) return null;
         const [x, y, z] = breatheJs(p.x, p.y, p.z, 0);
         return (
-          <Html key={t.tool} center position={[x, y - 0.34, z]} style={{ pointerEvents: "none" }} zIndexRange={[18, 0]}>
-            <div className="tool-label">{t.label}</div>
-          </Html>
+          <ToolLabel key={t.tool} pos={[x, y - 0.34, z]} label={t.label} />
         );
       })}
 
       {hovered && hoveredPos && <ToolTip t={hovered} pos={hoveredPos} />}
     </group>
+  );
+}
+
+/** Tool nomi — faqat sayyoraning old tomonida */
+function ToolLabel({ pos, label }: { pos: [number, number, number]; label: string }) {
+  const el = useRef<HTMLDivElement>(null);
+  useFrame(({ camera }) => setLabelVisible(el.current, frontness(pos, camera) > FRONT_LABEL));
+  return (
+    <Html ref={el} center position={pos} style={{ pointerEvents: "none" }} zIndexRange={[18, 0]}>
+      <div className="tool-label">{label}</div>
+    </Html>
   );
 }
 
