@@ -67,6 +67,7 @@ export function createCore(bot: Bot, workspace: string) {
     const flowId = `cmd:${coreTask}`;
     const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
     const backgrounded = new Set<string>(); // fonda ishlayotgan subagentlar (tool_use id)
+    const redirected = new Set<string>(); // Core'ning internet chaqiruvlari (Research AI'ga yo'naltirildi)
     const toolCalls = new Map<string, { agent: AgentId; tool: string; name: string; by: AgentId; task?: number }>();
     let failedMsg: string | null = null;
     let timedOut = false;
@@ -106,6 +107,29 @@ export function createCore(bot: Bot, workspace: string) {
             onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
             onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),
           }),
+          // Internet (WebSearch/WebFetch) — faqat Research AI orqali: Core o'zi qidirsa rad etiladi va topshirishga yo'naltiriladi.
+          // Shunda har bir qidiruv koinotda Research AI yo'li bo'ylab real ko'rinadi. Subagentlarning o'z qidiruvi o'zgarmaydi.
+          hooks: {
+            PreToolUse: [
+              {
+                matcher: "WebSearch|WebFetch",
+                onFailure: "block",
+                hooks: [
+                  async (input: any) =>
+                    input.agent_id
+                      ? {}
+                      : {
+                          hookSpecificOutput: {
+                            hookEventName: "PreToolUse" as const,
+                            permissionDecision: "deny" as const,
+                            permissionDecisionReason:
+                              "ARES qoidasi: internetdan qidirish va sahifa o'qishni Core o'zi qilmaydi. Agent tool bilan research subagentiga topshir (subagent_type: \"research\"), so'rovni aniq yozib ber.",
+                          },
+                        },
+                ],
+              },
+            ],
+          },
           settingSources: [],
           maxTurns: 60,
         },
@@ -143,7 +167,12 @@ export function createCore(bot: Bot, workspace: string) {
               }
               continue;
             }
-            if (toolCalls.has(block.id)) continue;
+            if (toolCalls.has(block.id) || redirected.has(block.id)) continue;
+            // Core'ning o'z internet chaqiruvi hook bilan Research AI'ga yo'naltiriladi — bu xato emas, ko'rsatilmaydi
+            if (actor === "core" && (block.name === "WebSearch" || block.name === "WebFetch")) {
+              redirected.add(block.id);
+              continue;
+            }
             const tool = toolIdOf(block.name);
             const owner = ownerOf(actor, tool);
             const name = block.name.replace(/^mcp__[a-z]+__/, ""); // haqiqiy funksiya nomi (masalan telegram_people)
