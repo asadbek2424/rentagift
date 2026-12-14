@@ -21,6 +21,7 @@ import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
 import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
 import { migrateMind, registerMindApi, startMind } from "./mind/mind.js";
+import { registerLegalPages } from "./legal.js";
 import { migrateGraph } from "./neural/graph.js";
 import { registerHealthApi, startHealth } from "./neural/health.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
@@ -99,6 +100,7 @@ registerMemoryApi(); // ARES MEMORY oynasi
 registerHealthApi(bot, api); // TIRIK TARMOQ: tool'lar haqiqiy tekshiruvi
 startHealth(bot);
 registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
+registerLegalPages(); // /privacy va /terms — Google OAuth uchun ochiq sahifalar
 registerMindApi(); // ARES ONG: kundalik, maqsadlar, reja
 // ARES ONG: kuniga belgilangan vaqtda o'zi fikrlaydi; rejaga BITTA ruxsat — Core butun rejani qayta so'ramasdan bajaradi
 startMind({
