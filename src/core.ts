@@ -239,7 +239,10 @@ export function createCore(bot: Bot, workspace: string) {
               ],
             },
             settingSources: [],
-            maxTurns: 60,
+            // Ishni oxirigacha yetkazish: ko'proq qadam va chuqurroq fikrlash (Railway: ARES_MAX_TURNS, ARES_EFFORT, ARES_MODEL)
+            maxTurns: Number(process.env.ARES_MAX_TURNS) || 200,
+            effort: (process.env.ARES_EFFORT as any) || "high",
+            ...(process.env.ARES_MODEL ? { model: process.env.ARES_MODEL } : {}),
           },
         });
 
