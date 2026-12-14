@@ -68,8 +68,30 @@ export function run(cmd: string, args: string[], o: RunOpts = {}): Promise<{ std
   });
 }
 
-export const ff = (args: string[], o: RunOpts = {}) =>
-  run(FFMPEG, ["-hide_banner", "-nostdin", "-y", "-loglevel", "error", ...(o.onProgress ? ["-progress", "pipe:1", "-nostats"] : []), ...args], o);
+/**
+ * ffmpeg thread soni. Railway konteyneri x264'ga xostning BARCHA yadrolarini ko'rsatadi (ko'pincha 32+) —
+ * x264 o'nlab thread ochib, 1080p'da bir necha GB RAM yeydi va konteyner xotira yetmay o'ldiriladi (OOM).
+ * Shuning uchun aniq chegara: STUDIO_FFMPEG_THREADS (standart 3). Ko'proq RAM/CPU bo'lsa oshirish mumkin.
+ */
+export const FF_THREADS = String(Math.min(16, Math.max(1, Number(process.env.STUDIO_FFMPEG_THREADS ?? 3) || 3)));
+
+export const ff = (args: string[], o: RunOpts = {}) => {
+  const out = args[args.length - 1];
+  return run(
+    FFMPEG,
+    [
+      "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
+      ...(o.onProgress ? ["-progress", "pipe:1", "-nostats"] : []),
+      // dekodlash va filtrlar uchun chegara (birinchi kirish fayliga va filtr grafigiga)
+      "-threads", FF_THREADS, "-filter_threads", FF_THREADS, "-filter_complex_threads", FF_THREADS,
+      ...args.slice(0, -1),
+      // kodlash uchun chegara (chiqish fayliga)
+      "-threads", FF_THREADS,
+      out,
+    ],
+    o
+  );
+};
 
 /** Filtr ichidagi yo'l uchun ekranlash (':' va '\\' va "'") */
 export const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");

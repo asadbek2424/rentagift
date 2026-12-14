@@ -1,5 +1,13 @@
 import "dotenv/config";
 import "./security-init.js";
+
+// Agent SDK har topshiriqda "allowedTools canUseTool'ni chetlab o'tadi" deb ogohlantiradi — bu ataylab
+// (Agent, WebSearch, memory/reminders/jarvis/studio MCP — ruxsatsiz). Logni to'ldirmasin; boshqa ogohlantirishlar qoladi.
+process.removeAllListeners("warning");
+process.on("warning", (w: Error & { code?: string }) => {
+  if (w.code === "CLAUDE_SDK_CAN_USE_TOOL_SHADOWED") return;
+  console.warn(w);
+});
 import { Bot, InlineKeyboard } from "grammy";
 import fs from "node:fs";
 import path from "node:path";

@@ -109,6 +109,8 @@ export async function renderVideo(o: RenderInput): Promise<{ file: string; durat
         "-map", "[v]", "-map", "[a]",
         "-c:v", "libx264", "-preset", o.settings.preset, "-crf", String(o.settings.crf), "-pix_fmt", "yuv420p",
         "-profile:v", "high", "-g", String(fps * 2), "-r", String(fps),
+        // x264 kelajak kadrlar buferi: standart 40–60 kadr × thread — xotirani tejash uchun cheklangan
+        "-x264-params", "rc-lookahead=20",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
         "-t", out.toFixed(3),
         "-f", "mpegts", file,
