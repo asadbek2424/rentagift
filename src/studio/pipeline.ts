@@ -319,7 +319,10 @@ async function renderJob(v: VideoRow, signal: AbortSignal): Promise<Job | null> 
   const preview = await renderPreview(out.file, dir, Math.max(0, previewAt - 2), out.duration).catch(() => null);
 
   fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify({ id: v.id, name: v.name, meta, plan: v.plan, battles: v.analysis.battles, source: { name: v.src_name, size: v.src_size, duration: v.duration }, output: { duration: out.duration, size: out.size }, renderedAt: new Date().toISOString() }, null, 2));
-  await updateVideo(v.id, { meta, output_duration: out.duration, output_size: out.size, render_sec: renderSec, approved_at: null });
+  // montajdagi ogohlantirishlar (masalan, buzuq ovozli bo'lak jimlik bilan almashtirildi) — videoda ko'rinadi
+  const warnings = [...(v.warnings ?? []).filter((w) => !/^\d+-bo'lak .*jimlik bilan/.test(w)), ...out.warnings];
+  await updateVideo(v.id, { meta, output_duration: out.duration, output_size: out.size, render_sec: renderSec, approved_at: null, warnings });
+  if (out.warnings.length) await post("EDITING", `⚠️ Video #${v.id}:\n${esc(out.warnings.join("\n"))}`);
   await setStatus(v.id, "ready", "Tasdiq kutmoqda", 1);
   await post("EDITING", `Video #${v.id}: montaj tugadi ✅ ${fmtTs(out.duration)} · ${mb(out.size)} · ${Math.round(renderSec / 60)} daq`);
   emitScene("pending_approval", "studio");

@@ -63,7 +63,11 @@ export function run(cmd: string, args: string[], o: RunOpts = {}): Promise<{ std
     p.on("close", (code) => {
       o.signal?.removeEventListener("abort", abort);
       if (code === 0) resolve({ stdout, stderr });
-      else reject(new Error(`${cmd.split("/").pop()} xatosi (${code}): ${stderr.split("\n").filter(Boolean).slice(-3).join(" | ").slice(0, 400)}`));
+      else {
+        const err = new Error(`${cmd.split("/").pop()} xatosi (${code}): ${stderr.split("\n").filter(Boolean).slice(-4).join(" | ").slice(0, 600)}`) as Error & { stderr?: string };
+        err.stderr = stderr; // to'liq diagnostika uchun
+        reject(err);
+      }
     });
   });
 }
@@ -95,3 +99,21 @@ export const ff = (args: string[], o: RunOpts = {}) => {
 
 /** Filtr ichidagi yo'l uchun ekranlash (':' va '\\' va "'") */
 export const filterPath = (p: string) => p.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
+
+/** Diagnostika: fayl oqimlarining qisqa tavsifi (xato xabariga qo'shiladi). */
+export async function streamSummary(file: string): Promise<string> {
+  try {
+    const out = await run(FFPROBE, ["-v", "error", "-show_entries", "stream=index,codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,sample_rate,channels,start_time,duration:format=duration,format_name", "-of", "json", file], { capture: true });
+    const j = JSON.parse(out.stdout);
+    const st = (j.streams ?? []).map((x: any) =>
+      x.codec_type === "video"
+        ? `#${x.index} video ${x.codec_name} ${x.width}x${x.height} r=${x.r_frame_rate} avg=${x.avg_frame_rate} start=${x.start_time} dur=${x.duration}`
+        : x.codec_type === "audio"
+          ? `#${x.index} audio ${x.codec_name} ${x.sample_rate}Hz ${x.channels}ch start=${x.start_time} dur=${x.duration}`
+          : `#${x.index} ${x.codec_type} ${x.codec_name}`
+    );
+    return `${j.format?.format_name ?? "?"} dur=${j.format?.duration ?? "?"}; ${st.join("; ")}`;
+  } catch (e: any) {
+    return `ffprobe ishlamadi: ${String(e?.message ?? e).slice(0, 200)}`;
+  }
+}

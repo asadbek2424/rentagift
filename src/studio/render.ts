@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { ff, filterPath, probe } from "./ffmpeg.js";
+import { ff, filterPath, probe, streamSummary } from "./ffmpeg.js";
 import { segOutDur } from "./analyze.js";
 import { BOT_SEND_MAX, type StudioSettings } from "./config.js";
 import type { Segment } from "./store.js";
@@ -56,7 +56,16 @@ export type RenderInput = {
   signal?: AbortSignal;
 };
 
-export async function renderVideo(o: RenderInput): Promise<{ file: string; duration: number; size: number }> {
+const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+
+/** Ikkala urinish ham muvaffaqiyatsiz: xato xabariga fayl oqimlari va ffmpeg xabarini qo'shamiz (keyingi tahlil uchun) */
+async function detailed(src: string, i: number, g: Segment, e: any): Promise<Error> {
+  const lines = String(e?.stderr ?? e?.message ?? e).split("\n").filter(Boolean).slice(-6).join(" | ").slice(0, 700);
+  return new Error(`Montaj: ${i + 1}-bo'lak (${fmt(g.start)}–${fmt(g.end)}) kodlanmadi. ffmpeg: ${lines}. Fayl: ${(await streamSummary(src)).slice(0, 600)}`);
+}
+
+export async function renderVideo(o: RenderInput): Promise<{ file: string; duration: number; size: number; warnings: string[] }> {
+  const warnings: string[] = [];
   const { W, H } = outSize(o.settings);
   const fps = o.srcFps > 50 ? 60 : o.srcFps > 26 ? 30 : Math.max(24, Math.round(o.srcFps));
   const segDir = path.join(o.dir, "segs");
@@ -89,34 +98,60 @@ export async function renderVideo(o: RenderInput): Promise<{ file: string; durat
       v += `,drawtext=fontfile='${filterPath(FONT_BOLD)}':text='▶▶ x${speed}':fontcolor=white@0.92:fontsize=${Math.round(H / 22)}:borderw=3:bordercolor=black@0.6:x=w-tw-${Math.round(W / 40)}:y=${Math.round(H / 24)}`;
     v += "[v]";
 
-    const inputs = ["-ss", g.start.toFixed(3), "-t", srcDur.toFixed(3), "-i", o.src];
-    let a: string;
-    if (o.hasAudio) {
-      a = `[0:a:0]asetpts=PTS-STARTPTS${speed > 1 ? "," + atempo(speed) : ""}${speed > 1 ? ",volume=0.55" : ""},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo`;
-    } else {
-      inputs.push("-f", "lavfi", "-t", out.toFixed(3), "-i", "anullsrc=r=48000:cl=stereo");
-      a = `[1:a]anull`;
-    }
-    a += `,afade=t=in:st=0:d=0.04,afade=t=out:st=${Math.max(0, out - 0.06).toFixed(3)}:d=0.05,atrim=0:${out.toFixed(3)}[a]`;
-
     const file = path.join(segDir, `s${String(i).padStart(4, "0")}.ts`);
     const base = done;
     o.onProgress(total ? done / total : 0, `Bo'lak ${i + 1}/${parts.length}`);
-    await ff(
-      [
-        ...inputs,
-        "-filter_complex", `${v};${a}`,
-        "-map", "[v]", "-map", "[a]",
-        "-c:v", "libx264", "-preset", o.settings.preset, "-crf", String(o.settings.crf), "-pix_fmt", "yuv420p",
-        "-profile:v", "high", "-g", String(fps * 2), "-r", String(fps),
-        // x264 kelajak kadrlar buferi: standart 40–60 kadr × thread — xotirani tejash uchun cheklangan
-        "-x264-params", "rc-lookahead=20",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-        "-t", out.toFixed(3),
-        "-f", "mpegts", file,
-      ],
-      { onProgress: (s) => o.onProgress(Math.min(0.999, (base + Math.min(s, out)) / total), `Bo'lak ${i + 1}/${parts.length}`), signal: o.signal }
-    );
+
+    // Bo'lakni kodlash. mode "src" — asl ovoz; "silent" — zaxira: jimlik (asl audio buzuq/yo'q bo'lsa montaj to'xtamasin)
+    const encode = async (mode: "src" | "silent") => {
+      // buzuq paketlarni tashlab o'tish, vaqt belgilarini tiklash (Android ekran yozuvlari)
+      const inputs = ["-fflags", "+genpts+discardcorrupt", "-err_detect", "ignore_err", "-ss", g.start.toFixed(3), "-t", srcDur.toFixed(3), "-i", o.src];
+      inputs.push("-f", "lavfi", "-t", out.toFixed(3), "-i", "anullsrc=r=48000:cl=stereo");
+      let a: string;
+      if (o.hasAudio && mode === "src") {
+        // aresample async: audio kechikib boshlansa yoki uzilsa — jimlik bilan to'ldiriladi (sinxron saqlanadi);
+        // jimlik bilan aralashtirish: audio bo'lak oxirigacha yetmasa ham (yoki umuman kadr bo'lmasa) chiqish bo'sh qolmaydi
+        a =
+          `[0:a:0]aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo` +
+          `${speed > 1 ? "," + atempo(speed) + ",volume=0.55" : ""}[sa];` +
+          `[1:a]aformat=sample_fmts=fltp:channel_layouts=stereo[sil];` +
+          `[sa][sil]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0`;
+      } else {
+        a = `[1:a]aformat=sample_fmts=fltp:channel_layouts=stereo`;
+      }
+      a += `,afade=t=in:st=0:d=0.04,afade=t=out:st=${Math.max(0, out - 0.06).toFixed(3)}:d=0.05,atrim=0:${out.toFixed(3)}[a]`;
+      await ff(
+        [
+          ...inputs,
+          "-filter_complex", `${v};${a}`,
+          "-map", "[v]", "-map", "[a]",
+          "-c:v", "libx264", "-preset", o.settings.preset, "-crf", String(o.settings.crf), "-pix_fmt", "yuv420p",
+          "-profile:v", "high", "-g", String(fps * 2), "-r", String(fps),
+          // x264 kelajak kadrlar buferi: standart 40–60 kadr × thread — xotirani tejash uchun cheklangan
+          "-x264-params", "rc-lookahead=20",
+          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+          "-t", out.toFixed(3),
+          "-f", "mpegts", file,
+        ],
+        { onProgress: (s) => o.onProgress(Math.min(0.999, (base + Math.min(s, out)) / total), `Bo'lak ${i + 1}/${parts.length}`), signal: o.signal }
+      );
+    };
+
+    try {
+      await encode("src");
+    } catch (e1: any) {
+      if (o.signal?.aborted) throw e1;
+      console.error(`Studio: bo'lak ${i + 1} (${g.start.toFixed(1)}–${g.end.toFixed(1)}s) xato:`, e1?.stderr ?? e1);
+      if (!o.hasAudio) throw await detailed(o.src, i, g, e1);
+      try {
+        await encode("silent");
+        warnings.push(`${i + 1}-bo'lak (${fmt(g.start)}–${fmt(g.end)}): asl ovozni o'qib bo'lmadi — jimlik bilan montaj qilindi`);
+      } catch (e2: any) {
+        if (o.signal?.aborted) throw e2;
+        console.error(`Studio: bo'lak ${i + 1} zaxira (jimlik) ham xato:`, e2?.stderr ?? e2);
+        throw await detailed(o.src, i, g, e2);
+      }
+    }
     list.push(`file '${file.replace(/'/g, "'\\''")}'`);
     done += out;
   }
@@ -145,7 +180,7 @@ export async function renderVideo(o: RenderInput): Promise<{ file: string; durat
   fs.rmSync(segDir, { recursive: true, force: true });
   const p = await probe(final);
   if (Math.abs(p.width / p.height - 16 / 9) > 0.01) throw new Error(`Natija 16:9 emas (${p.width}×${p.height})`);
-  return { file: final, duration: p.duration, size: fs.statSync(final).size };
+  return { file: final, duration: p.duration, size: fs.statSync(final).size, warnings };
 }
 
 /** Telegram uchun qisqa ko'rinish: eng shiddatli joydan ≤ 60 s, 480p, ≤ 50 MB. */
