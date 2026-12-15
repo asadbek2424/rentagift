@@ -47,6 +47,7 @@ import { migrateAbuse, registerAbuseCommands } from "./jarvis/abuse.js";
 import { migrateStudioModule, registerStudioEarly, registerStudioOwner, startStudio } from "./studio/index.js";
 import { migrateStickersModule, registerStickersOwner, startStickers } from "./stickers/index.js";
 import { migratePcModule, registerPcOwner, startPc } from "./pc/index.js";
+import { registerRoomsEarly, registerRoomsOwner, roomOf } from "./rooms.js";
 import { migrateNeural } from "./neural/model.js";
 import { registerNeuralApi } from "./neural/api.js";
 import { startNeuralCleanup } from "./neural/runtime.js";
@@ -160,6 +161,7 @@ registerDevChannel(bot, OWNER_ID, WORKSPACE, async (job, prompt, ghServer) => {
   await j.done;
   return out;
 });
+registerRoomsEarly(bot); // Ish kanallari (Kompyuter, Stiker) — eng oldin: kanal postlari egasining buyrug'i sifatida
 registerStudioEarly(bot); // Studio kanali — HQ'dan oldin (yangi kanal HQ deb olinib qolmasin)
 registerHq(bot, (chatId, text) => enqueue(chatId, text)); // HQ kanal + boshqaruv guruhi (oddiy guruhlardan oldin)
 registerGroups(bot);
@@ -178,6 +180,7 @@ registerReports(bot);
 registerUserbotCommands(bot);
 registerMailCommands(bot);
 registerAbuseCommands(bot);
+registerRoomsOwner(bot); // /kanal — ish kanallarini ulash/uzish
 registerStudioOwner(bot); // /studio, tasdiq tugmalari, botga yuborilgan gameplay
 startStudio();
 registerStickersOwner(bot); // /stiker: matndan animatsiya, rasmdan video stiker, paket
@@ -279,7 +282,7 @@ bot.command("stop", async (ctx) => {
 
 // Ovozli buyruq: "🎤 «...»" deb ko'rsatib, matn sifatida bajaramiz
 bot.on(["message:voice", "message:video_note", "message:audio"], async (ctx) => {
-  if (ctx.chat.type !== "private") return;
+  if (ctx.chat.type !== "private" && !roomOf(ctx.chat.id)) return;
   const v = await voiceText(bot, ctx.message);
   if (!v?.text) {
     await ctx.reply(voiceEnabled ? "🎤 Ovozni tushuna olmadim — qaytadan yoki yozib yuboring." : "🎤 Ovozli xabarlar uchun Railway Variables'ga GROQ_API_KEY qo'shing (console.groq.com — bepul).");
@@ -297,6 +300,8 @@ bot.on("message:text", async (ctx) => {
 
 /** Telegram'dan kelgan topshiriq — umumiy Core navbatiga (javob shu chatga) */
 function enqueue(chatId: number, text: string) {
+  // Kompyuter kanalidagi har gap — egasining kompyuterida bajariladigan buyruq
+  if (roomOf(chatId) === "pc") text = `[Kompyuter kanalidan: egasining kompyuterida bajar] ${text}`;
   core.enqueue(text, telegramSink(chatId));
 }
 
@@ -417,6 +422,7 @@ await bot.api.setMyCommands([
   { command: "seriya", description: "📦 Avto: butun emoji/stiker paketi" },
   { command: "uslub", description: "🎯 Stikerlar uchun yagona uslub" },
   { command: "kompyuter", description: "💻 Kompyuterni ulash va boshqarish" },
+  { command: "kanal", description: "📢 Ish kanallari: Kompyuter, Stiker" },
   { command: "ochish", description: "💻 Kompyuterda ilova/sayt ochish" },
   { command: "ekran", description: "📸 Kompyuter ekrani" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));

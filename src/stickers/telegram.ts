@@ -12,7 +12,8 @@
  */
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { audit } from "../security/audit.js";
-import { sql } from "../db.js";
+import { kvGet, kvSet, sql } from "../db.js";
+import { roomOf, setRoomIntro } from "../rooms.js";
 import { addToPack, enqueue, getPack, getStyle, importSticker, packUrl, reopenBatch, setStickerBot, setStyle, showToOwner, stickerKb, type ImportResult } from "./pipeline.js";
 import { createSticker, deleteSticker, findByUid, getSticker, stickerData, stickerStats, type StickerTarget } from "./store.js";
 import { isPreset, PRESETS, type Preset } from "./webm.js";
@@ -70,6 +71,33 @@ const mimeOf = (b: Buffer) =>
 /** Albom (bir nechta rasm bitta xabar guruhida): izoh faqat birinchisida bo'ladi — 2.5 s yig'ib, bitta seriya qilamiz */
 type Album = { imgs: Img[]; target: StickerTarget | null; preset: Preset | "auto"; hint: string; timer?: NodeJS.Timeout; ctx: Context };
 const albums = new Map<string, Album>();
+
+/** Bu chat stiker bilan ishlash joyimi: shaxsiy chat yoki 🎨 Stiker kanali */
+const mine = (ctx: Context) => ctx.chat?.type === "private" || roomOf(ctx.chat?.id) === "stickers";
+/** Stiker kanalida buyruqsiz matn/rasm qayerga: emoji paket (standart) yoki stiker paket */
+const roomMode = async (): Promise<StickerTarget> => ((await kvGet<string>("stickers_room_mode", "emoji")) === "sticker" ? "sticker" : "emoji");
+async function roomKb() {
+  const mode = await roomMode();
+  const [sp, ep] = await Promise.all([getPack("sticker"), getPack("emoji")]);
+  const kb = new InlineKeyboard()
+    .text(`${mode === "emoji" ? "✅ " : ""}😀 Emoji rejimi`, "stk:rm:emoji")
+    .text(`${mode === "sticker" ? "✅ " : ""}📦 Stiker rejimi`, "stk:rm:sticker")
+    .row();
+  if (ep) kb.url(`😀 Emoji paket (${ep.count})`, packUrl("emoji", ep.name));
+  if (sp) kb.url(`📦 Stiker paket (${sp.count})`, packUrl("sticker", sp.name));
+  return kb.row().text("ℹ️ Barcha imkoniyatlar", "stk:help");
+}
+setRoomIntro("stickers", async () => ({
+  html:
+    `🎨 <b>ARES · Stiker kanali</b>\n\n` +
+    `• <b>Matn yozing</b> — AI shu narsani animatsiyali qilib chizadi: «quvnoq toj», «yonayotgan yurak»\n` +
+    `• <b>Rasm tashlang</b> (izohsiz ham) — harakat beriladi; albom — hammasi birdan\n` +
+    `• <b>Tayyor animatsiyali stiker / emoji / .tgs / .webm</b> tashlang — paketingizga qo'shiladi\n` +
+    `• <code>/seriya 30 sovg'a, toj, soat…</code> — butun paket avtomatik\n` +
+    `• <code>/uslub …</code> — hamma element bir xil uslubda\n\n` +
+    `Natija qaysi paketga — pastdagi rejimni tanlang (standart: 😀 emoji).`,
+  kb: await roomKb(),
+}));
 
 export function registerStickersOwner(bot: Bot) {
   setStickerBot(bot);
@@ -142,15 +170,18 @@ export function registerStickersOwner(bot: Bot) {
     );
   };
 
+  const fromText = async (ctx: Context, arg: string, target: StickerTarget) => {
+    const style = await getStyle();
+    const s = await createSticker({ kind: "tgs", prompt: arg, source: "telegram", target, auto_pack: target === "emoji", style: style?.text || (style?.ref ? "Ilova qilingan namuna uslubida" : null) });
+    enqueue(s.id);
+    await ctx.reply(`🎨 #${s.id}: AI ${target === "emoji" ? "emoji" : "stiker"} chizmoqda… (odatda 1-2 daqiqa)${style ? "\n🎯 Uslub qo'llanadi." : ""}`);
+  };
   const single = (target: StickerTarget) => async (ctx: Context) => {
     const arg = String(ctx.match ?? "").trim();
     const replied = imageOf(ctx.message?.reply_to_message);
     if (replied) return fromImage(ctx, replied, findPreset(arg), arg, target);
     if (!arg) return help(ctx);
-    const style = await getStyle();
-    const s = await createSticker({ kind: "tgs", prompt: arg, source: "telegram", target, auto_pack: target === "emoji", style: style?.text || (style?.ref ? "Ilova qilingan namuna uslubida" : null) });
-    enqueue(s.id);
-    await ctx.reply(`🎨 #${s.id}: AI ${target === "emoji" ? "emoji" : "stiker"} chizmoqda… (odatda 1-2 daqiqa)${style ? "\n🎯 Uslub qo'llanadi." : ""}`);
+    return fromText(ctx, arg, target);
   };
   bot.command(["stiker", "sticker"], single("sticker"));
   bot.command("emoji", single("emoji"));
@@ -220,7 +251,7 @@ export function registerStickersOwner(bot: Bot) {
 
   // ------------------------------------------------------------ rasm + izoh (yoki albom)
   bot.on(["message:photo", "message:document", "message:sticker"], async (ctx: Context, next) => {
-    if (ctx.chat?.type !== "private") return next();
+    if (!mine(ctx)) return next();
     const m = ctx.message!;
     const img = imageOf(m);
     const cap = (m.caption ?? "").trim();
@@ -228,13 +259,17 @@ export function registerStickersOwner(bot: Bot) {
     const st = cap.match(/^\/(uslub|style)(@\w+)?\b/i);
     if (st && img && !m.media_group_id) return applyStyle(ctx, cap.slice(st[0].length).trim(), img);
     const cmd = cap.match(/^\/?(stiker|sticker|emoji)(@\w+)?\b/i);
+    // Stiker kanalida buyruqsiz rasm ham — kanal rejimi (emoji/stiker) bo'yicha
+    const roomTarget: StickerTarget | null = !cmd && roomOf(ctx.chat?.id) === "stickers" && !st ? await roomMode() : null;
+    const target: StickerTarget | null = cmd ? (/emoji/i.test(cmd[1]) ? "emoji" : "sticker") : roomTarget;
+    const hintOf = () => (cmd ? cap.slice(cmd[0].length).trim() : cap);
     const group = m.media_group_id;
     if (group && img) {
       const a = albums.get(group) ?? { imgs: [], target: null, preset: "auto" as const, hint: "", ctx };
       a.imgs.push(img);
-      if (cmd) {
-        a.target = /emoji/i.test(cmd[1]) ? "emoji" : "sticker";
-        const hint = cap.slice(cmd[0].length).trim();
+      if (target && (cmd || !a.target || cap)) {
+        a.target = target;
+        const hint = hintOf();
         a.preset = findPreset(hint) ?? "auto";
         a.hint = hint;
         a.ctx = ctx;
@@ -242,12 +277,12 @@ export function registerStickersOwner(bot: Bot) {
       clearTimeout(a.timer);
       a.timer = setTimeout(() => void flushAlbum(group).catch((e) => console.error("[stickers] albom:", e)), 2500);
       albums.set(group, a);
-      if (cmd || a.target) return; // albomdagi qolgan rasmlar ham shu seriyaga
+      if (target || a.target) return; // albomdagi qolgan rasmlar ham shu seriyaga
       return next();
     }
-    if (!cmd || !img) return next();
-    const hint = cap.slice(cmd[0].length).trim();
-    return fromImage(ctx, img, findPreset(hint), hint, /emoji/i.test(cmd[1]) ? "emoji" : "sticker");
+    if (!target || !img) return next();
+    const hint = hintOf();
+    return fromImage(ctx, img, findPreset(hint), hint, target);
   });
 
   // ------------------------------------------------------------ TASHLANGAN tayyor animatsiyali stiker / emoji → paketga
@@ -273,7 +308,7 @@ export function registerStickersOwner(bot: Bot) {
 
   // 1) Animatsiyali / video stiker tashlansa — darhol emoji paketga
   bot.on("message:sticker", async (ctx, next) => {
-    if (ctx.chat.type !== "private") return next();
+    if (!mine(ctx)) return next();
     const st = ctx.message.sticker as TgSticker;
     if (!st.is_animated && !st.is_video) return next();
     const ep = await getPack("emoji");
@@ -320,7 +355,7 @@ export function registerStickersOwner(bot: Bot) {
   };
 
   bot.on(["message:entities:custom_emoji", "message:caption_entities:custom_emoji"], async (ctx, next) => {
-    if (ctx.chat.type !== "private") return next();
+    if (!mine(ctx)) return next();
     const m = ctx.message;
     const text = m.text ?? m.caption ?? "";
     const ents = (m.entities ?? m.caption_entities ?? []).filter((e) => e.type === "custom_emoji") as { offset: number; length: number; custom_emoji_id: string }[];
@@ -351,7 +386,7 @@ export function registerStickersOwner(bot: Bot) {
 
   // 3) .tgs / .webm fayl tashlansa — emoji paketga
   bot.on("message:document", async (ctx, next) => {
-    if (ctx.chat.type !== "private") return next();
+    if (!mine(ctx)) return next();
     const d = ctx.message.document;
     const name = (d.file_name ?? "").toLowerCase();
     const kind = name.endsWith(".tgs") || d.mime_type === "application/x-tgsticker" ? "tgs" : name.endsWith(".webm") || d.mime_type === "video/webm" ? "webm" : null;
@@ -366,6 +401,24 @@ export function registerStickersOwner(bot: Bot) {
       r = { ok: false, text: String(e?.message ?? e).slice(0, 200) };
     }
     await ctx.reply(r.ok ? `✅ ${r.dup ? r.text : "Emoji paketga qo'shildi"}${r.id ? ` (#${r.id})` : ""}` : `⚠️ ${r.text}`, { reply_markup: resultKb(r, "emoji") });
+  });
+
+  // ------------------------------------------------------------ 🎨 STIKER KANALI: oddiy matn → animatsiya (kanal rejimi bo'yicha)
+  bot.on("message:text", async (ctx, next) => {
+    if (roomOf(ctx.chat.id) !== "stickers") return next();
+    const t = ctx.message.text.trim();
+    if (!t || t.startsWith("/")) return next();
+    if (t.length > 300) return ctx.reply("🎨 Qisqaroq yozing (300 belgigacha): nima chizilsin?");
+    return fromText(ctx, t, await roomMode());
+  });
+  bot.callbackQuery(/^stk:rm:(emoji|sticker)$/, async (ctx) => {
+    await kvSet("stickers_room_mode", ctx.match![1]);
+    await ctx.answerCallbackQuery({ text: ctx.match![1] === "emoji" ? "Rejim: 😀 emoji" : "Rejim: 📦 stiker" });
+    await ctx.editMessageReplyMarkup({ reply_markup: await roomKb() }).catch(() => {});
+  });
+  bot.callbackQuery("stk:help", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await help(ctx);
   });
 
   // Tashlangan stikerni ikkinchi paketga ham (emoji ↔ stiker)

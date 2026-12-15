@@ -7,6 +7,7 @@
  */
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { publicBase } from "../server.js";
+import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
 import { audit } from "../security/audit.js";
 import { deviceFromText, dropDevice, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
@@ -26,22 +27,17 @@ export function makeNotifier(bot: Bot) {
     // tez-tez qayta ulanishda xabar yog'dirmaymiz: 5 daqiqadan ko'p uzilib turgan bo'lsa yoki birinchi marta
     if (noted.has(device) && Date.now() - (offlineSince.get(device) ?? 0) < 5 * 60_000) return;
     noted.add(device);
-    void bot.api
-      .sendMessage(OWNER_ID, `💻 <b>${esc(device)}</b> ulandi — buyruq berishingiz mumkin.\nMasalan: «${esc(device)}da word och» yoki <code>/ochish ${esc(device.toLowerCase())} powerpoint</code>`, {
-        parse_mode: "HTML",
-      })
-      .catch(() => {});
+    const html = `💻 <b>${esc(device)}</b> ulandi — buyruq berishingiz mumkin.\nMasalan: «${esc(device)}da word och» yoki <code>/ochish ${esc(device.toLowerCase())} powerpoint</code>`;
+    void postToRoom("pc", html).then((ok) => (ok ? undefined : bot.api.sendMessage(OWNER_ID, html, { parse_mode: "HTML" }).catch(() => {})));
   };
 }
 /** Yangi kompyuter ulanganda — darhol nom berish */
 export function makePairedNotifier(bot: Bot) {
   return (id: number, host: string) => {
-    void bot.api
-      .sendMessage(OWNER_ID, `🆕 Yangi kompyuter ulandi: <b>${esc(host)}</b>\nUnga nom bering — keyin «Noutbukda word och» deb buyruq berasiz:`, {
-        parse_mode: "HTML",
-        reply_markup: nameKb(id),
-      })
-      .catch(() => {});
+    const html = `🆕 Yangi kompyuter ulandi: <b>${esc(host)}</b>\nUnga nom bering — keyin «Noutbukda word och» deb buyruq berasiz:`;
+    void postToRoom("pc", html, nameKb(id)).then((ok) =>
+      ok ? undefined : bot.api.sendMessage(OWNER_ID, html, { parse_mode: "HTML", reply_markup: nameKb(id) }).catch(() => {})
+    );
   };
 }
 const nameKb = (id: number) =>
@@ -56,7 +52,8 @@ function menuKb() {
   const kb = new InlineKeyboard();
   if (pcOnline()) kb.text("📸 Ekran", "pc:shot").text("📂 Ish stoli", "pc:ls").row();
   kb.text("🔗 Yangi kompyuter ulash", "pc:pair").row();
-  kb.text("⚙️ Kompyuterlar (nom, asosiy, uzish)", "pc:devs");
+  kb.text("⚙️ Kompyuterlar (nom, asosiy, uzish)", "pc:devs").row();
+  kb.text("🔄 Holat", "pc:st");
   return kb;
 }
 
@@ -111,6 +108,18 @@ function splitDevice(t: string): { device: string | null; rest: string } {
 
 const renaming = new Map<number, { id: number; exp: number }>(); // chat → qaysi kompyuterga nom kutilyapti
 
+/** Kompyuter kanali ochilganda tepaga qadab qo'yiladigan panel */
+setRoomIntro("pc", async () => ({
+  html:
+    `💻 <b>ARES · Kompyuter kanali</b>\n\n` +
+    `Shu yerga oddiy gap yozing — kompyuteringizda bajaraman:\n` +
+    `• «Noutbukda word och» · «Uyda Chrome'da olx.uz'dan iPhone 13 qidir»\n• «Taqdimot yasab kompyuterimda och» · «Ish stolimda nima bor?»\n\n` +
+    `<b>Buyruqlar:</b> <code>/ochish noutbuk powerpoint</code> · <code>/ekran uy</code> · <code>/kompyuter</code>\n` +
+    `Ovozli xabar ham bo'ladi.\n\n` +
+    `Pastdagi tugmalar: holat, ekran, yangi kompyuter ulash, nom berish, asosiy qilish, uzish.`,
+  kb: menuKb(),
+}));
+
 export function registerPcOwner(bot: Bot) {
   bot.command(["kompyuter", "pc", "komp"], async (ctx) => {
     await ctx.reply(await statusText(), { parse_mode: "HTML", reply_markup: menuKb(), link_preview_options: { is_disabled: true } });
@@ -131,6 +140,8 @@ export function registerPcOwner(bot: Bot) {
   const sendShot = async (ctx: Context, device?: string | null) => {
     const name = pcTargetName(device);
     const s = await pcScreenshot(device);
+    if (ctx.chat?.type !== "private" && !(await roomIsPrivate(ctx.chat!.id)))
+      return bot.api.sendPhoto(OWNER_ID, new InputFile(Buffer.from(s.data, "base64"), "ekran.jpg"), { caption: `💻 ${name ?? "Ekran"} (kanalda boshqa a'zolar bor — shaxsiy chatga)` });
     await ctx.replyWithPhoto(new InputFile(Buffer.from(s.data, "base64"), "ekran.jpg"), { caption: `💻 ${name ?? "Ekran"} · ${s.width}×${s.height}` });
   };
   bot.command(["ekran", "screen"], async (ctx) => {
@@ -142,6 +153,11 @@ export function registerPcOwner(bot: Bot) {
     } catch (e: any) {
       await ctx.reply(`💻 ${e?.message ?? e}`);
     }
+  });
+
+  bot.callbackQuery("pc:st", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.reply(await statusText(), { parse_mode: "HTML", reply_markup: menuKb(), link_preview_options: { is_disabled: true } });
   });
 
   bot.callbackQuery("pc:shot", async (ctx) => {
@@ -166,7 +182,11 @@ export function registerPcOwner(bot: Bot) {
     const code = newPairCode();
     const key = `ARES-${code}@${host()}`;
     audit("pc", "Kompyuter ulash kodi berildi", { decision: "telegram" });
-    await ctx.reply(
+    // kalitni faqat maxfiy joyga: shaxsiy chat yoki faqat egasi turgan kanal
+    const here = ctx.chat?.type === "private" || (await roomIsPrivate(ctx.chat!.id));
+    if (!here) await ctx.reply("🔐 Kanalda boshqa a'zolar bor — ulash kaliti shaxsiy chatingizga yuborildi.");
+    const say = (html: string, o: any) => (here ? ctx.reply(html, o) : bot.api.sendMessage(OWNER_ID, html, o));
+    await say(
       `🔗 <b>Yangi kompyuter ulash</b> (Windows)\n\n` +
         `1) Kompyuterda yuklab oling: <a href="${AGENT_URL}">ares-agent.exe</a>\n` +
         `2) Ishga tushiring. Windows «himoya qildi» desa: <b>Подробнее / More info → Выполнить / Run anyway</b>\n` +

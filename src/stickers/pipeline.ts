@@ -6,6 +6,7 @@
  * Seriya (avto rejim): bir uslubdagi ko'p element — har biri tayyor bo'lishi bilan paketga qo'shiladi,
  * egasiga faqat oxirida bitta xulosa xabari boradi.
  */
+import { roomChatId } from "../rooms.js";
 import { InlineKeyboard, InputFile, type Bot } from "grammy";
 import { kvGet, kvSet } from "../db.js";
 import { bus, emitEvent } from "../events.js";
@@ -18,6 +19,8 @@ import { TGS_MAX } from "./lottie.js";
 import { batchProgress, createSticker, findByUid, getSticker, pendingStickers, stickerData, updateSticker, type StickerRow, type StickerTarget } from "./store.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
+/** Natijalar qayerga: 🎨 Stiker kanali ulangan bo'lsa — o'sha yerga, bo'lmasa egasining shaxsiy chatiga */
+const outChat = () => roomChatId("stickers") ?? OWNER_ID;
 let bot: Bot | null = null;
 export const setStickerBot = (b: Bot) => (bot = b);
 
@@ -108,7 +111,7 @@ async function processOne(id: number) {
     live(id, msg, "failed");
     void emitEvent("error", "stickers", "core", `🎨 ${what} #${id}: ${msg}`, undefined, `sticker:${id}`, { flowId: `sticker:${id}`, status: "error" });
     void logError("stickers", e);
-    if (bot && !s.batch) await bot.api.sendMessage(OWNER_ID, `🎨 ${what} #${id} yasalmadi: ${msg}`, { reply_markup: new InlineKeyboard().text("🔁 Qayta urinish", `stk:redo:${id}`) }).catch(() => {});
+    if (bot && !s.batch) await bot.api.sendMessage(outChat(), `🎨 ${what} #${id} yasalmadi: ${msg}`, { reply_markup: new InlineKeyboard().text("🔁 Qayta urinish", `stk:redo:${id}`) }).catch(() => {});
   }
   // bir oz kutamiz: saytdan rasmlar birma-bir yuklanadi — seriya erta "tugadi" deb hisoblanmasin
   if (s.batch) setTimeout(() => void maybeFinishBatch(s.batch!).catch(() => {}), 8000);
@@ -133,7 +136,7 @@ async function maybeFinishBatch(batch: string) {
   if (p.failed) kb.text(`🔁 Xatolarini qayta yasash (${p.failed})`, `stk:retry:${batch}`);
   await bot.api
     .sendMessage(
-      OWNER_ID,
+      outChat(),
       `📦 <b>Seriya tayyor</b>\n✅ Tayyor: ${p.ready} / ${p.total}\n➕ Paketda: ${p.in_pack}${p.failed ? `\n⚠️ Xato: ${p.failed}` : ""}` +
         (target === "emoji" ? "\n\n<i>Custom emoji'ni matnda ishlatish uchun Telegram Premium kerak.</i>" : ""),
       { parse_mode: "HTML", reply_markup: kb }
@@ -162,15 +165,15 @@ export async function showToOwner(id: number, packErr: string | null = null) {
     // 100 px video emoji oddiy stiker sifatida yuborilmaydi — animatsiya qilib ko'rsatamiz
     const m =
       s.target === "emoji" && s.kind === "webm"
-        ? await bot.api.sendAnimation(OWNER_ID, file)
-        : await bot.api.sendSticker(OWNER_ID, file, { emoji: s.emoji });
+        ? await bot.api.sendAnimation(outChat(), file)
+        : await bot.api.sendSticker(outChat(), file, { emoji: s.emoji });
     if ("sticker" in m && m.sticker?.file_id) await updateSticker(id, { file_id: m.sticker.file_id });
     const kind = s.target === "emoji" ? (s.kind === "tgs" ? "Custom emoji (animatsiya)" : "Custom emoji (video)") : s.kind === "tgs" ? "Animatsiya (.tgs)" : "Video stiker (.webm)";
     const pack = s.in_pack ? await getPack(s.target) : null;
     const kb = stickerKb(s);
     if (pack) kb.row().url("📦 Paketni ochish", packUrl(s.target, pack.name));
     await bot.api.sendMessage(
-      OWNER_ID,
+      outChat(),
       `🎨 <b>#${id} ${esc(s.title || "Stiker")}</b> ${s.emoji}\n${kind} · ${(data.length / 1024).toFixed(0)} KB` + (packErr ? `\n⚠️ ${esc(packErr)}` : ""),
       { parse_mode: "HTML", reply_markup: kb, reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true } }
     );
