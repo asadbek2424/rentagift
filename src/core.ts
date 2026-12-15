@@ -43,7 +43,7 @@ const PC_WORD = /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|�
 /** "kompyuterimda och", "noutbukda ochib ber", "uydagida och" (kompyuter nomi bilan) … */
 const wantsOpenOnPc = (t: string) => (PC_WORD.test(t) || Boolean(deviceFromText(t))) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
 /** Egasi ishni o'z kompyuterida (Chrome/ilova) ko'rmoqchi: "chrome'ga kirib qidir", "kompyuterimda …", "noutbukda …" */
-const wantsPcWork = (t: string) => PC_WORD.test(t) || /(chrome|xrom|хром|\bedge\b)/i.test(t) || Boolean(deviceFromText(t));
+const wantsPcWork = (t: string) => PC_WORD.test(t) || /(chrome|xrom|хром|\bedge\b|telegramga kir|telegram desktop|telegramdan yoz|telegramda .{0,40}(yoz|yubor))/i.test(t) || Boolean(deviceFromText(t));
 /** Buyruqda tilga olingan kompyuter nomi ("noutbukda" → Noutbuk) */
 const pcNamed = (t: string) => deviceFromText(t)?.name ?? null;
 const pcHint = (t: string) => {

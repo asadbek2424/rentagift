@@ -8,7 +8,7 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcList, pcOpen, pcScreenshot, pcSendFile, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcList, pcOpen, pcScreenshot, pcSendFile, pcTelegramSend, pcVaultList, type BrowserSnap } from "../pc/actions.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
 /** Sahifa holati — AI uchun ixcham matn */
@@ -197,6 +197,45 @@ export function createPcServer(workspace: string) {
           try {
             const r = await pcBrowser<BrowserSnap & { tabs?: string }>("tabs", index === undefined ? {} : { index }, device);
             return r.tabs !== undefined ? ok(r.tabs || "(tab yo'q)") : snap(r);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_browser_login",
+        "Kompyuterdagi Chrome'da HOZIR OCHIQ saytning login formasini egasining SEYFIDAN to'ldirib kirish (login + parol, keyin Enter). " +
+          "Parolni sen ko'rmaysan va bilishing shart emas. Faqat seyfda shu sayt bo'lsa va sahifa https bo'lsa ishlaydi. " +
+          "Avval pc_browser_open bilan saytning kirish sahifasini och. Parol keyingi bosqichda so'ralsa — yana chaqir. submit=false — Enter bosmaydi.",
+        { submit: z.boolean().optional(), device: DEV },
+        async ({ submit, device }) => {
+          try {
+            const r = await pcBrowserLogin(submit !== false, device);
+            const t = snap(r);
+            t.content[0].text = `🔐 ${r.login}\n\n` + t.content[0].text;
+            return t;
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool("pc_vault_list", "Egasining kompyuteridagi parollar seyfida qaysi saytlar bor (faqat sayt va login; parollar ko'rsatilmaydi).", { device: DEV }, async ({ device }) => {
+        try {
+          const r = await pcVaultList(device);
+          return ok(r.sites.length ? r.sites.map((x) => `${x.site} — ${x.user || "(login yo'q)"}`).join("\n") : "Seyf bo'sh. Egasi Telegram'da: /parol sayt login parol");
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool(
+        "pc_telegram_send",
+        "Egasining kompyuteridagi Telegram Desktop orqali EGASI NOMIDAN xabar yuborish. to: @username, t.me/havola yoki +telefon. " +
+          "Faqat egasi aniq so'raganda va matnni o'zi aytganda/tasdiqlaganda. Ism bilan (username'siz) bo'lsa — egasidan @username so'ra.",
+        { to: z.string().min(3).max(100), text: z.string().min(1).max(4000), device: DEV },
+        async ({ to, text, device }) => {
+          try {
+            const r = await pcTelegramSend(to, text, device);
+            return ok(`✉️ Yuborildi: ${r.to}`);
           } catch (e) {
             return fail(e);
           }

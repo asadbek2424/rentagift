@@ -425,6 +425,7 @@ await bot.api.setMyCommands([
   { command: "kanal", description: "📢 Ish kanallari: Kompyuter, Stiker" },
   { command: "ochish", description: "💻 Kompyuterda ilova/sayt ochish" },
   { command: "ekran", description: "📸 Kompyuter ekrani" },
+  { command: "parol", description: "🔐 Parolni kompyuter seyfiga saqlash" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));
 
 // Userbot (ixtiyoriy): xatosi bot ishiga ta'sir qilmasin

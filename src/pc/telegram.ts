@@ -3,6 +3,7 @@
  *   /kompyuter        — holat, yangi kompyuter ulash, ekran, ish stoli, uzish
  *   /ochish <nima>    — kompyuterda ilova/sayt/hujjat ochish (masalan: /ochish powerpoint)
  *   /ekran            — kompyuter ekranining rasmi
+ *   /parol sayt login parol — parolni KOMPYUTERDAGI seyfga (xabar darhol o'chiriladi); /parollar; /parol_ochir sayt
  * Erkin gap bilan ham bo'ladi: "kompyuterimda word och" — Core AI pc_* tool'lari bilan bajaradi.
  */
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
@@ -11,7 +12,7 @@ import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
 import { audit } from "../security/audit.js";
 import { deviceFromText, dropDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
-import { pcList, pcOpen, pcScreenshot } from "./actions.js";
+import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet } from "./actions.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 export const AGENT_URL = process.env.PC_AGENT_URL ?? "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/ares-agent.exe";
@@ -123,6 +124,61 @@ setRoomIntro("pc", async () => ({
 export function registerPcOwner(bot: Bot) {
   bot.command(["kompyuter", "pc", "komp"], async (ctx) => {
     await ctx.reply(await statusText(), { parse_mode: "HTML", reply_markup: menuKb(), link_preview_options: { is_disabled: true } });
+  });
+
+  // 🔐 Parollar seyfi: parol serverda saqlanmaydi va AI'ga berilmaydi — to'g'ridan-to'g'ri kompyuterdagi agentga
+  bot.command(["parol", "password"], async (ctx) => {
+    const m = ctx.message ?? (ctx as any).channelPost;
+    const raw = String(ctx.match ?? "");
+    // avval xabarni o'chiramiz — parol chatda qolmasin
+    const deleted = await ctx.api.deleteMessage(ctx.chat!.id, m.message_id).then(() => true, () => false);
+    const warnDel = deleted ? "" : "\n⚠️ Xabaringizni o'chira olmadim — uni o'zingiz o'chiring.";
+    const { device, rest } = splitDevice(raw);
+    const p = rest.match(/^(\S+)\s+(\S+)\s+(.+)$/s) ?? rest.match(/^(\S+)\s+(\S+)$/);
+    if (!p)
+      return ctx.reply(
+        "🔐 Yozilishi: <code>/parol sayt login parol</code>\nMasalan: <code>/parol repoly.pro yusufbe MeningParolim</code>\n" +
+          "Bir nechta kompyuter bo'lsa: <code>/parol noutbuk sayt login parol</code>\n\n" +
+          "Parol faqat kompyuteringizda shifrlanib saqlanadi (serverda ham, AI'da ham bo'lmaydi). Xabar darhol o'chiriladi." + warnDel,
+        { parse_mode: "HTML" }
+      );
+    const [site, user, pass] = p[3] ? [p[1], p[2], p[3].trim()] : [p[1], "", p[2]];
+    try {
+      const r = await pcVaultSet(site, user, pass, device);
+      audit("pc", "Parol kompyuter seyfiga saqlandi", { target: r.site, decision: "telegram" });
+      await ctx.reply(
+        `🔐 <b>${esc(r.site)}</b> saqlandi${r.device ? ` — «${esc(r.device)}» kompyuterida` : ""} (login: ${esc(r.user || "—")}).\n` +
+          `Endi: «chrome'da ${esc(r.site)} ga kir» desangiz — ARES o'zi kiradi.` + warnDel,
+        { parse_mode: "HTML" }
+      );
+    } catch (e: any) {
+      await ctx.reply(`🔐 Saqlanmadi: ${esc(String(e?.message ?? e))}${warnDel}`, { parse_mode: "HTML" });
+    }
+  });
+  bot.command(["parollar", "passwords"], async (ctx) => {
+    const { device } = splitDevice(String(ctx.match ?? ""));
+    try {
+      const r = await pcVaultList(device);
+      await ctx.reply(
+        r.sites.length
+          ? `🔐 Seyfdagi saytlar (${esc(pcTargetName(device) ?? "")}):\n` + r.sites.map((x) => `• ${esc(x.site)} — ${esc(x.user || "—")}`).join("\n") + "\n\nO'chirish: /parol_ochir sayt"
+          : "🔐 Seyf bo'sh. Qo'shish: /parol sayt login parol",
+        { parse_mode: "HTML" }
+      );
+    } catch (e: any) {
+      await ctx.reply(`🔐 ${esc(String(e?.message ?? e))}`, { parse_mode: "HTML" });
+    }
+  });
+  bot.command(["parol_ochir"], async (ctx) => {
+    const { device, rest } = splitDevice(String(ctx.match ?? ""));
+    if (!rest) return ctx.reply("Qaysi sayt? Masalan: /parol_ochir repoly.pro");
+    try {
+      const r = await pcVaultDel(rest.split(/\s+/)[0], device);
+      audit("pc", "Parol kompyuter seyfidan o'chirildi", { target: r.site, decision: "telegram" });
+      await ctx.reply(`🔐 ${r.site} seyfdan o'chirildi.`);
+    } catch (e: any) {
+      await ctx.reply(`🔐 ${e?.message ?? e}`);
+    }
   });
 
   bot.command(["ochish", "och"], async (ctx) => {

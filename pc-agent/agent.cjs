@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.3.2";
+const VERSION = "1.4.0";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -315,7 +315,7 @@ $bmp.Dispose()`;
 
 // ---------------------------------------------------------------- Chrome boshqaruvi (CDP)
 // ARES alohida "ARES" Chrome profilida ishlaydi (sizning asosiy profilingiz, parollaringiz tegilmaydi).
-// Port faqat 127.0.0.1 da ochiladi. Parol maydonlariga yozish taqiqlangan.
+// Port faqat 127.0.0.1 da ochiladi. Parol maydoniga oddiy yozish taqiqlangan — faqat seyfdan (browser_login), o'sha saytning o'zida.
 const CDP_PORT = Number(process.env.ARES_CDP_PORT || 39222);
 const CHROME_PROFILE = path.join(WIN ? process.env.LOCALAPPDATA || DIR : DIR, "ARES", "chrome-profile");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -590,6 +590,171 @@ const browserActions = {
   },
 };
 
+// ---------------------------------------------------------------- 🔐 Parollar seyfi (faqat SHU kompyuterda)
+// Parollar serverda saqlanmaydi va AI'ga ko'rsatilmaydi: egasi Telegram'da /parol bilan bir marta beradi,
+// agent shifrlab shu yerda saqlaydi (Windows: DPAPI — faqat shu Windows foydalanuvchisi ocha oladi).
+// browser_login parolni faqat seyfdagi saytning O'ZIDA (https) to'ldiradi — boshqa saytga hech qachon.
+const VAULT = path.join(DIR, "vault.dat");
+const normSite = (s) => String(s || "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[\/?#:].*$/, "").replace(/^www\./, "");
+async function protect(buf) {
+  if (WIN) {
+    const out = await psRun(
+      "Add-Type -AssemblyName System.Security; [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Convert]::FromBase64String($env:ARES_IN), $null, 'CurrentUser'))",
+      { ARES_IN: buf.toString("base64") }
+    );
+    return "dpapi:" + out;
+  }
+  const kf = path.join(DIR, "vault.key");
+  if (!fs.existsSync(kf)) fs.writeFileSync(kf, crypto.randomBytes(32), { mode: 0o600 });
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv("aes-256-gcm", fs.readFileSync(kf), iv);
+  const enc = Buffer.concat([c.update(buf), c.final()]);
+  return "aes:" + Buffer.concat([iv, c.getAuthTag(), enc]).toString("base64");
+}
+async function unprotect(str) {
+  if (str.startsWith("dpapi:")) {
+    const out = await psRun(
+      "Add-Type -AssemblyName System.Security; [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($env:ARES_IN), $null, 'CurrentUser'))",
+      { ARES_IN: str.slice(6) }
+    );
+    return Buffer.from(out, "base64");
+  }
+  const b = Buffer.from(str.slice(4), "base64");
+  const d = crypto.createDecipheriv("aes-256-gcm", fs.readFileSync(path.join(DIR, "vault.key")), b.subarray(0, 12));
+  d.setAuthTag(b.subarray(12, 28));
+  return Buffer.concat([d.update(b.subarray(28)), d.final()]);
+}
+async function vaultRead() {
+  if (!fs.existsSync(VAULT)) return {};
+  try {
+    return JSON.parse((await unprotect(fs.readFileSync(VAULT, "utf8").trim())).toString("utf8")) || {};
+  } catch (e) {
+    throw new Error("Parollar seyfini ochib bo'lmadi: " + e.message);
+  }
+}
+async function vaultWrite(v) {
+  fs.writeFileSync(VAULT, await protect(Buffer.from(JSON.stringify(v), "utf8")), { mode: 0o600 });
+}
+const siteOf = (v, host) => {
+  const h = normSite(host);
+  return Object.keys(v).sort((a, b) => b.length - a.length).find((k) => h === k || h.endsWith("." + k)) || null;
+};
+
+const FILL_FIND_JS = `(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
+  document.querySelectorAll('[data-ares-login]').forEach((e) => e.removeAttribute('data-ares-login'));
+  const ins = [...document.querySelectorAll('input')].filter(vis);
+  const pw = ins.find((e) => (e.type || '').toLowerCase() === 'password');
+  const txt = ins.filter((e) => ['text', 'email', 'tel', ''].includes((e.type || '').toLowerCase()));
+  let us = txt.find((e) => /username|email/i.test(e.autocomplete || ''));
+  if (!us) us = pw ? txt.filter((e) => e.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).pop() : txt.find((e) => /user|login|mail|phone|name|tel/i.test(e.name + ' ' + e.id + ' ' + (e.placeholder || '')));
+  if (us) us.setAttribute('data-ares-login', 'u');
+  if (pw) pw.setAttribute('data-ares-login', 'p');
+  return { u: !!us, p: !!pw, https: location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname), host: location.hostname };
+})()`;
+async function fillLogin(p, which, text) {
+  const r = await p.eval(`(() => { const e = document.querySelector('[data-ares-login="${which}"]'); if (!e) return null;
+    e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  if (!r) return false;
+  await clickAt(p, r.x, r.y);
+  await p.eval(`(() => { const e = document.querySelector('[data-ares-login="${which}"]'); if (e) { e.focus(); e.select && e.select(); } })()`);
+  await pressKey(p, "Backspace");
+  await p.send("Input.insertText", { text: String(text) });
+  return true;
+}
+
+const vaultActions = {
+  async vault_set({ site, user, pass }) {
+    const k = normSite(site);
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(k)) throw new Error("Sayt manzili noto'g'ri (masalan: repoly.pro)");
+    if (!pass) throw new Error("Parol bo'sh");
+    const v = await vaultRead();
+    v[k] = { user: String(user || ""), pass: String(pass), at: Date.now() };
+    await vaultWrite(v);
+    log(`🔐 Seyfga saqlandi: ${k}`);
+    return { site: k, user: v[k].user };
+  },
+  async vault_list() {
+    const v = await vaultRead();
+    return { sites: Object.entries(v).map(([k, e]) => ({ site: k, user: e.user })) };
+  },
+  async vault_del({ site }) {
+    const v = await vaultRead();
+    const k = normSite(site);
+    if (!v[k]) throw new Error(`Seyfda yo'q: ${k}`);
+    delete v[k];
+    await vaultWrite(v);
+    log(`🔐 Seyfdan o'chirildi: ${k}`);
+    return { site: k };
+  },
+  // Hozirgi sahifadagi login formasini seyfdan to'ldiradi (faqat o'sha saytning o'zida, https)
+  async browser_login({ submit }) {
+    const p = await current();
+    const f = await p.eval(FILL_FIND_JS);
+    const v = await vaultRead();
+    const k = siteOf(v, f.host);
+    if (!k) throw new Error(`«${normSite(f.host)}» uchun saqlangan parol yo'q. Egasi Telegram'da yozsin: /parol ${normSite(f.host)} login parol`);
+    if (!f.https) throw new Error("Sahifa https emas — parol kiritilmaydi");
+    if (!f.u && !f.p) throw new Error("Bu sahifada login maydoni topilmadi — avval «Kirish» tugmasini bosing");
+    const e = v[k];
+    const did = [];
+    if (f.u && e.user && (await fillLogin(p, "u", e.user))) did.push("login");
+    if (f.p && (await fillLogin(p, "p", e.pass))) did.push("parol");
+    if (submit !== false) await pressKey(p, "Enter");
+    log(`🔐 ${k}: ${did.join(" + ")} to'ldirildi`);
+    const snap = await afterAction(p);
+    return { ...snap, login: `${k}: ${did.join(" + ")} kiritildi${f.p ? "" : " (parol bosqichi keyingi sahifada bo'lsa — yana browser_login)"}` };
+  },
+};
+
+// ---------------------------------------------------------------- Telegram Desktop: egasi nomidan xabar
+const tgTarget = (to) => {
+  const t = String(to || "").trim().replace(/^https?:\/\/(t|telegram)\.me\//i, "").replace(/^@/, "");
+  if (/^\+?\d[\d\s-]{6,}$/.test(t)) return `tg://resolve?phone=${t.replace(/\D/g, "")}`;
+  if (/^[a-zA-Z][\w]{3,31}$/.test(t)) return `tg://resolve?domain=${t}`;
+  return null;
+};
+const TG_SEND_PS = `
+$t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ARES_TEXT))
+$w = New-Object -ComObject WScript.Shell
+$ok = $false
+foreach ($i in 1..10) { if ($w.AppActivate('Telegram')) { $ok = $true; break }; Start-Sleep -Milliseconds 400 }
+if (-not $ok) { Write-Output 'NOWIN'; exit }
+$old = $null; try { $old = Get-Clipboard -Raw } catch {}
+Set-Clipboard -Value $t
+Start-Sleep -Milliseconds 500
+$w.SendKeys('^v'); Start-Sleep -Milliseconds 500
+$w.SendKeys('{ENTER}'); Start-Sleep -Milliseconds 400
+if ($old) { Set-Clipboard -Value $old }
+Write-Output 'OK'`;
+const tgActions = {
+  async tg_send({ to, text }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const url = tgTarget(to);
+    if (!url) throw new Error("Qabul qiluvchi: @username, t.me/havola yoki +telefon bo'lsin");
+    const msg = String(text || "").trim();
+    if (!msg) throw new Error("Matn bo'sh");
+    if (msg.length > 4000) throw new Error("Matn juda uzun (4000 belgigacha)");
+    try {
+      execFileSync("reg.exe", ["query", "HKCU\\Software\\Classes\\tg"], { stdio: "ignore", windowsHide: true });
+    } catch {
+      try {
+        execFileSync("reg.exe", ["query", "HKCR\\tg"], { stdio: "ignore", windowsHide: true });
+      } catch {
+        throw new Error("Telegram Desktop o'rnatilmagan (tg:// ochilmaydi)");
+      }
+    }
+    if (DRY) return { sent: false, dry: true, url };
+    await openWithDefault(url);
+    await sleep(2500);
+    const r = await psRun(TG_SEND_PS, { ARES_TEXT: Buffer.from(msg, "utf8").toString("base64") });
+    if (!r.includes("OK")) throw new Error("Telegram oynasini faollashtirib bo'lmadi — Telegram Desktop ochiqmi?");
+    log(`✉️ Telegram: ${to} ga xabar yuborildi`);
+    return { sent: true, to: String(to) };
+  },
+};
+
 let conf = null;
 const actions = {
   async info() {
@@ -671,7 +836,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions);
+Object.assign(actions, browserActions, vaultActions, tgActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";
