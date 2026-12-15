@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.5.0";
+const VERSION = "1.5.1";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1026,7 +1026,7 @@ Try-Do 'events' {
   $appcrash = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $since } -MaxEvents 300 | ForEach-Object { $_.Properties[0].Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 6 | ForEach-Object { "$($_.Name) x$($_.Count)" })
   [ordered]@{ errors_7d = $ev.Count; top = $groups; unexpected_shutdowns_30d = $crash; bsod_30d = $bsod; app_crashes_7d = $appcrash }
 }
-Try-Do 'devices' { @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 } | Select-Object -First 15 | ForEach-Object { [ordered]@{ name = "$($_.Name)"; code = $_.ConfigManagerErrorCode; cls = "$($_.PNPClass)" } }) }
+Try-Do 'devices' { @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 } | Select-Object -First 15 | ForEach-Object { $nm = if ($_.Name) { "$($_.Name)" } elseif ($_.Description) { "$($_.Description)" } else { "$($_.DeviceID)" }; [ordered]@{ name = $nm.Substring(0, [math]::Min(90, $nm.Length)); code = $_.ConfigManagerErrorCode; cls = "$($_.PNPClass)" } }) }
 Try-Do 'network' {
   $ad = @(Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object { [ordered]@{ name = $_.Name; desc = $_.InterfaceDescription; speed = "$($_.LinkSpeed)" } })
   $ping = $null; try { $p = Test-Connection 1.1.1.1 -Count 2 -ErrorAction Stop; $ping = [int](($p | Measure-Object ResponseTime -Average).Average) } catch {}
@@ -1064,7 +1064,8 @@ function findIssues(r) {
   for (const d of arr(r.disks)) {
     if (d.health && !/healthy/i.test(d.health)) add("jiddiy", `Disk «${d.name}» holati: ${d.health} — ma'lumotlarni zaxiralang, disk almashtirish kerak bo'lishi mumkin`);
     if (d.wear_pct != null && d.wear_pct >= 80) add("jiddiy", `SSD «${d.name}» eskirgan: ${d.wear_pct}%`);
-    if (d.temp_c != null && d.temp_c >= 60) add("ogohlantirish", `Disk «${d.name}» qizib ketgan: ${d.temp_c}°C`);
+    const hot = /hdd/i.test(d.type || "") ? 55 : 75; // HDD uchun 55°C, SSD/NVMe uchun 75°C
+    if (d.temp_c != null && d.temp_c >= hot) add("ogohlantirish", `Disk «${d.name}» qizib ketgan: ${d.temp_c}°C`);
     if (d.read_errors) add("ogohlantirish", `Disk «${d.name}» o'qish xatolari: ${d.read_errors}`);
   }
   if (r.ram && r.ram.used_pct >= 85) add("ogohlantirish", `Operativ xotira ${r.ram.used_pct}% band (${r.ram.free_gb} GB bo'sh)`);
@@ -1073,10 +1074,12 @@ function findIssues(r) {
   if (r.battery && r.battery.health_pct != null && r.battery.health_pct < 70) add("ogohlantirish", `Batareya sig'imi ${r.battery.health_pct}% qolgan — almashtirish vaqti yaqin`);
   const s = r.security || {};
   const avOn = arr(s.antivirus).some((a) => a.on);
-  if (s.antivirus && !s.antivirus.error && !avOn) add("jiddiy", "Antivirus yoqilmagan", "defender_update");
-  if (s.defender && s.defender.realtime === false && !arr(s.antivirus).some((a) => a.on && !/defender/i.test(a.name || ""))) add("jiddiy", "Windows Defender real vaqt himoyasi o'chiq");
+  if (s.antivirus && !s.antivirus.error && !avOn) add("jiddiy", "Antivirus yoqilmagan", "security_open");
+  if (s.defender && s.defender.realtime === false && !arr(s.antivirus).some((a) => a.on && !/defender/i.test(a.name || ""))) add("jiddiy", "Windows Defender real vaqt himoyasi o'chiq", "security_open");
   if (s.defender && s.defender.sig_age_days > 7) add("ogohlantirish", `Antivirus bazasi ${s.defender.sig_age_days} kun eski`, "defender_update");
-  if (s.defender && s.defender.quick_scan_age_days > 14) add("maslahat", `Oxirgi tez skanerlash ${s.defender.quick_scan_age_days} kun oldin`, "defender_scan");
+  const scan = s.defender ? s.defender.quick_scan_age_days : null;
+  if (scan != null && scan > 10000) add("maslahat", "Antivirus bilan hech qachon skanerlanmagan", "defender_scan");
+  else if (scan != null && scan > 14) add("maslahat", `Oxirgi tez skanerlash ${scan} kun oldin`, "defender_scan");
   if (arr(s.threats).length) add("jiddiy", `Defender ${arr(s.threats).length} ta tahdid topgan (tarixda)`, "defender_scan");
   if (arr(s.firewall).some((f) => !f.on)) add("ogohlantirish", `Firewall o'chiq: ${arr(s.firewall).filter((f) => !f.on).map((f) => f.profile).join(", ")}`);
   if (s.uac === false) add("ogohlantirish", "UAC (foydalanuvchi hisobini boshqarish) o'chirilgan");
@@ -1089,7 +1092,7 @@ function findIssues(r) {
   if (e.bsod_30d) add("jiddiy", `So'nggi 30 kunda ${e.bsod_30d} marta «ko'k ekran» (BSOD)`, "system_repair");
   if (e.unexpected_shutdowns_30d) add("ogohlantirish", `So'nggi 30 kunda ${e.unexpected_shutdowns_30d} marta kutilmagan o'chish (quvvat/qizish)`);
   if (e.errors_7d >= 100) add("maslahat", `So'nggi 7 kunda Windows jurnalida ${e.errors_7d} ta xato`);
-  for (const d of arr(r.devices)) add("ogohlantirish", `Qurilma ishlamayapti / drayver muammosi: ${d.name} (kod ${d.code})`);
+  for (const d of arr(r.devices)) add("ogohlantirish", `Qurilma ishlamayapti / drayver muammosi: ${d.name || d.cls || "nomsiz qurilma"} (kod ${d.code})`, "devices_open");
   const n = r.network || {};
   if (n.internet === false) add("jiddiy", "Internet yo'q", "dns_flush");
   else if (n.dns_ok === false) add("ogohlantirish", "DNS ishlamayapti", "dns_flush");
@@ -1125,6 +1128,7 @@ const FIX_GUI = {
   startup_open: "ms-settings:startupapps",
   storage_open: "ms-settings:storagesense",
   devices_open: "devmgmt.msc",
+  security_open: "windowsdefender:",
 };
 const FIX_TITLES = {
   temp_clean: "Vaqtinchalik fayllarni tozalash",
@@ -1137,6 +1141,7 @@ const FIX_TITLES = {
   startup_open: "Autozagruzka sozlamalarini ochish",
   storage_open: "Xotira sozlamalarini ochish",
   devices_open: "Qurilmalar dispetcherini ochish",
+  security_open: "Windows xavfsizligi oynasini ochish",
 };
 
 const diagActions = {

@@ -22,6 +22,7 @@ export const FIX_KINDS = {
   startup_open: "Autozagruzka sozlamalarini ochish",
   storage_open: "Xotira (disk tozalash) sozlamalarini ochish",
   devices_open: "Qurilmalar dispetcherini ochish (drayverlar)",
+  security_open: "Windows xavfsizligi oynasini ochish (antivirus/himoyani yoqish uchun)",
 } as const;
 export type FixKind = keyof typeof FIX_KINDS;
 
@@ -98,7 +99,10 @@ export function detailText(a: Saved): string {
   const L: string[] = [summaryText(a), "", "— TAFSILOTLAR —"];
   const sec = r.security ?? {};
   L.push(`Antivirus: ${arr(sec.antivirus).map((x) => `${x.name} (${x.on ? "yoqilgan" : "o'chiq"}${x.uptodate ? "" : ", eski baza"})`).join("; ") || "ma'lumot yo'q"}`);
-  if (sec.defender) L.push(`Defender: real vaqt ${sec.defender.realtime ? "yoqilgan" : "o'chiq"}, baza ${sec.defender.sig_age_days} kun, oxirgi skan ${sec.defender.quick_scan_age_days} kun oldin`);
+  if (sec.defender) {
+    const q = sec.defender.quick_scan_age_days;
+    L.push(`Defender: real vaqt ${sec.defender.realtime ? "yoqilgan" : "o'chiq"}, baza ${sec.defender.sig_age_days} kun, oxirgi skan ${q > 10000 ? "hech qachon" : `${q} kun oldin`}`);
+  }
   if (arr(sec.threats).length) L.push(`Tahdidlar tarixi: ${arr(sec.threats).map((t) => `${t.when} ${cut(t.resource, 80)}`).join(" | ")}`);
   L.push(`Firewall: ${arr(sec.firewall).map((f) => `${f.profile}=${f.on ? "on" : "OFF"}`).join(", ")} · UAC ${sec.uac === false ? "o'chiq" : "yoqilgan"}`);
   const u = r.updates ?? {};
