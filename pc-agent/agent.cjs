@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.3.1";
+const VERSION = "1.3.2";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -92,8 +92,15 @@ const readConf = () => {
 const writeConf = (c) => fs.writeFileSync(CONF, JSON.stringify(c, null, 1), { mode: 0o600 });
 
 function ask(q) {
+  // stdin yo'q bo'lsa (orqa fon, oynasiz) savolda abadiy qotib qolmaslik: bo'sh javob = standart tanlov
+  if (!process.stdin || process.stdin.destroyed || !process.stdin.isTTY) return Promise.resolve("");
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((r) => rl.question(q, (a) => (rl.close(), r(a.trim()))));
+  return new Promise((r) => {
+    let done = false;
+    const fin = (a) => (done ? null : ((done = true), rl.close(), r(String(a || "").trim())));
+    rl.question(q, fin);
+    rl.on("close", () => fin(""));
+  });
 }
 
 function sysInfo() {
@@ -707,9 +714,8 @@ async function checkUpdate(reason = "tekshiruv") {
       if (WIN && IS_EXE && path.resolve(autoExe()).toLowerCase() !== path.resolve(cur).toLowerCase() && fs.existsSync(autoExe())) fs.copyFileSync(cur, autoExe());
     } catch {}
     log(`✓ ${v.version} o'rnatildi — qayta ishga tushyapman…`);
-    const drop = new Set(["--after-update", "--wait-pid", "--key"]);
-    const args = ARGS.filter((a, i) => !drop.has(a) && !drop.has(ARGS[i - 1]));
-    const child = spawn(cur, [...args, "--after-update", String(process.pid)], { detached: true, stdio: "ignore", windowsHide: HIDDEN });
+    // yangi versiya doim orqa fonda (oynasiz, savolsiz) ishga tushadi — ulanish allaqachon sozlangan
+    const child = spawn(cur, ["--hidden", "--bg", "--after-update", String(process.pid)], { detached: true, stdio: "ignore", windowsHide: true });
     child.unref();
     setTimeout(() => process.exit(0), 1500);
     return { current: VERSION, latest: v.version, status: "yangilandi — qayta ishga tushmoqda" };
@@ -738,14 +744,40 @@ function connect() {
     return setTimeout(connect, backoff);
   }
   let ready = false;
+  let dead = false; // shu ulanish tashlab ketilgan (qayta ulanish boshlangan)
+  let lastRx = Date.now();
+  const restart = (why) => {
+    if (dead) return;
+    dead = true;
+    clearInterval(watch);
+    log(`${why} — qayta ulanaman…`);
+    try {
+      ws.close();
+    } catch {}
+    setTimeout(connect, 1000);
+  };
+  // Jim uzilish (Wi-Fi almashdi, kompyuter uxlab uyg'ondi, server qayta ishga tushdi): TCP "ochiq" ko'rinadi,
+  // lekin hech narsa kelmaydi. Server har 25 soniyada "ping" yuboradi — 80 soniya jimlik bo'lsa qayta ulanamiz.
+  let tick = Date.now();
+  const watch = setInterval(() => {
+    const now = Date.now();
+    const slept = now - tick > 60_000; // taymer 60+ soniya kechikdi — kompyuter uxlagan
+    tick = now;
+    if (slept && ready) return restart("Kompyuter uyg'ondi");
+    if (ready && now - lastRx > 80_000) return restart("Server javob bermayapti");
+    if (!ready && now - lastRx > 30_000) return restart("Ulanish cho'zildi");
+  }, 10_000);
   ws.addEventListener("open", () => ws.send(JSON.stringify({ type: "auth", token: conf.token, info: sysInfo() })));
   ws.addEventListener("message", async (ev) => {
+    if (dead) return;
+    lastRx = Date.now();
     let m;
     try {
       m = JSON.parse(String(ev.data));
     } catch {
       return;
     }
+    if (m.type === "ping") return;
     if (m.type === "ready") {
       ready = true;
       backoff = 2000;
@@ -774,6 +806,9 @@ function connect() {
     }
   });
   ws.addEventListener("close", async (ev) => {
+    clearInterval(watch);
+    if (dead) return; // qayta ulanish allaqachon boshlangan
+    dead = true;
     if (ev.code === 4003) {
       // egasi Telegram'da "Kompyuterni uzish" bosdi — token endi yaroqsiz
       log("✗ Bu kompyuter ARES'dan uzildi. Qayta ulash uchun dasturni qayta ishga tushiring.");

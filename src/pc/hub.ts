@@ -117,6 +117,10 @@ export function pcDevices() {
 }
 
 /** Kompyuterga buyruq yuborib natijani kutish */
+/** Eng yangi agent versiyasi (pc-agent/agent.cjs VERSION bilan bir xil bo'lsin) */
+export const AGENT_LATEST = "1.3.2";
+const verNum = (v: string) => v.split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+
 export function pcCommand<T = any>(action: string, args: Record<string, unknown> = {}, timeoutMs = 30_000, device?: string | null): Promise<T> {
   let c: Conn;
   try {
@@ -242,6 +246,12 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
         ws.send(JSON.stringify({ type: "ready", name: dev.name }));
         void emitEvent("result", "pc", "core", `💻 Kompyuter ulandi: ${dev.name}`, undefined, `int:pc:${dev.id}`, { status: "ok" });
         onChange(true, dev.name);
+        // eski agent (1.3.0+ o'zi yangilana oladi) — darhol yangi versiyaga o'tkazamiz: unda uzilishni o'zi sezib qayta ulanadi
+        const v = String(info.agent ?? "0");
+        if (verNum(v) >= verNum("1.3.0") && verNum(v) < verNum(AGENT_LATEST)) {
+          const id = `up${Date.now().toString(36)}`;
+          ws.send(JSON.stringify({ type: "cmd", id, action: "update", args: {} }));
+        }
         return;
       }
       if (m?.type === "result" && typeof m.id === "string") {
@@ -275,6 +285,8 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
       }
       c.alive = false;
       c.ws.ping();
+      // ilova darajasidagi "yurak urishi": agent 1.3.2+ shundan aloqa tirikligini biladi (jim uzilsa qayta ulanadi)
+      if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ type: "ping", t: Date.now() }));
     }
   }, 25_000).unref();
 }
