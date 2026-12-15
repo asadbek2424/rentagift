@@ -8,7 +8,7 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, type BrowserSnap } from "../pc/actions.js";
 import { sendAsOwner, showChatOnPc } from "../pc/tgsend.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
@@ -255,6 +255,27 @@ export function createPcServer(workspace: string) {
                 ? `✅ Yuborildi va Telegram tasdiqladi: ${r.to} (${r.via === "userbot" ? "akkauntingiz orqali" : "Telegram Business orqali"})`
                 : `⚠️ ${r.to}: ${r.note}`) + shown
             );
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_word_write",
+        "Egasining kompyuterida Word'ni (yoki WPS Writer'ni) OCHIB, matnni ko'z oldida yozadi va Hujjatlar\\ARES papkasiga .docx qilib saqlaydi. " +
+          "\"Wordni ochib … yozib ber\", \"kompyuterimda wordda yoz\" — shu (serverda fayl yasama, Python/bash kerak emas). Matnni O'ZING tayyorla va paragraflarga bo'l: " +
+          "har element — bitta paragraf/qator; '# ' — sarlavha, '## ' — kichik sarlavha. Yozish ~1 daqiqa davom etadi.",
+        {
+          title: z.string().max(200).optional(),
+          paragraphs: z.array(z.string().max(3000)).min(1).max(400),
+          name: z.string().max(80).optional().describe("Fayl nomi (kengaytmasiz)"),
+          typing: z.boolean().optional().describe("false — bir zumda yozadi (juda uzun matn uchun)"),
+          device: DEV,
+        },
+        async ({ title, paragraphs, name, typing, device }) => {
+          try {
+            const r = await pcWordWrite({ title, paragraphs, name, typing }, device);
+            return ok(`📝 ${r.app}da yozildi va saqlandi${r.device ? ` («${r.device}»)` : ""}: ${r.path}\n${r.paragraphs} paragraf, ~${r.words} so'z. Hujjat ekranda ochiq turibdi.`);
           } catch (e) {
             return fail(e);
           }

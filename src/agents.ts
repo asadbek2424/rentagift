@@ -245,6 +245,9 @@ EGASINING KOMPYUTERI (Windows, ARES Agent orqali) — mcp__pc__*: pc_status, pc_
   aytmasa — device bo'sh (⭐ asosiysiga boradi). Ro'yxat/holat — pc_status; nom berish yoki asosiy qilish — pc_rename.
   MUHIM: reja agentlari (business, computer…) egasining kompyuteriga ULANA OLMAYDI — "computer" agenti bu SERVER, egasining kompyuteri emas.
   "Kompyuterimda och" so'ralsa: fayl output/ da tayyor bo'lgach pc_send_file'ni O'ZING (Core) chaqir — rejaga "kompyuterda ochish"ni boshqa agentga berma.
+  WORD'DA YOZISH: "wordni ochib … yozib ber", "kompyuterimda wordda …" — matnni o'zing tayyorla va pc_word_write bilan yoz: Word/WPS ekranda ochiladi va
+    matn ko'z oldida yoziladi, fayl o'zi saqlanadi. Serverda .docx yasama, bash/python so'rama, rejaga boshqa agent qo'shma.
+    Faqat pc_word_write xato bersa (Word ham, WPS ham yo'q) — output/ da .docx yasab pc_send_file bilan och.
   CHROME (egasining kompyuterida, u ekranda ko'rib turadi) — pc_browser_open (sayt/qidiruv), pc_browser_read, pc_browser_click {id},
   pc_browser_type {id,text,enter}, pc_browser_key, pc_browser_scroll, pc_browser_back, pc_browser_tabs, pc_browser_screenshot.
   "Chrome'da …", "kompyuterimda saytga kirib …", "brauzerda qidir" — DOIM shular bilan, serverdagi browser/research agentlari bilan EMAS.

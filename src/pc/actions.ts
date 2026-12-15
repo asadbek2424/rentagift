@@ -117,3 +117,11 @@ export async function pcTelegramOpen(to: string, device?: string | null) {
   needAgent("1.4.5", "Telegram'da chatni ochish", device);
   return pcCommand<{ opened: string; front: boolean }>("tg_open", { to }, 40_000, device);
 }
+
+/** Word / WPS Writer'ni kompyuterda ochib, matnni ko'z oldida yozish va saqlash — agent 1.4.6+ */
+export async function pcWordWrite(o: { title?: string; paragraphs: string[]; name?: string; typing?: boolean }, device?: string | null) {
+  needAgent("1.4.6", "Word'da yozish", device);
+  const r = await pcCommand<{ path: string; app: string; paragraphs: number; words: number }>("word_write", o, 7 * 60_000, device);
+  void emitEvent("task_done", "pc", "core", `📝 ${r.app}: ${o.title ?? o.name ?? "hujjat"} yozildi`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}

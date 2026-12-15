@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.4.5";
+const VERSION = "1.4.6";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -290,10 +290,10 @@ function run(cmd, args, verbatim = false) {
 const openWithDefault = (target) => (WIN ? run("rundll32.exe", ["url.dll,FileProtocolHandler", target]) : run("xdg-open", [target]));
 
 let folderCache = null;
-function psRun(script, env = {}) {
+function psRun(script, env = {}, timeout = 25000) {
   return new Promise((resolve, reject) => {
     const enc = Buffer.from(script, "utf16le").toString("base64");
-    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], { windowsHide: true, timeout: 25000, env: { ...process.env, ...env } }, (err, out, errOut) =>
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], { windowsHide: true, timeout, env: { ...process.env, ...env } }, (err, out, errOut) =>
       err ? reject(new Error((errOut || err.message).toString().slice(0, 300))) : resolve(String(out).trim())
     );
   });
@@ -829,6 +829,76 @@ foreach ($i in 1..6) {
   if ([AresTgF]::GetForegroundWindow() -eq $h) { Write-Output 'OK'; exit }
 }
 Write-Output 'NOFOCUS'`;
+// ---------------------------------------------------------------- Microsoft Word: ochib, ko'z oldida yozish
+const WORD_PS = `
+$ErrorActionPreference = 'Stop'
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public class AresWd {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+}
+'@
+$in = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ARES_DOC)) | ConvertFrom-Json
+$w = $null; $app = ''
+# MS Word yoki WPS Writer (WPS o'zini KWPS.Application deb ro'yxatdan o'tkazadi; API Word bilan bir xil)
+foreach ($pid2 in @('Word.Application', 'KWPS.Application', 'WPS.Application')) {
+  try { $w = New-Object -ComObject $pid2; $app = $pid2; break } catch {}
+}
+if (-not $w) { Write-Output 'NOWORD'; exit }
+$w.Visible = $true
+$d = $w.Documents.Add()
+try { $w.WindowState = 1 } catch {}
+$h = [IntPtr]::Zero
+try { $h = [IntPtr]$d.ActiveWindow.Hwnd } catch {}
+if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 800; $pr = Get-Process WINWORD, wps -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($pr) { $h = $pr.MainWindowHandle } }
+if ($h -ne [IntPtr]::Zero) { [AresWd]::ShowWindow($h, 3) | Out-Null; [AresWd]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [AresWd]::SetForegroundWindow($h) | Out-Null; [AresWd]::keybd_event(0x12,0,2,[UIntPtr]::Zero) }
+try { $w.Activate() } catch {}
+$s = $w.Selection
+$delay = [int]$in.delay
+function Put([string]$t) {
+  if ($delay -gt 0) { foreach ($x in [regex]::Split($t, '(?<=\\s)')) { if ($x) { $s.TypeText($x); Start-Sleep -Milliseconds $delay } } }
+  else { $s.TypeText($t) }
+}
+function StyleOf([int]$id) { try { $s.Style = $d.Styles.Item($id) } catch {} }
+if ($in.title) { StyleOf -63; Put $in.title; $s.TypeParagraph() }
+foreach ($p in $in.paragraphs) {
+  $t = [string]$p
+  if ($t.StartsWith('## ')) { StyleOf -3; Put $t.Substring(3) }
+  elseif ($t.StartsWith('# ')) { StyleOf -2; Put $t.Substring(2) }
+  else { StyleOf -1; Put $t }
+  $s.TypeParagraph()
+}
+StyleOf -1
+$dir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'ARES'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+$path = Join-Path $dir ($in.name + '.docx')
+$i = 2; while (Test-Path $path) { $path = Join-Path $dir ($in.name + ' (' + $i + ').docx'); $i++ }
+try { $d.SaveAs2($path) } catch { $d.SaveAs($path) }
+Write-Output ('OK|' + $app + '|' + $path)`;
+const wordActions = {
+  async word_write({ title, paragraphs, name, typing }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const paras = (Array.isArray(paragraphs) ? paragraphs : []).map((x) => String(x)).filter((x) => x.trim()).slice(0, 400);
+    if (!paras.length) throw new Error("Matn bo'sh");
+    const words = paras.join(" ").split(/\s+/).length + String(title || "").split(/\s+/).length;
+    // ko'z oldida yozish: jami ~60 soniyadan oshmasin
+    const delay = typing === false ? 0 : Math.max(8, Math.min(70, Math.round(60000 / Math.max(words, 1))));
+    const safe = String(name || title || "ARES hujjat").replace(/[\\/:*?"<>|\r\n]+/g, " ").trim().slice(0, 80) || "ARES hujjat";
+    const doc = Buffer.from(JSON.stringify({ title: String(title || ""), paragraphs: paras, name: safe, delay }), "utf8").toString("base64");
+    if (DRY) return { dry: true, words };
+    log(`📝 Word: «${safe}» yozilmoqda (${paras.length} paragraf)…`);
+    const r = await psRun(WORD_PS, { ARES_DOC: doc }, 6 * 60_000);
+    if (r.includes("NOWORD")) throw new Error("Word ham, WPS ham topilmadi (COM orqali ochilmadi)");
+    const m = r.match(/OK\|([^|]*)\|(.+)$/m);
+    if (!m) throw new Error(`Word: ${r.slice(-200)}`);
+    const app = /KWPS|WPS/i.test(m[1]) ? "WPS Writer" : "Microsoft Word";
+    log(`📝 ${app}: saqlandi ${m[2]}`);
+    return { path: m[2].trim(), app, paragraphs: paras.length, words };
+  },
+};
+
 const tgActions = {
   // Chatni kompyuterdagi Telegram'da ochib ko'rsatish (xabar API orqali yuborilgandan keyin)
   async tg_open({ to }) {
@@ -951,7 +1021,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions);
+Object.assign(actions, browserActions, vaultActions, tgActions, wordActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";
