@@ -17,7 +17,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { spawn, execFile } = require("node:child_process");
 
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -47,10 +47,19 @@ function log(...a) {
 
 // ---------------------------------------------------------------- bitta nusxa
 const LOCK = path.join(DIR, "agent.lock");
+// Kompyuter yongan vaqt (daqiqa aniqligida) — qayta yongandan keyin eski qulf hisobga olinmaydi
+const BOOT = Math.round((Date.now() - os.uptime() * 1000) / 60000);
 function singleInstance() {
+  fs.mkdirSync(DIR, { recursive: true });
   try {
-    const pid = Number(fs.readFileSync(LOCK, "utf8"));
-    if (pid && pid !== process.pid) {
+    // qulf: {"pid":…, "boot":…}. Kompyuter qayta yonsa Windows eski PID'ni boshqa dasturga berishi mumkin —
+    // shuning uchun faqat shu yonishdagi qulf haqiqiy hisoblanadi (eski versiyadagi raqamli qulf — eskirgan)
+    let lk = {};
+    try {
+      lk = JSON.parse(fs.readFileSync(LOCK, "utf8"));
+    } catch {}
+    const pid = Number(lk && lk.pid);
+    if (pid && pid !== process.pid && Math.abs(Number(lk.boot) - BOOT) <= 2) {
       try {
         process.kill(pid, 0);
         if (!HIDDEN) console.log("ARES Agent allaqachon ishlayapti. Bu oynani yopishingiz mumkin.");
@@ -58,10 +67,10 @@ function singleInstance() {
       } catch {}
     }
   } catch {}
-  fs.writeFileSync(LOCK, String(process.pid));
+  fs.writeFileSync(LOCK, JSON.stringify({ pid: process.pid, boot: BOOT }));
   process.on("exit", () => {
     try {
-      if (Number(fs.readFileSync(LOCK, "utf8")) === process.pid) fs.unlinkSync(LOCK);
+      if (JSON.parse(fs.readFileSync(LOCK, "utf8")).pid === process.pid) fs.unlinkSync(LOCK);
     } catch {}
   });
 }
@@ -149,9 +158,27 @@ function startupFile() {
 async function offerAutostart() {
   const isExe = path.basename(process.execPath).toLowerCase() !== "node.exe" && path.basename(process.execPath).toLowerCase() !== "node";
   if (!WIN || !isExe || HIDDEN) return;
-  if (fs.existsSync(startupFile())) return;
+  const dstExe = path.join(process.env.LOCALAPPDATA || DIR, "ARES", "ares-agent.exe");
+  if (fs.existsSync(startupFile()) && fs.existsSync(dstExe)) {
+    // yangi versiya Yuklanmalar'dan ochilsa — avtomatik ishga tushadigan nusxani ham yangilaymiz
+    if (path.resolve(dstExe).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) {
+      try {
+        fs.copyFileSync(process.execPath, dstExe);
+        log(`Avtomatik ishga tushadigan nusxa yangilandi (${VERSION}).`);
+      } catch (e) {
+        log("Nusxani yangilab bo'lmadi:", e.message);
+      }
+    }
+    return;
+  }
+  if (conf && conf.autostart === false && !ARGS.includes("--autostart")) return;
   const a = (await ask("  Windows yonganda ARES Agent o'zi (yashirin) ishga tushsinmi? [H/y]: ")).toLowerCase();
-  if (a && !["h", "ha", "y", "yes", "д", "да"].includes(a)) return;
+  if (a && !["h", "ha", "y", "yes", "д", "да"].includes(a)) {
+    if (conf) writeConf({ ...conf, autostart: false });
+    console.log("  Keyin yoqish uchun: ares-agent.exe --autostart\n");
+    return;
+  }
+  if (conf) writeConf({ ...conf, autostart: true });
   try {
     // dastur doimiy joyga ko'chiriladi (Yuklanmalar tozalansa ham ishlasin)
     const dst = path.join(process.env.LOCALAPPDATA || DIR, "ARES", "ares-agent.exe");
@@ -394,8 +421,8 @@ async function main() {
       if (!HIDDEN) await ask("Enter…");
       process.exit(1);
     }
-    await offerAutostart();
   }
+  await offerAutostart();
   if (!HIDDEN) console.log(`  ARES Agent ${VERSION} · ${conf.name} · ${conf.server}\n  Bu oyna ochiq tursa — ARES kompyuteringizda buyruq bajara oladi.\n`);
   connect();
 }

@@ -43,7 +43,8 @@ async function statusText() {
   const line = info
     ? `🟢 <b>Onlayn:</b> ${esc(String(info.device))}${info.os ? ` · ${esc(String(info.os))}` : ""}`
     : devs.length
-      ? `⚪ <b>Oflayn</b> — kompyuterda ARES Agent ishlamayapti (yoki kompyuter o'chiq).`
+      ? `⚪ <b>Oflayn</b> — kompyuterda ARES Agent ishlamayapti (yoki kompyuter o'chiq).\n` +
+        `Yoqish: kompyuterda <b>ares-agent.exe</b> ni oching (Yuklanmalar papkasida). Eng yangi versiyani yuklasangiz, Windows yonganda o'zi ishga tushadigan bo'ladi.`
       : `⚪ Hali kompyuter ulanmagan.`;
   return (
     `💻 <b>Kompyuter agenti</b>\n${line}\nUlangan qurilmalar: ${devs.length}\n\n` +
