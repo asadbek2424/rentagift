@@ -8,7 +8,7 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, type BrowserSnap } from "../pc/actions.js";
 import { recentChat, sendAsOwner, showChatOnPc, type ChatLine } from "../pc/tgsend.js";
 import { untrusted } from "../security.js";
 import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, type FixKind } from "../pc/diag.js";
@@ -394,7 +394,39 @@ export function createPcServer(workspace: string) {
         async ({ name, id, device }) => {
           try {
             const r = await pcAppInstall({ name, id }, device);
+            if (r.ambiguous)
+              return ok(
+                `«${r.query}» bo'yicha bir nechta dastur topildi — qaysi birini o'rnatay? (id'ni pc_app_install ga bering):\n` +
+                  (r.choices ?? []).map((c) => `• ${c.name} — \`${c.id}\``).join("\n")
+              );
             return ok(`📥 ${r.note}${r.device ? ` («${r.device}»)` : ""}: ${r.installed}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_app_list",
+        "Egasining kompyuterida O'RNATILGAN dasturlar ro'yxati (ixtiyoriy qidiruv so'zi bilan). \"qanday dasturlar bor\", \"o'rnatilganmi X\".",
+        { query: z.string().max(60).optional(), device: DEV },
+        async ({ query, device }) => {
+          try {
+            const r = await pcAppList(query, device);
+            return ok(r.results.length ? `📦 ${r.count} ta:\n${r.results.map((x) => `• ${x.name} — \`${x.id}\`${x.version ? ` (${x.version})` : ""}`).join("\n")}` : "Topilmadi.");
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_app_upgrade",
+        "Dasturlarni yangilash (winget). all:true — hammasini yangilash; id/name — bittasini; bo'sh — yangilanish bor dasturlar ro'yxati.",
+        { id: z.string().max(120).optional(), name: z.string().max(100).optional(), all: z.boolean().optional(), device: DEV },
+        async ({ id, name, all, device }) => {
+          try {
+            const r = await pcAppUpgrade({ id, name, all }, device);
+            if (r.available) return ok(r.available.length ? `⬆️ Yangilanish bor:\n${r.available.map((x) => `• ${x.name} — \`${x.id}\` ${x.version ?? ""}`).join("\n")}` : "Hamma dastur eng yangi.");
+            return ok(`⬆️ ${r.note}${r.device ? ` («${r.device}»)` : ""}${r.upgraded && r.upgraded !== "all" ? `: ${r.upgraded}` : ""}`);
           } catch (e) {
             return fail(e);
           }

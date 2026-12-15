@@ -181,10 +181,22 @@ export async function pcAppSearch(query: string, device?: string | null) {
   needAgent(X_MIN, "dastur qidirish", device);
   return pcCommand<{ query: string; results: { name: string; id: string }[] }>("app_search", { query }, 70_000, device);
 }
+type AppChoice = { name: string; id: string; version?: string };
 export async function pcAppInstall(o: { name?: string; id?: string }, device?: string | null) {
   needAgent(X_MIN, "dastur o'rnatish", device);
-  const r = await pcCommand<{ installed: string; note: string }>("app_install", o, 16 * 60_000, device);
+  const r = await pcCommand<{ installed?: string; id?: string; note?: string; ambiguous?: boolean; query?: string; choices?: AppChoice[] }>("app_install", o, 16 * 60_000, device);
+  if (r.ambiguous) return { ...r, device: pcTargetName(device) ?? "" };
   void emitEvent("task_done", "pc", "core", `📥 O'rnatildi: ${r.installed}`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcAppList(query: string | undefined, device?: string | null) {
+  needAgent("1.5.6", "o'rnatilgan dasturlar", device);
+  return pcCommand<{ count: number; results: AppChoice[] }>("app_list", { query }, 100_000, device);
+}
+export async function pcAppUpgrade(o: { id?: string; name?: string; all?: boolean }, device?: string | null) {
+  needAgent("1.5.6", "dasturni yangilash", device);
+  const r = await pcCommand<{ upgraded?: string; note?: string; available?: AppChoice[] }>("app_upgrade", o, (o.all ? 30 : 15) * 60_000, device);
+  if (r.upgraded) void emitEvent("task_done", "pc", "core", `⬆️ Yangilandi: ${r.upgraded}`, undefined, "agent:pc", { status: "ok" });
   return { ...r, device: pcTargetName(device) ?? "" };
 }
 export async function pcAppUninstall(o: { name?: string; id?: string }, device?: string | null) {

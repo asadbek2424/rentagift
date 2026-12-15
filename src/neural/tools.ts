@@ -187,6 +187,8 @@ const PC: [string, string, string, string][] = [
   ["pc_app_install", "Dastur o'rnatish", "winget orqali dastur o'rnatish", "begona kompyuterda UAC so'rashi mumkin"],
   ["pc_app_search", "Dastur qidirish", "winget'da dastur nomi/id topish", "faqat o'qish"],
   ["pc_app_uninstall", "Dastur o'chirish", "winget orqali dasturni o'chirish", "egasi aniq so'raganida"],
+  ["pc_app_list", "O'rnatilganlar", "Kompyuterdagi dasturlar ro'yxati", "faqat o'qish"],
+  ["pc_app_upgrade", "Yangilash", "Dasturlarni yangilash (bittasi yoki hammasi)", "winget"],
   ["pc_proc_list", "Jarayonlar", "Ishlayotgan dasturlar ro'yxati", "faqat o'qish"],
   ["pc_proc_kill", "Dasturni yopish", "Qotgan/kerakmas dasturni yopish", "tizim jarayonlari himoyalangan"],
   ["pc_file_search", "Fayl qidirish", "Faylni nomi bo'yicha topish", "faqat o'qish; foydalanuvchi papkalari"],

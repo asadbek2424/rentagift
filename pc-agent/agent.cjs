@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.5.5";
+const VERSION = "1.5.6";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1355,6 +1355,90 @@ function psSpawn(script) {
   p.unref();
 }
 
+// winget: ishonchli yo'l topish, toza o'qish, jadvalni ustun chegaralari bo'yicha ajratish
+let _wingetPath;
+function wingetExe() {
+  if (_wingetPath !== undefined) return _wingetPath;
+  _wingetPath = null;
+  try {
+    execFileSync("winget.exe", ["--version"], { timeout: 10_000, windowsHide: true });
+    _wingetPath = "winget.exe";
+    return _wingetPath;
+  } catch {}
+  const alias = path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WindowsApps", "winget.exe");
+  if (alias && fs.existsSync(alias)) {
+    _wingetPath = alias;
+    return _wingetPath;
+  }
+  try {
+    const base = path.join(process.env.ProgramFiles || "C:\\Program Files", "WindowsApps");
+    const pkg = fs.readdirSync(base).filter((d) => /^Microsoft\.DesktopAppInstaller_.*_x64_/i.test(d)).sort().pop();
+    if (pkg) {
+      const p = path.join(base, pkg, "winget.exe");
+      if (fs.existsSync(p)) _wingetPath = p;
+    }
+  } catch {}
+  return _wingetPath;
+}
+function wingetRun(args, timeout = 90_000) {
+  const exe = wingetExe();
+  if (!exe) return Promise.resolve({ code: -1, out: "", missing: true });
+  return exec(exe, args, timeout);
+}
+// progress/ANSI/CR belgilarini tozalash
+function clean(s) {
+  return String(s || "")
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+    .replace(/\x1b[()][AB012]/g, "")
+    .replace(/[\x08]/g, "")
+    .split(/\n/)
+    .map((l) => {
+      const parts = l.split(/\r/); // progress qayta chizilishini oxirgi holatiga keltiramiz
+      return parts[parts.length - 1].replace(/[ \t]+$/, "");
+    })
+    .join("\n");
+}
+// winget jadvalini ajratish (ustun chegaralari "----" qatoridan — til/mahalliylashtirishdan mustaqil)
+function parseWingetTable(out) {
+  const lines = clean(out).split("\n");
+  let si = -1;
+  for (let i = 1; i < lines.length; i++) {
+    if (/-{5,}/.test(lines[i]) && /^[\s-]+$/.test(lines[i])) {
+      si = i;
+      break;
+    }
+  }
+  if (si < 1) return [];
+  const header = lines[si - 1]; // ustun boshlanish joylari — sarlavhadagi 2+ bo'shliqdan (tilga bog'liq emas)
+  const cols = [0];
+  for (let i = 2; i < header.length; i++) if (header[i] !== " " && header[i - 1] === " " && header[i - 2] === " ") cols.push(i);
+  if (cols.length < 2) return [];
+  const cell = (l, a, b) => (l.slice(a, b == null ? l.length : b) || "").trim();
+  const rows = [];
+  for (const l of lines.slice(si + 1)) {
+    if (!l.trim() || /^[\s-]*-{3,}/.test(l)) continue;
+    const name = cell(l, cols[0], cols[1]);
+    const id = cell(l, cols[1], cols[2]);
+    const version = cols[2] != null ? cell(l, cols[2], cols[3]) : "";
+    if (id && /^[A-Za-z0-9][A-Za-z0-9._+-]{1,118}[A-Za-z0-9]$/.test(id) && (id.includes(".") || /^[vV]?\d/.test(version))) rows.push({ name: name || id, id, version });
+  }
+  return rows;
+}
+// nomni aniq paketga aylantirish: aniq mos → bitta → bir nechta bo'lsa tanlov
+async function wingetFind(q) {
+  const r = await wingetRun(["search", q, "--accept-source-agreements", "--source", "winget"], 70_000);
+  if (r.missing) return { id: null };
+  const rows = parseWingetTable(r.out);
+  if (!rows.length) return { id: null };
+  const ql = q.toLowerCase();
+  const exact = rows.find((x) => x.id.toLowerCase() === ql) || rows.find((x) => x.name.toLowerCase() === ql);
+  if (exact) return { id: exact.id, name: exact.name };
+  if (rows.length === 1) return { id: rows[0].id, name: rows[0].name };
+  const strong = rows.filter((x) => x.name.toLowerCase().startsWith(ql) || x.id.toLowerCase().split(".").includes(ql));
+  if (strong.length === 1) return { id: strong[0].id, name: strong[0].name };
+  return { ambiguous: true, choices: rows.slice(0, 6) };
+}
+
 const PROTECTED_PROC = /^(system|idle|csrss|wininit|winlogon|services|lsass|smss|dwm|fontdrvhost|registry|memcompression|memory compression|svchost|ares-agent|node)$/i;
 const PROC_LIST_PS = String.raw`
 $ErrorActionPreference='SilentlyContinue'
@@ -1366,51 +1450,103 @@ $top  = Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -Firs
 const MEDIA_VK = { volup: 0xAF, voldown: 0xAE, mute: 0xAD, playpause: 0xB3, play: 0xB3, pause: 0xB3, next: 0xB0, prev: 0xB1, stop: 0xB2 };
 
 const extraActions = {
-  // ---- winget: dastur o'rnatish/o'chirish/qidirish
+  // ---- winget: dastur o'rnatish/o'chirish/qidirish/yangilash (ishonchli)
   async app_search({ query }) {
     if (!WIN) throw new Error("Faqat Windows'da");
     const q = String(query || "").trim();
     if (!q) throw new Error("Nimani qidiray?");
     if (DRY) return { query: q, dry: true };
-    const r = await exec("winget", ["search", q, "--accept-source-agreements", "--source", "winget"], 60_000);
+    const r = await wingetRun(["search", q, "--accept-source-agreements", "--source", "winget"], 70_000);
     if (r.missing) throw new Error("winget yo'q (Windows eski bo'lishi mumkin). App Installer'ni Microsoft Store'dan o'rnating.");
-    const lines = r.out.split(/\r?\n/);
-    const sep = lines.findIndex((l) => /^-{3,}/.test(l));
-    const rows = (sep >= 0 ? lines.slice(sep + 1) : lines)
-      .filter((l) => l.trim() && !/^\s*$/.test(l))
-      .slice(0, 12)
-      .map((l) => {
-        const cols = l.trim().split(/\s{2,}/);
-        return { name: cols[0] || l.trim(), id: cols[1] || "" };
-      })
-      .filter((x) => x.id);
-    return { query: q, results: rows };
+    return { query: q, results: parseWingetTable(r.out).slice(0, 15) };
   },
   async app_install({ name, id }) {
     if (!WIN) throw new Error("Faqat Windows'da");
-    const target = id ? ["--id", String(id), "-e"] : [String(name || "").trim()];
-    if (!target[0]) throw new Error("Qaysi dastur?");
-    if (DRY) return { install: id || name, dry: true };
-    log(`📥 Dastur o'rnatilmoqda: ${id || name}…`);
-    const r = await exec("winget", ["install", ...target, "--accept-package-agreements", "--accept-source-agreements", "--source", "winget", "--silent", "--disable-interactivity"], 15 * 60_000);
-    if (r.missing) throw new Error("winget yo'q (App Installer'ni Microsoft Store'dan o'rnating).");
-    const tail = r.out.split(/\r?\n/).filter((l) => l.trim()).slice(-3).join(" ").slice(0, 200);
-    if (r.code !== 0 && !/already installed|installed successfully|muvaffaqiyat/i.test(r.out))
-      throw new Error(`O'rnatilmadi: ${tail || "winget xatosi"}${/elevat|admin|0x80073cf|zarur/i.test(r.out) ? " (kompyuterda administrator ruxsati kerak bo'lishi mumkin)" : ""}`);
-    log(`📥 O'rnatildi: ${id || name}`);
-    return { installed: id || name, note: /already installed/i.test(r.out) ? "Allaqachon o'rnatilgan edi" : "O'rnatildi" };
+    if (!wingetExe()) throw new Error("winget yo'q — App Installer'ni Microsoft Store'dan o'rnating.");
+    let pkgId = id ? String(id).trim() : null;
+    let label = pkgId;
+    if (!pkgId) {
+      const q = String(name || "").trim();
+      if (!q) throw new Error("Qaysi dastur?");
+      const f = await wingetFind(q);
+      if (f.ambiguous) return { ambiguous: true, query: q, choices: f.choices };
+      if (!f.id) throw new Error(`«${q}» nomli dastur topilmadi. Boshqacha nom bilan sinab ko'ring.`);
+      pkgId = f.id;
+      label = `${f.name} (${f.id})`;
+    }
+    if (DRY) return { install: pkgId, dry: true };
+    log(`📥 O'rnatilmoqda: ${label || pkgId}…`);
+    const r = await wingetRun(
+      ["install", "--id", pkgId, "-e", "--accept-package-agreements", "--accept-source-agreements", "--source", "winget", "--silent", "--disable-interactivity"],
+      15 * 60_000
+    );
+    const out = clean(r.out);
+    const okT = /successfully installed|already installed|muvaffaqiyat/i.test(out);
+    if (r.code !== 0 && !okT) {
+      if (/no package found|no applicable|topilmadi/i.test(out)) throw new Error(`«${label || pkgId}» topilmadi.`);
+      if (/elevat|administrator|requires elevation|0x80073CF|0x80073D01/i.test(out) || r.code === 1603)
+        throw new Error(`«${label || pkgId}»: administrator ruxsati kerak — kompyuterda chiqqan oynada «Ha» bosing.`);
+      if (/hash|mismatch|download/i.test(out)) throw new Error(`«${label || pkgId}»: yuklab bo'lmadi (internet yoki manba muammosi).`);
+      throw new Error(`O'rnatilmadi: ${out.split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 200)}`);
+    }
+    const already = /already installed/i.test(out);
+    const reboot = /restart|reboot|qayta ishga tushir/i.test(out);
+    log(`📥 ${already ? "Allaqachon bor" : "O'rnatildi"}: ${label || pkgId}`);
+    return { installed: label || pkgId, id: pkgId, note: already ? "Allaqachon o'rnatilgan edi" : reboot ? "O'rnatildi — kompyuterni qayta ishga tushirish kerak" : "O'rnatildi" };
   },
   async app_uninstall({ name, id }) {
     if (!WIN) throw new Error("Faqat Windows'da");
-    const target = id ? ["--id", String(id), "-e"] : [String(name || "").trim()];
+    if (!wingetExe()) throw new Error("winget yo'q.");
+    const target = id ? ["--id", String(id).trim(), "-e"] : [String(name || "").trim()];
     if (!target[0]) throw new Error("Qaysi dastur?");
     if (DRY) return { uninstall: id || name, dry: true };
-    log(`🗑 Dastur o'chirilmoqda: ${id || name}…`);
-    const r = await exec("winget", ["uninstall", ...target, "--accept-source-agreements", "--silent", "--disable-interactivity"], 10 * 60_000);
-    if (r.missing) throw new Error("winget yo'q.");
-    const tail = r.out.split(/\r?\n/).filter((l) => l.trim()).slice(-3).join(" ").slice(0, 200);
-    if (r.code !== 0 && !/successfully|muvaffaqiyat/i.test(r.out)) throw new Error(`O'chirilmadi: ${tail || "topilmadi"}`);
+    log(`🗑 O'chirilmoqda: ${id || name}…`);
+    const r = await wingetRun(["uninstall", ...target, "--accept-source-agreements", "--silent", "--disable-interactivity"], 10 * 60_000);
+    const out = clean(r.out);
+    if (r.code !== 0 && !/successfully|muvaffaqiyat/i.test(out)) {
+      if (/no installed package|no package found|topilmadi/i.test(out)) throw new Error(`«${id || name}» o'rnatilmagan (topilmadi).`);
+      if (/multiple/i.test(out)) throw new Error(`«${id || name}» bir nechta dasturga mos keldi — aniq id bering (pc_app_list bilan toping).`);
+      if (/elevat|administrator|0x80073CF/i.test(out)) throw new Error(`«${id || name}»: administrator ruxsati kerak — kompyuterdagi oynada «Ha» bosing.`);
+      throw new Error(`O'chirilmadi: ${out.split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 200)}`);
+    }
     return { uninstalled: id || name };
+  },
+  // O'rnatilgan dasturlar ro'yxati (ixtiyoriy qidiruv bilan)
+  async app_list({ query }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (!wingetExe()) throw new Error("winget yo'q.");
+    if (DRY) return { dry: true };
+    const args = ["list", "--accept-source-agreements"];
+    if (String(query || "").trim()) args.push(String(query).trim());
+    const r = await wingetRun(args, 90_000);
+    let rows = parseWingetTable(r.out);
+    if (String(query || "").trim()) {
+      const ql = String(query).trim().toLowerCase();
+      rows = rows.filter((x) => x.name.toLowerCase().includes(ql) || x.id.toLowerCase().includes(ql));
+    }
+    return { count: rows.length, results: rows.slice(0, 60) };
+  },
+  // Yangilanish bor dasturlar, bittasini yoki hammasini yangilash
+  async app_upgrade({ id, name, all }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (!wingetExe()) throw new Error("winget yo'q.");
+    if (DRY) return { dry: true, all: !!all };
+    if (all) {
+      log("⬆️ Barcha dasturlar yangilanmoqda…");
+      const r = await wingetRun(["upgrade", "--all", "--accept-package-agreements", "--accept-source-agreements", "--silent", "--disable-interactivity"], 30 * 60_000);
+      return { upgraded: "all", note: clean(r.out).split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 200) || "Tayyor" };
+    }
+    if (id || name) {
+      const target = id ? ["--id", String(id).trim(), "-e"] : [String(name).trim()];
+      log(`⬆️ Yangilanmoqda: ${id || name}…`);
+      const r = await wingetRun(["upgrade", ...target, "--accept-package-agreements", "--accept-source-agreements", "--silent", "--disable-interactivity"], 15 * 60_000);
+      const out = clean(r.out);
+      if (r.code !== 0 && !/successfully|no applicable|already|muvaffaqiyat/i.test(out)) throw new Error(`Yangilanmadi: ${out.split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 200)}`);
+      return { upgraded: id || name, note: /no applicable|already/i.test(out) ? "Allaqachon eng yangi" : "Yangilandi" };
+    }
+    // ro'yxat: qaysi dasturlarga yangilanish bor
+    const r = await wingetRun(["upgrade", "--accept-source-agreements"], 90_000);
+    return { available: parseWingetTable(r.out).slice(0, 40) };
   },
   // ---- jarayonlar
   async proc_list() {
