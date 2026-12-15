@@ -9,7 +9,7 @@ import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
 import { pcBrowser, pcBrowserLogin, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, type BrowserSnap } from "../pc/actions.js";
-import { sendAsOwner } from "../pc/tgsend.js";
+import { sendAsOwner, showChatOnPc } from "../pc/tgsend.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
 /** Sahifa holati — AI uchun ixcham matn */
@@ -236,14 +236,24 @@ export function createPcServer(workspace: string) {
         "EGASI NOMIDAN Telegram'da xabar yuborish (uning akkauntidan). to: @username, t.me/havola, chat_id yoki kontakt ismi (bazada bitta mos kelsa). " +
           "Avval userbot, keyin Telegram Business orqali yuboradi — Telegram yuborilganini tasdiqlaydi; ikkalasi bo'lmasa kompyuterdagi Telegram Desktop. " +
           "Faqat egasi aniq so'raganda. Natijada 'tasdiqlangan' bo'lmasa — egasiga ekranda tekshirishni ayt. Brauzerda t.me orqali yuborishga URINMA.",
-        { to: z.string().min(2).max(100), text: z.string().min(1).max(4000), device: DEV },
-        async ({ to, text, device }) => {
+        {
+          to: z.string().min(2).max(100),
+          text: z.string().min(1).max(4000),
+          show_on_pc: z
+            .boolean()
+            .optional()
+            .describe("true — yuborgach chatni egasining kompyuteridagi Telegram'da ochib ko'rsatadi. Egasi 'telegramga kirib', 'telegramni och', 'kompyuterda' desa — true."),
+          device: DEV,
+        },
+        async ({ to, text, show_on_pc, device }) => {
           try {
-            const r = await sendAsOwner(to, text, device);
+            let shown = "";
+            // avval chat kompyuterda ochiladi — xabar egasining ko'z oldida paydo bo'ladi
+            const r = await sendAsOwner(to, text, device, show_on_pc ? async (x) => void (shown = `\n${await showChatOnPc(x.username, device)}`) : undefined);
             return ok(
-              r.verified
+              (r.verified
                 ? `✅ Yuborildi va Telegram tasdiqladi: ${r.to} (${r.via === "userbot" ? "akkauntingiz orqali" : "Telegram Business orqali"})`
-                : `⚠️ ${r.to}: ${r.note}`
+                : `⚠️ ${r.to}: ${r.note}`) + shown
             );
           } catch (e) {
             return fail(e);

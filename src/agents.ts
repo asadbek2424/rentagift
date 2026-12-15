@@ -256,7 +256,8 @@ EGASINING KOMPYUTERI (Windows, ARES Agent orqali) — mcp__pc__*: pc_status, pc_
     Kirish sahifasini ochgach seyf bor-yo'qligini taxmin qilma — pc_browser_login'ni chaqir, natija o'zi aytadi.
     Karta/to'lov ma'lumotlarini kiritmaysan.
   TELEGRAM'DA EGASI NOMIDAN YOZISH — mcp__pc__telegram_send {to, text}: "X ga Y deb yoz", "telegramga kirib X ga yoz" — FAQAT shu tool.
-    to: @username yoki ism (contact_profile bilan aniqlab, @username bo'lsa — uni ber). Natija "tasdiqladi" bo'lsa — yuborilgan; aks holda bor gapni ayt.
+    to: @username yoki ism (contact_profile bilan aniqlab, @username bo'lsa — uni ber).
+    Egasi "telegramga kirib", "telegramni ochib", "kompyuterimda" desa — show_on_pc=true (yuborgach chat kompyuterdagi Telegram'da ochiladi). Natija "tasdiqladi" bo'lsa — yuborilgan; aks holda bor gapni ayt.
     Hech qachon t.me havolasini brauzerda ochib yoki pc_open bilan yuborishga urinma; xato bo'lsa — xatoni egasiga ayt, "yuborildi" dema.
   To'lov, xarid, buyurtma, xabar/post yuborish, biror narsani o'chirish — oxirgi tugmani bosishdan OLDIN egasidan aniq tasdiq ol (egasi kimga va nima yozishni o'zi aniq aytgan bo'lsa — bu tasdiq, qayta so'rama).
   Kompyuter ulanmagan bo'lsa — Telegram'da /kompyuter bilan ulashni ayt. Dastur/skript ishga tushirib bo'lmaydi — so'ralsa, shuni ochiq ayt.

@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.4.4";
+const VERSION = "1.4.5";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -806,7 +806,43 @@ if ([AresTg]::GetForegroundWindow() -ne $h) { if ($old) { Set-Clipboard -Value $
 $w.SendKeys('{ENTER}'); Start-Sleep -Milliseconds 400
 if ($old) { Set-Clipboard -Value $old }
 Write-Output 'OK'`;
+// Telegram Desktop oynasini (chat ochilgan holda) ekranda oldinga chiqarish — hech narsa yozmaydi
+const TG_FRONT_PS = `
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public class AresTgF {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+}
+'@
+$pr = $null
+foreach ($i in 1..10) { $pr = Get-Process Telegram -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($pr) { break }; Start-Sleep -Milliseconds 500 }
+if (-not $pr) { Write-Output 'NOWIN'; exit }
+$h = $pr.MainWindowHandle
+foreach ($i in 1..6) {
+  if ([AresTgF]::IsIconic($h)) { [AresTgF]::ShowWindow($h, 9) | Out-Null } else { [AresTgF]::ShowWindow($h, 5) | Out-Null }
+  [AresTgF]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [AresTgF]::SetForegroundWindow($h) | Out-Null; [AresTgF]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 300
+  if ([AresTgF]::GetForegroundWindow() -eq $h) { Write-Output 'OK'; exit }
+}
+Write-Output 'NOFOCUS'`;
 const tgActions = {
+  // Chatni kompyuterdagi Telegram'da ochib ko'rsatish (xabar API orqali yuborilgandan keyin)
+  async tg_open({ to }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const url = tgTarget(to);
+    if (!url) throw new Error("Qabul qiluvchi: @username, t.me/havola yoki +telefon bo'lsin");
+    if (DRY) return { opened: url, dry: true };
+    await openWithDefault(url);
+    await sleep(1500);
+    const r = await psRun(TG_FRONT_PS);
+    if (r.includes("NOWIN")) throw new Error("Telegram Desktop ochilmadi (o'rnatilmagan bo'lishi mumkin)");
+    log(`💬 Telegram'da chat ochildi: ${to}`);
+    return { opened: String(to), front: r.includes("OK") };
+  },
   async tg_send({ to, text }) {
     if (!WIN) throw new Error("Faqat Windows'da");
     const url = tgTarget(to);

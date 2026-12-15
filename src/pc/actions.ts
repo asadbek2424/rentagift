@@ -111,3 +111,9 @@ export async function pcTelegramSend(to: string, text: string, device?: string |
   void emitEvent("task_done", "pc", "core", `✉️ Telegram: ${to} ga yozildi`, undefined, "agent:pc", { status: "ok" });
   return r;
 }
+
+/** Chatni kompyuterdagi Telegram Desktop'da ochib ko'rsatish (hech narsa yozmaydi) — agent 1.4.5+ */
+export async function pcTelegramOpen(to: string, device?: string | null) {
+  needAgent("1.4.5", "Telegram'da chatni ochish", device);
+  return pcCommand<{ opened: string; front: boolean }>("tg_open", { to }, 40_000, device);
+}

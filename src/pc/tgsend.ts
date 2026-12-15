@@ -11,13 +11,13 @@ import { emitEvent } from "../events.js";
 import { guardOutbound } from "../jarvis/handlers.js";
 import { userbotClient } from "../userbot/userbot.js";
 import { pcOnline } from "./hub.js";
-import { pcTelegramSend } from "./actions.js";
+import { pcTelegramOpen, pcTelegramSend } from "./actions.js";
 
 let bot: Bot | null = null;
 export const setTgSendBot = (b: Bot) => void (bot = b);
 
 type Contact = { chat_id: string; name: string | null; username: string | null };
-export type SendResult = { via: "userbot" | "business" | "desktop"; to: string; verified: boolean; note?: string };
+export type SendResult = { via: "userbot" | "business" | "desktop"; to: string; verified: boolean; note?: string; username?: string | null };
 
 /** Qabul qiluvchini aniqlash: aniq username / chat_id / bitta mos ism. Bir nechta bo'lsa — xato bilan ro'yxat. */
 async function resolve(to: string): Promise<{ contact: Contact | null; username: string | null; chatId: string | null; label: string }> {
@@ -43,12 +43,19 @@ async function resolve(to: string): Promise<{ contact: Contact | null; username:
   throw new Error(`«${to}» topilmadi. @username yoki t.me havolasini ayting.`);
 }
 
-export async function sendAsOwner(to: string, text: string, device?: string | null): Promise<SendResult> {
+export async function sendAsOwner(
+  to: string,
+  text: string,
+  device?: string | null,
+  /** qabul qiluvchi aniqlangach, yuborishdan OLDIN (masalan: chatni kompyuterda ochib qo'yish) */
+  beforeSend?: (r: { username: string | null; label: string }) => Promise<void>
+): Promise<SendResult> {
   const body = text.trim();
   if (!body) throw new Error("Matn bo'sh");
   if (body.length > 4000) throw new Error("Matn juda uzun (4000 belgigacha)");
   if (bot && !(await guardOutbound(bot, body, "egasi nomidan xabar"))) throw new Error("🛡 Bloklandi: matnda maxfiy ma'lumot bor");
   const r = await resolve(to);
+  if (beforeSend) await beforeSend(r).catch(() => {});
   const errors: string[] = [];
 
   // 1) Userbot
@@ -59,7 +66,7 @@ export async function sendAsOwner(to: string, text: string, device?: string | nu
       const m: any = await ub.sendMessage(peer, { message: body });
       if (m?.id) {
         await done(r, body, "userbot");
-        return { via: "userbot", to: r.label, verified: true };
+        return { via: "userbot", to: r.label, verified: true, username: r.username };
       }
       errors.push("userbot: javob yo'q");
     } catch (e: any) {
@@ -74,7 +81,7 @@ export async function sendAsOwner(to: string, text: string, device?: string | nu
       const m = await bot.api.sendMessage(Number(r.chatId), body, { business_connection_id: conn.id });
       if (m?.message_id) {
         await done(r, body, "business", false); // business_message update o'zi yozib qo'yadi
-        return { via: "business", to: r.label, verified: true };
+        return { via: "business", to: r.label, verified: true, username: r.username };
       }
     } catch (e: any) {
       const d = String(e?.description ?? e?.message ?? e);
@@ -97,4 +104,16 @@ export async function sendAsOwner(to: string, text: string, device?: string | nu
 async function done(r: { chatId: string | null; label: string }, text: string, via: string, log = true) {
   if (log && r.chatId) await sql(`INSERT INTO messages (chat_id, direction, text) VALUES ($1,'owner',$2)`, [r.chatId, text]).catch(() => {});
   void emitEvent("task_done", "telegram", "core", `✉️ ${r.label} ga yozildi (${via})`, undefined, "agent:telegram", { status: "ok" });
+}
+
+/** Yuborilgan chatni egasining kompyuteridagi Telegram'da ochib ko'rsatish. Natija — egasiga aytiladigan qisqa izoh. */
+export async function showChatOnPc(username: string | null | undefined, device?: string | null): Promise<string> {
+  if (!username) return "Kompyuterda ochilmadi: bu odamning @username'i yo'q.";
+  if (!pcOnline(device)) return "Kompyuter oflayn — Telegram'da ochib ko'rsatilmadi.";
+  try {
+    const r = await pcTelegramOpen(`@${username}`, device);
+    return r.front ? "💻 Chat kompyuteringizdagi Telegram'da ochildi." : "💻 Chat Telegram'da ochildi (oyna orqada qolgan bo'lishi mumkin).";
+  } catch (e: any) {
+    return `Kompyuterda ochilmadi: ${e?.message ?? e}`;
+  }
 }
