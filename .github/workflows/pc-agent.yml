@@ -59,10 +59,16 @@ jobs:
             gh release create pc-agent --title "ARES Agent (Windows)" --latest=false --notes "Kompyuterni ARES'ga ulash uchun dastur. Telegram: /kompyuter → «Yangi kompyuter ulash»."
           }
           gh release upload pc-agent pc-agent/ares-agent.exe --clobber
-          # avtomatik yangilanish uchun: versiya va SHA-256 (exe'dan KEYIN yuklanadi — agent faqat tayyor exe'ni ko'radi)
+          # kod-faqat yangilanish uchun: xom agent.cjs ni ham chiqaramiz (bir necha yuz KB)
+          Copy-Item pc-agent/agent.cjs agent-code.cjs -Force
+          gh release upload pc-agent agent-code.cjs --clobber
+          # avtomatik yangilanish uchun: versiya va SHA-256 (exe/kod'dan KEYIN yuklanadi — agent faqat tayyorini ko'radi)
           $ver = ((& pc-agent/ares-agent.exe --version) -replace '^ARES Agent\s+', '').Trim()
           $sha = (Get-FileHash pc-agent/ares-agent.exe -Algorithm SHA256).Hash.ToLower()
           $size = (Get-Item pc-agent/ares-agent.exe).Length
-          @{ version = $ver; sha256 = $sha; size = $size; url = "https://github.com/${{ github.repository }}/releases/download/pc-agent/ares-agent.exe" } | ConvertTo-Json | Set-Content -Encoding utf8 version.json
+          $codeSha = (Get-FileHash agent-code.cjs -Algorithm SHA256).Hash.ToLower()
+          $runtime = (Select-String -Path pc-agent/agent.cjs -Pattern '^const RUNTIME = "([^"]+)"').Matches[0].Groups[1].Value
+          $repo = "${{ github.repository }}"
+          @{ version = $ver; sha256 = $sha; size = $size; url = "https://github.com/$repo/releases/download/pc-agent/ares-agent.exe"; code_sha256 = $codeSha; code_url = "https://github.com/$repo/releases/download/pc-agent/agent-code.cjs"; runtime_version = $runtime } | ConvertTo-Json | Set-Content -Encoding utf8 version.json
           Get-Content version.json
           gh release upload pc-agent version.json --clobber

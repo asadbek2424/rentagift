@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.5.7";
+const VERSION = "1.6.0";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -53,6 +53,52 @@ function log(...a) {
 
 // ---------------------------------------------------------------- bitta nusxa
 const LOCK = path.join(DIR, "agent.lock");
+// ---- kod-faqat yangilanish (87 MB o'rniga bir necha KB) ----
+// RUNTIME — exe ichidagi Node+bootstrap versiyasi. Faqat exe qayta qurilganda (Node yangilansa) oshadi.
+// Oddiy o'zgarishlarda exe o'sha qoladi, faqat kichik kod fayli yuklab olinadi.
+const RUNTIME = "2";
+const CODE_DIR = path.join(process.env.LOCALAPPDATA || DIR, "ARES", "code");
+const CODE_FILE = path.join(CODE_DIR, "agent.cjs");
+const CODE_META = path.join(CODE_DIR, "code.json");
+const CODE_TRIES = path.join(CODE_DIR, "tries.json");
+function delHotCode() {
+  for (const f of [CODE_FILE, CODE_META, CODE_TRIES]) {
+    try { fs.unlinkSync(f); } catch {}
+  }
+}
+function clearCodeTries() {
+  try { fs.unlinkSync(CODE_TRIES); } catch {}
+}
+// Yangiroq yuklab olingan kod bo'lsa — SHA tekshirib ishga tushiramiz; buzuq yoki 2 marta qulasa — baked kodga qaytamiz.
+function maybeHotCode() {
+  if (process.env.ARES_CODE) return null; // biz allaqachon hot kodmiz
+  if (!WIN || !IS_EXE) return null; // faqat o'rnatilgan Windows exe
+  let meta;
+  try { meta = JSON.parse(fs.readFileSync(CODE_META, "utf8")); } catch { return null; }
+  if (!meta || !meta.version || !/^[a-f0-9]{64}$/.test(String(meta.sha256))) return null;
+  if (verN(meta.version) <= verN(VERSION)) return null; // baked kod yangiroq yoki teng
+  let buf;
+  try { buf = fs.readFileSync(CODE_FILE); } catch { return null; }
+  if (crypto.createHash("sha256").update(buf).digest("hex") !== String(meta.sha256)) {
+    delHotCode();
+    return null;
+  }
+  let tries = {};
+  try { tries = JSON.parse(fs.readFileSync(CODE_TRIES, "utf8")); } catch {}
+  const count = tries.version === meta.version ? Number(tries.count) || 0 : 0;
+  if (count >= 2) {
+    try { log(`Yangi kod (${meta.version}) beqaror — eski kodga qaytildi.`); } catch {}
+    delHotCode();
+    return null;
+  }
+  try {
+    fs.mkdirSync(CODE_DIR, { recursive: true });
+    fs.writeFileSync(CODE_TRIES, JSON.stringify({ version: meta.version, count: count + 1 }));
+  } catch {}
+  process.env.ARES_CODE = meta.version;
+  process.env.ARES_RUNTIME = RUNTIME;
+  return CODE_FILE;
+}
 // Kompyuter yongan vaqt (daqiqa aniqligida) — qayta yongandan keyin eski qulf hisobga olinmaydi
 const BOOT = Math.round((Date.now() - os.uptime() * 1000) / 60000);
 function singleInstance() {
@@ -1846,9 +1892,36 @@ async function checkUpdate(reason = "tekshiruv") {
     if (!v || !v.version || vnum(v.version) <= vnum(VERSION)) return { current: VERSION, latest: v && v.version, status: "eng yangi versiya" };
     // faqat version.json turgan joyning o'zidan (shu repo, shu reliz) — boshqa manzildan yuklanmaydi
     const base = UPDATE_URL.slice(0, UPDATE_URL.lastIndexOf("/") + 1);
+    // KOD-FAQAT yangilanish: exe (runtime) yetarli bo'lsa — faqat kichik kod faylini yuklaymiz (87 MB emas)
+    const exeRuntime = Number(process.env.ARES_RUNTIME || RUNTIME) || 0;
+    const needRuntime = v.runtime_version && Number(v.runtime_version) > exeRuntime;
+    if (v.code_url && /^[a-f0-9]{64}$/.test(String(v.code_sha256)) && !needRuntime) {
+      if (!String(v.code_url).startsWith(base) || /[?#]|\.\./.test(String(v.code_url).slice(base.length))) throw new Error("Noto'g'ri kod manzili");
+      log(`⬆️ Yangi kod ${v.version} (hozirgi ${VERSION}) — yuklanmoqda… (${reason}, kichik)`);
+      const cd = await fetch(v.code_url, { signal: AbortSignal.timeout(2 * 60000) });
+      if (!cd.ok) throw new Error(`Kod yuklab bo'lmadi: ${cd.status}`);
+      const cbuf = Buffer.from(await cd.arrayBuffer());
+      if (crypto.createHash("sha256").update(cbuf).digest("hex") !== String(v.code_sha256)) throw new Error("Kod buzilgan (SHA mos emas)");
+      // sintaksisni tekshiramiz — buzuq kod saqlanmasin
+      try {
+        new (require("node:vm").Script)(cbuf.toString("utf8"), { filename: "agent.cjs" });
+      } catch (e) {
+        throw new Error("Yangi kod sintaksis xatosi: " + e.message);
+      }
+      fs.mkdirSync(CODE_DIR, { recursive: true });
+      fs.writeFileSync(CODE_FILE, cbuf);
+      fs.writeFileSync(CODE_META, JSON.stringify({ version: v.version, sha256: v.code_sha256, runtime: exeRuntime }));
+      clearCodeTries();
+      log(`✓ Kod ${v.version} saqlandi — qayta ishga tushyapman… (kichik yangilanish)`);
+      const t = WIN && IS_EXE && fs.existsSync(autoExe()) ? autoExe() : process.execPath;
+      const ch = spawn(t, ["--hidden", "--bg", "--wait-pid", String(process.pid)], { detached: true, stdio: "ignore", windowsHide: true });
+      ch.unref();
+      setTimeout(() => process.exit(0), 1500);
+      return { current: VERSION, latest: v.version, status: "yangilandi (kod) — qayta ishga tushmoqda" };
+    }
     if (!String(v.url).startsWith(base) || /[?#]|\.\./.test(String(v.url).slice(base.length))) throw new Error("Noto'g'ri yuklash manzili");
     if (!/^[a-f0-9]{64}$/.test(String(v.sha256))) throw new Error("SHA-256 yo'q");
-    log(`⬆️ Yangi versiya ${v.version} (hozirgi ${VERSION}) — yuklanmoqda… (${reason})`);
+    log(`⬆️ Yangi versiya ${v.version} (hozirgi ${VERSION}) — to'liq yuklanmoqda (87 MB)… (${reason})`);
     const d = await fetch(v.url, { signal: AbortSignal.timeout(10 * 60000) });
     if (!d.ok) throw new Error(`Yuklab bo'lmadi: ${d.status}`);
     const buf = Buffer.from(await d.arrayBuffer());
@@ -1942,6 +2015,7 @@ function connect() {
     if (m.type === "ready") {
       ready = true;
       backoff = 2000;
+      clearCodeTries(); // yangi kod barqaror ishladi — qulash hisoblagichini tozalaymiz
       log(`✓ ARES'ga ulandi${m.name ? ` — bu kompyuter: «${m.name}»` : ""} (${conf.server}). Buyruqlarni kutyapman… (chiqish: oynani yoping)`);
       return;
     }
@@ -2125,4 +2199,23 @@ if (ARGS.includes("--selftest-analyze")) {
       process.exit(secs.length >= 15 && errs.length <= 3 ? 0 : 1);
     })
     .catch((e) => (console.error("Tahlil xatosi:", e.message), process.exit(1)));
-} else main();
+} else bootDelegate();
+
+function bootDelegate() {
+  let hot = null;
+  try {
+    hot = maybeHotCode();
+  } catch (e) {
+    try { log("Hot kod tekshiruvi:", e.message); } catch {}
+  }
+  if (hot) {
+    try {
+      require(hot); // yangi kod o'z main()ini ishga tushiradi
+      return;
+    } catch (e) {
+      try { log("Yangi kod yuklanmadi — eski kodga qaytildi:", e.message); } catch {}
+      try { delHotCode(); } catch {}
+    }
+  }
+  main();
+}
