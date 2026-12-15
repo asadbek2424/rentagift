@@ -62,3 +62,13 @@ export async function listDevices(): Promise<PcDevice[]> {
 export async function revokeDevice(id: number) {
   await sql(`UPDATE pc_devices SET revoked=true WHERE id=$1`, [id]);
 }
+
+/** Kompyuterga nom berish (masalan: Uy, Noutbuk). Takrorlanmas (katta-kichik harf farqsiz). */
+export async function renameDevice(id: number, name: string): Promise<string> {
+  const n = name.replace(/[\u0000-\u001f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 30);
+  if (n.length < 2) throw new Error("Nom kamida 2 harf bo'lsin");
+  const [dup] = await sql<{ id: number }>(`SELECT id FROM pc_devices WHERE NOT revoked AND lower(name)=lower($1) AND id<>$2`, [n, id]);
+  if (dup) throw new Error(`«${n}» nomi band — boshqa nom tanlang`);
+  await sql(`UPDATE pc_devices SET name=$2 WHERE id=$1 AND NOT revoked`, [id, n]);
+  return n;
+}

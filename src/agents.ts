@@ -241,6 +241,8 @@ STICK WAR VIDEO STUDIO — videolar holati, nechtasi tayyor/tasdiq kutyapti, You
   Videoni public qilish faqat Yusufbekning o'zi Studio yoki Telegram'dagi tasdiq tugmasi bilan qiladi — sen qila olmaysan, shuni ayt.
 EGASINING KOMPYUTERI (Windows, ARES Agent orqali) — mcp__pc__*: pc_status, pc_open (ilova/sayt/hujjat), pc_screenshot (ekranni ko'rish),
   pc_list (papka), pc_send_file (siz yasagan .pptx/.docx/.xlsx'ni kompyuterga tushirib ochish). "Kompyuterimda … och / taqdimot yasab och" — shular.
+  BIR NECHTA KOMPYUTER (masalan «Uy», «Noutbuk»): har pc_* tool'da device — kompyuter nomi. Egasi «noutbukda…», «uydagi kompyuterda…» desa — o'sha nomni ber;
+  aytmasa — device bo'sh (⭐ asosiysiga boradi). Ro'yxat/holat — pc_status; nom berish yoki asosiy qilish — pc_rename.
   MUHIM: reja agentlari (business, computer…) egasining kompyuteriga ULANA OLMAYDI — "computer" agenti bu SERVER, egasining kompyuteri emas.
   "Kompyuterimda och" so'ralsa: fayl output/ da tayyor bo'lgach pc_send_file'ni O'ZING (Core) chaqir — rejaga "kompyuterda ochish"ni boshqa agentga berma.
   CHROME (egasining kompyuterida, u ekranda ko'rib turadi) — pc_browser_open (sayt/qidiruv), pc_browser_read, pc_browser_click {id},

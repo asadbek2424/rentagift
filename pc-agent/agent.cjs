@@ -8,16 +8,19 @@
  *
  * Ishga tushirish:  ares-agent.exe            (birinchi marta — ulash kalitini so'raydi)
  *                   ares-agent.exe --reset    (ulanishni o'chirib, qaytadan ulash)
- *                   ares-agent.exe --hidden   (Windows yonganda yashirin rejim)
+ *                   ares-agent.exe --hidden   (Windows yonganda yashirin rejim — o'zini oynasiz qayta ishga tushiradi)
+ *                   ares-agent.exe --autostart / --no-autostart
+ * Avtomatik ishga tushish: HKCU\...\CurrentVersion\Run "ARES Agent" (1.2.0 dan; eski Startup .vbs o'chiriladi —
+ * antivirus yashirin VBS ishga tushirgichni troyan deb belgilashi mumkin edi).
  */
 "use strict";
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
-const { spawn, execFile } = require("node:child_process");
+const { spawn, execFile, execFileSync } = require("node:child_process");
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -62,8 +65,8 @@ function singleInstance() {
     if (pid && pid !== process.pid && Math.abs(Number(lk.boot) - BOOT) <= 2) {
       try {
         process.kill(pid, 0);
-        if (!HIDDEN) console.log("ARES Agent allaqachon ishlayapti. Bu oynani yopishingiz mumkin.");
-        process.exit(0);
+        if (HIDDEN) process.exit(0);
+        return pid; // interaktiv: main() so'raydi — eskisini almashtiraymi?
       } catch {}
     }
   } catch {}
@@ -152,41 +155,87 @@ async function pair(keyArg) {
 }
 
 // ---------------------------------------------------------------- avtomatik ishga tushish
-function startupFile() {
-  return path.join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "ARES Agent.vbs");
+const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const RUN_NAME = "ARES Agent";
+const IS_EXE = !/^node(\.exe)?$/i.test(path.basename(process.execPath));
+const autoExe = () => path.join(process.env.LOCALAPPDATA || DIR, "ARES", "ares-agent.exe");
+/** 1.1.0 gacha ishlatilgan Startup\ARES Agent.vbs (endi ishlatilmaydi) */
+const legacyVbs = () => path.join(process.env.APPDATA || "", "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "ARES Agent.vbs");
+function regHas() {
+  try {
+    execFileSync("reg.exe", ["query", RUN_KEY, "/v", RUN_NAME], { stdio: "ignore", windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
+function regSet(exe) {
+  execFileSync("reg.exe", ["add", RUN_KEY, "/v", RUN_NAME, "/t", "REG_SZ", "/d", `"${exe}" --hidden`, "/f"], { stdio: "ignore", windowsHide: true });
+}
+function regDel() {
+  try {
+    execFileSync("reg.exe", ["delete", RUN_KEY, "/v", RUN_NAME, "/f"], { stdio: "ignore", windowsHide: true });
+  } catch {}
+}
+function installCopy() {
+  const dst = autoExe();
+  fs.mkdirSync(path.dirname(dst), { recursive: true });
+  if (path.resolve(dst).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) fs.copyFileSync(process.execPath, dst);
+  return dst;
+}
+
 async function offerAutostart() {
-  const isExe = path.basename(process.execPath).toLowerCase() !== "node.exe" && path.basename(process.execPath).toLowerCase() !== "node";
-  if (!WIN || !isExe || HIDDEN) return;
-  const dstExe = path.join(process.env.LOCALAPPDATA || DIR, "ARES", "ares-agent.exe");
-  if (fs.existsSync(startupFile()) && fs.existsSync(dstExe)) {
-    // yangi versiya Yuklanmalar'dan ochilsa — avtomatik ishga tushadigan nusxani ham yangilaymiz
-    if (path.resolve(dstExe).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) {
+  if (!WIN || !IS_EXE || DRY) return;
+  // eski VBS ishga tushirgichni olib tashlaymiz
+  let hadLegacy = false;
+  try {
+    if (fs.existsSync(legacyVbs())) {
+      fs.unlinkSync(legacyVbs());
+      hadLegacy = true;
+      log("Eski Startup VBS ishga tushirgich o'chirildi (endi registr orqali).");
+    }
+  } catch {}
+  if (ARGS.includes("--no-autostart")) {
+    regDel();
+    if (conf) writeConf({ ...conf, autostart: false });
+    return log("Avtomatik ishga tushish o'chirildi.");
+  }
+  const wanted = hadLegacy || (conf && conf.autostart === true) || ARGS.includes("--autostart");
+  if (HIDDEN) {
+    // yashirin rejimda savol yo'q: oldin rozi bo'lingan bo'lsa — registrni tiklaymiz
+    if (wanted && fs.existsSync(autoExe()) && !regHas()) {
       try {
-        fs.copyFileSync(process.execPath, dstExe);
-        log(`Avtomatik ishga tushadigan nusxa yangilandi (${VERSION}).`);
-      } catch (e) {
-        log("Nusxani yangilab bo'lmadi:", e.message);
-      }
+        regSet(autoExe());
+      } catch {}
     }
     return;
   }
-  if (conf && conf.autostart === false && !ARGS.includes("--autostart")) return;
-  const a = (await ask("  Windows yonganda ARES Agent o'zi (yashirin) ishga tushsinmi? [H/y]: ")).toLowerCase();
-  if (a && !["h", "ha", "y", "yes", "д", "да"].includes(a)) {
-    if (conf) writeConf({ ...conf, autostart: false });
-    console.log("  Keyin yoqish uchun: ares-agent.exe --autostart\n");
+  if (regHas() && fs.existsSync(autoExe())) {
+    // yangi versiya Yuklanmalar'dan ochilsa — avtomatik nusxani ham yangilaymiz
+    try {
+      if (path.resolve(autoExe()).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) {
+        installCopy();
+        log(`Avtomatik ishga tushadigan nusxa yangilandi (${VERSION}).`);
+      }
+    } catch (e) {
+      log("Nusxani yangilab bo'lmadi:", e.message);
+    }
     return;
   }
-  if (conf) writeConf({ ...conf, autostart: true });
+  if (!wanted) {
+    if (conf && conf.autostart === false) return;
+    const a = (await ask("  Windows yonganda ARES Agent o'zi (yashirin) ishga tushsinmi? [H/y]: ")).toLowerCase();
+    if (a && !["h", "ha", "y", "yes", "д", "да"].includes(a)) {
+      if (conf) writeConf({ ...conf, autostart: false });
+      console.log("  Keyin yoqish uchun: ares-agent.exe --autostart\n");
+      return;
+    }
+  }
   try {
-    // dastur doimiy joyga ko'chiriladi (Yuklanmalar tozalansa ham ishlasin)
-    const dst = path.join(process.env.LOCALAPPDATA || DIR, "ARES", "ares-agent.exe");
-    fs.mkdirSync(path.dirname(dst), { recursive: true });
-    if (path.resolve(dst).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) fs.copyFileSync(process.execPath, dst);
-    const vbs = `CreateObject("WScript.Shell").Run """${dst}"" --hidden", 0, False\r\n`;
-    fs.writeFileSync(startupFile(), vbs);
-    console.log(`  ✓ Avtomatik ishga tushish yoqildi (${dst}).\n    O'chirish: ${startupFile()} faylini o'chiring.\n`);
+    const dst = installCopy();
+    regSet(dst);
+    if (conf) writeConf({ ...conf, autostart: true });
+    console.log(`  ✓ Windows yonganda o'zi ishga tushadi (${dst}).\n    O'chirish: ares-agent.exe --no-autostart\n`);
   } catch (e) {
     console.log(`  ✗ Avtomatik ishga tushirishni yoqib bo'lmadi: ${e.message}\n`);
   }
@@ -637,7 +686,7 @@ function connect() {
     if (m.type === "ready") {
       ready = true;
       backoff = 2000;
-      log(`✓ ARES'ga ulandi (${conf.server}). Buyruqlarni kutyapman… (chiqish: oynani yoping)`);
+      log(`✓ ARES'ga ulandi${m.name ? ` — bu kompyuter: «${m.name}»` : ""} (${conf.server}). Buyruqlarni kutyapman… (chiqish: oynani yoping)`);
       return;
     }
     if (m.type === "auth_failed") {
@@ -684,7 +733,33 @@ function connect() {
 }
 
 async function main() {
-  singleInstance();
+  // Windows yonganda (registrdan --hidden): konsol oynasi ko'rinmasligi uchun o'zimizni oynasiz qayta ishga tushiramiz
+  if (HIDDEN && WIN && IS_EXE && !DRY && !ARGS.includes("--bg")) {
+    const c = spawn(process.execPath, [...ARGS, "--bg"], { detached: true, stdio: "ignore", windowsHide: true });
+    c.unref();
+    return setTimeout(() => process.exit(0), 200);
+  }
+  const other = singleInstance();
+  if (other) {
+    const a = (await ask("  ARES Agent allaqachon ishlayapti (orqa fonda). Uni to'xtatib, shu versiyani ishga tushiraymi? [H/y]: ")).toLowerCase();
+    if (a && !["h", "ha", "y", "yes", "д", "да"].includes(a)) process.exit(0);
+    try {
+      process.kill(other);
+    } catch {}
+    for (let i = 0; i < 30; i++) {
+      try {
+        process.kill(other, 0);
+        await sleep(200);
+      } catch {
+        break;
+      }
+    }
+    try {
+      fs.unlinkSync(LOCK);
+    } catch {}
+    singleInstance();
+    log("Eski nusxa to'xtatildi.");
+  }
   if (ARGS.includes("--reset")) {
     try {
       fs.unlinkSync(CONF);

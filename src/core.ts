@@ -17,7 +17,7 @@ import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
 import { stickersServer } from "./tools/stickers.js";
 import { createPcServer } from "./tools/pc.js";
-import { pcOnline } from "./pc/hub.js";
+import { deviceFromText, pcDevices, pcOnline, pcTargetName } from "./pc/hub.js";
 import { pcSendFile } from "./pc/actions.js";
 import { createFileDelivery, type FileSender } from "./tools/files.js";
 import { createRepoServer } from "./mind/repo.js";
@@ -39,17 +39,26 @@ import { autoMemory, relevantBlock, relevantMemory, type MemoryItem } from "./me
 
 export type ToolPhase = "start" | "ok" | "error";
 
-/** "kompyuterimda och", "noutbukda ochib ber", "открой на компьютере" … */
-const wantsOpenOnPc = (t: string) =>
-  /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|компьютер|ноутбук)/i.test(t) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
-/** Egasi ishni o'z kompyuterida (Chrome/ilova) ko'rmoqchi: "chrome'ga kirib qidir", "kompyuterimda …" */
-const wantsPcWork = (t: string) => /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|компьютер|ноутбук|chrome|xrom|хром|\bedge\b)/i.test(t);
-const pcHint = () =>
-  pcOnline()
+const PC_WORD = /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|компьютер|ноутбук)/i;
+/** "kompyuterimda och", "noutbukda ochib ber", "uydagida och" (kompyuter nomi bilan) … */
+const wantsOpenOnPc = (t: string) => (PC_WORD.test(t) || Boolean(deviceFromText(t))) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
+/** Egasi ishni o'z kompyuterida (Chrome/ilova) ko'rmoqchi: "chrome'ga kirib qidir", "kompyuterimda …", "noutbukda …" */
+const wantsPcWork = (t: string) => PC_WORD.test(t) || /(chrome|xrom|хром|\bedge\b)/i.test(t) || Boolean(deviceFromText(t));
+/** Buyruqda tilga olingan kompyuter nomi ("noutbukda" → Noutbuk) */
+const pcNamed = (t: string) => deviceFromText(t)?.name ?? null;
+const pcHint = (t: string) => {
+  const devs = pcDevices();
+  const named = pcNamed(t);
+  const list = devs.map((d) => `${d.name}${d.default ? " ⭐asosiy" : ""} (${d.online ? "onlayn" : "oflayn"})`).join(", ") || "yo'q";
+  const target = named ?? null;
+  const on = target ? pcOnline(target) : pcOnline();
+  return on
     ? "[ARES tizim eslatmasi: egasi buni O'Z KOMPYUTERIDA ko'rib turgan holda bajarishni xohlaydi. Saytlar/qidiruv — mcp__pc__pc_browser_* (Chrome uning kompyuterida); " +
-      "ilova/hujjat — pc_open / pc_send_file. Serverdagi browser/research agentlariga topshirma. Kompyuter: onlayn.]\n\n"
-    : "[ARES tizim eslatmasi: egasi buni o'z kompyuterida bajarishni xohlaydi, lekin kompyuter HOZIR OFLAYN. Egasiga /kompyuter orqali ARES Agent'ni yoqishni ayt; " +
-      "serverda o'zing bajarib qo'yma — faqat egasi shunga rozi bo'lsa.]\n\n";
+        `ilova/hujjat — pc_open / pc_send_file. Serverdagi browser/research agentlariga topshirma. Kompyuterlar: ${list}.` +
+        (target ? ` Egasi «${target}» kompyuterini aytdi — barcha pc_* chaqiruvlarda device: "${target}" ber.]\n\n` : "]\n\n")
+    : `[ARES tizim eslatmasi: egasi buni o'z kompyuterida bajarishni xohlaydi, lekin ${target ? `«${target}»` : "kompyuter"} HOZIR OFLAYN. Kompyuterlar: ${list}. ` +
+        "Egasiga o'sha kompyuterda ARES Agent'ni yoqishni ayt (/kompyuter); serverda o'zing bajarib qo'yma — faqat egasi shunga rozi bo'lsa.]\n\n";
+};
 const OPENABLE = /\.(pptx?|docx?|xlsx?|pdf|odp|odt|ods|csv|png|jpe?g|mp4|mov|html)$/i;
 
 /** ARES BRAIN rejasi: Core agentlarga topshirishdan oldin tuzadi (mcp__brain__plan) */
@@ -163,8 +172,10 @@ export function createCore(bot: Bot, workspace: string) {
             }
             void emitEvent("plan", "core", "core", `Reja: ${plan.goal} — ${planText(plan)}`, undefined, undefined, { taskId: coreTask, flowId });
             await sink.onPlan?.(plan);
-            if (wantsOpenOnPc(prompt))
-              await sink.onNotice?.(pcOnline() ? "💻 Tayyor bo'lgach fayl kompyuteringizda ochiladi" : "💻 Kompyuter ulanmagan — fayl Telegram'ga yuboriladi (ulash: /kompyuter)");
+            if (wantsOpenOnPc(prompt)) {
+              const tn = pcTargetName(pcNamed(prompt));
+              await sink.onNotice?.(tn ? `💻 Tayyor bo'lgach fayl «${tn}» kompyuterida ochiladi` : "💻 Kompyuter ulanmagan — fayl Telegram'ga yuboriladi (ulash: /kompyuter)");
+            }
             const pcNote = wantsOpenOnPc(prompt)
               ? " OXIRGI QADAM (sen, Core): tayyor faylni mcp__pc__pc_send_file bilan egasining kompyuteriga yuborib och — 'computer' agenti serverda ishlaydi, kompyuterga ulana olmaydi."
               : "";
@@ -446,7 +457,7 @@ export function createCore(bot: Bot, workspace: string) {
         return issues;
       };
 
-      await runPass(wantsPcWork(prompt) ? pcHint() + prompt : prompt, 1);
+      await runPass(wantsPcWork(prompt) ? pcHint(prompt) + prompt : prompt, 1);
       if (plan && !failedMsg && !abort.signal.aborted) {
         const issues = verify();
         if (issues.length) {
@@ -483,12 +494,14 @@ export function createCore(bot: Bot, workspace: string) {
             .sort((a, b) => fs.statSync(b.abs).mtimeMs - fs.statSync(a.abs).mtimeMs)
             .slice(0, 2);
           if (docs.length && !pc.sentToPc.size) {
-            if (!pcOnline()) await sink.onNotice?.("💻 Kompyuter ulanmagan — faylni kompyuterda ocha olmadim (Telegram'ga yuborildi). Kompyuterda ARES Agent'ni ishga tushiring: /kompyuter");
+            const named = pcNamed(prompt);
+            if (!pcTargetName(named))
+              await sink.onNotice?.(`💻 ${named ? `«${named}»` : "Kompyuter"} ulanmagan — faylni kompyuterda ocha olmadim (Telegram'ga yuborildi). Kompyuterda ARES Agent'ni ishga tushiring: /kompyuter`);
             else
               for (const f of docs) {
                 try {
-                  const r = await pcSendFile(f.abs, true);
-                  await sink.onNotice?.(`💻 Kompyuterda ochildi: ${f.name}\n${r.path}`);
+                  const r = await pcSendFile(f.abs, true, named);
+                  await sink.onNotice?.(`💻 «${r.device}» kompyuterida ochildi: ${f.name}\n${r.path}`);
                 } catch (e: any) {
                   await sink.onNotice?.(`💻 ${f.name} kompyuterda ochilmadi: ${e?.message ?? e}`);
                 }

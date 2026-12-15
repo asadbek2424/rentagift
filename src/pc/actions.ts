@@ -6,12 +6,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { emitEvent } from "../events.js";
 import { isBlockedFile, isSafeUrl, resolveApp } from "./apps.js";
-import { offerFile, pcCommand, pcInfo } from "./hub.js";
+import { offerFile, pcCommand, pcInfo, pcTargetName } from "./hub.js";
 
-export type Opened = { kind: "app" | "url" | "file"; target: string; label: string };
+export type Opened = { kind: "app" | "url" | "file"; target: string; label: string; device?: string };
 
 /** Ilova nomi, sayt (https://…) yoki kompyuterdagi fayl/papka yo'lini ochish */
-export async function pcOpen(target: string): Promise<Opened> {
+export async function pcOpen(target: string, device?: string | null): Promise<Opened> {
   const t = target.trim().replace(/^["']|["']$/g, "");
   if (!t) throw new Error("Nimani ochish kerak?");
   let o: Opened;
@@ -27,39 +27,41 @@ export async function pcOpen(target: string): Promise<Opened> {
     if (!app) throw new Error(`«${t}» ilovasi ro'yxatda yo'q. Mumkin: Word, PowerPoint, Excel, Chrome, Edge, Bloknot, Kalkulyator, Paint, Provodnik, VS Code, Telegram, Sozlamalar`);
     o = { kind: "app", target: app.cmd, label: app.label };
   }
-  await pcCommand("open", { kind: o.kind, target: o.target });
+  o.device = pcTargetName(device) ?? undefined;
+  await pcCommand("open", { kind: o.kind, target: o.target }, 30_000, device);
   void emitEvent("task_done", "computer", "core", `💻 Ochildi: ${o.label}`, undefined, "pc", { status: "ok" });
   return o;
 }
 
 export type Shot = { mime: string; data: string; width: number; height: number };
-export async function pcScreenshot(): Promise<Shot> {
-  const r = await pcCommand<Shot>("screenshot", {}, 30_000);
+export async function pcScreenshot(device?: string | null): Promise<Shot> {
+  const r = await pcCommand<Shot>("screenshot", {}, 30_000, device);
   if (!r?.data) throw new Error("Skrinshot olinmadi");
   return r;
 }
 
 export type Entry = { name: string; dir: boolean; size: number; modified: string };
 /** Papka ichi. "desktop", "downloads", "documents" yoki to'liq yo'l */
-export async function pcList(dir = "desktop"): Promise<{ path: string; entries: Entry[] }> {
-  return pcCommand("list", { path: dir }, 20_000);
+export async function pcList(dir = "desktop", device?: string | null): Promise<{ path: string; entries: Entry[] }> {
+  return pcCommand("list", { path: dir }, 20_000, device);
 }
 
-export async function pcInfoCmd(): Promise<Record<string, unknown>> {
-  return pcCommand("info", {}, 10_000);
+export async function pcInfoCmd(device?: string | null): Promise<Record<string, unknown>> {
+  return pcCommand("info", {}, 10_000, device);
 }
 
 /** ARES serveridagi faylni kompyuterga yuborish (Yuklanmalar\ARES) va ochish */
-export async function pcSendFile(file: string, open = true): Promise<{ path: string }> {
+export async function pcSendFile(file: string, open = true, device?: string | null): Promise<{ path: string; device: string }> {
   const abs = path.resolve(file);
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`Fayl topilmadi: ${file}`);
   if (isBlockedFile(abs)) throw new Error("Dastur/skript fayllari kompyuterga yuborilmaydi");
   const size = fs.statSync(abs).size;
   if (size > 100 * 1024 * 1024) throw new Error("Fayl 100 MB dan katta");
   const id = offerFile(abs);
-  const r = await pcCommand<{ path: string }>("save", { url: `/pc/file/${id}`, name: path.basename(abs), open }, 5 * 60_000);
-  void emitEvent("task_done", "computer", "core", `💻 Kompyuterga yuborildi: ${path.basename(abs)}`, undefined, "pc", { status: "ok" });
-  return r;
+  const target = pcTargetName(device) ?? "";
+  const r = await pcCommand<{ path: string }>("save", { url: `/pc/file/${id}`, name: path.basename(abs), open }, 5 * 60_000, device);
+  void emitEvent("task_done", "computer", "core", `💻 ${target || "Kompyuter"}ga yuborildi: ${path.basename(abs)}`, undefined, "pc", { status: "ok" });
+  return { ...r, device: target };
 }
 
 // ---------------------------------------------------------------- Chrome boshqaruvi (agent 1.1.0+)
@@ -69,11 +71,11 @@ const verNum = (v: unknown) => String(v ?? "0").split(".").reduce((a, x) => a * 
 export type BrowserSnap = { url: string; title: string; elements: string; text: string; more?: boolean; scroll?: string; switched?: string };
 
 /** Kompyuterdagi Chrome'da amal: browser_open | read | click | type | key | scroll | back | tabs | screenshot */
-export async function pcBrowser<T = BrowserSnap>(action: string, args: Record<string, unknown> = {}): Promise<T> {
-  const info = pcInfo();
+export async function pcBrowser<T = BrowserSnap>(action: string, args: Record<string, unknown> = {}, device?: string | null): Promise<T> {
+  const info = pcInfo(device);
   if (info && verNum(info.agent) < verNum(BROWSER_MIN_AGENT))
     throw new Error(
       `Kompyuterdagi ARES Agent eski (${String(info.agent ?? "?")}). Chrome'ni boshqarish uchun yangi versiyani yuklab oching (Telegram: /kompyuter → «Yangi kompyuter ulash»dagi havola) — ulanish saqlanadi.`
     );
-  return pcCommand<T>(`browser_${action}`, args, 60_000);
+  return pcCommand<T>(`browser_${action}`, args, 60_000, device);
 }

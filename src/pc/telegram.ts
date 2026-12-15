@@ -8,8 +8,8 @@
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { publicBase } from "../server.js";
 import { audit } from "../security/audit.js";
-import { dropDevice, pcInfo, pcOnline } from "./hub.js";
-import { listDevices, newPairCode, revokeDevice } from "./store.js";
+import { deviceFromText, dropDevice, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
+import { newPairCode, renameDevice, revokeDevice } from "./store.js";
 import { BROWSER_MIN_AGENT, pcList, pcOpen, pcScreenshot } from "./actions.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
@@ -17,23 +17,46 @@ export const AGENT_URL = process.env.PC_AGENT_URL ?? "https://github.com/asadbek
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const host = () => (publicBase() ?? "").replace(/^https?:\/\//, "");
 
-let lastOnlineNote = 0;
+// ---------------------------------------------------------------- xabarlar
+const offlineSince = new Map<string, number>();
+const noted = new Set<string>();
 export function makeNotifier(bot: Bot) {
-  let offlineSince = Date.now();
   return (online: boolean, device: string) => {
-    if (!online) return void (offlineSince = Date.now());
+    if (!online) return void offlineSince.set(device, Date.now());
     // tez-tez qayta ulanishda xabar yog'dirmaymiz: 5 daqiqadan ko'p uzilib turgan bo'lsa yoki birinchi marta
-    if (Date.now() - offlineSince < 5 * 60_000 && lastOnlineNote) return;
-    lastOnlineNote = Date.now();
-    void bot.api.sendMessage(OWNER_ID, `💻 <b>${esc(device)}</b> ulandi — buyruq berishingiz mumkin.\nMasalan: <code>/ochish powerpoint</code> yoki «kompyuterimda word och».`, { parse_mode: "HTML" }).catch(() => {});
+    if (noted.has(device) && Date.now() - (offlineSince.get(device) ?? 0) < 5 * 60_000) return;
+    noted.add(device);
+    void bot.api
+      .sendMessage(OWNER_ID, `💻 <b>${esc(device)}</b> ulandi — buyruq berishingiz mumkin.\nMasalan: «${esc(device)}da word och» yoki <code>/ochish ${esc(device.toLowerCase())} powerpoint</code>`, {
+        parse_mode: "HTML",
+      })
+      .catch(() => {});
   };
 }
+/** Yangi kompyuter ulanganda — darhol nom berish */
+export function makePairedNotifier(bot: Bot) {
+  return (id: number, host: string) => {
+    void bot.api
+      .sendMessage(OWNER_ID, `🆕 Yangi kompyuter ulandi: <b>${esc(host)}</b>\nUnga nom bering — keyin «Noutbukda word och» deb buyruq berasiz:`, {
+        parse_mode: "HTML",
+        reply_markup: nameKb(id),
+      })
+      .catch(() => {});
+  };
+}
+const nameKb = (id: number) =>
+  new InlineKeyboard()
+    .text("🏠 Uy", `pc:qn:${id}:Uy`)
+    .text("💻 Noutbuk", `pc:qn:${id}:Noutbuk`)
+    .row()
+    .text("🏢 Ish", `pc:qn:${id}:Ish`)
+    .text("✏️ Boshqa nom", `pc:nm:${id}`);
 
 function menuKb() {
   const kb = new InlineKeyboard();
   if (pcOnline()) kb.text("📸 Ekran", "pc:shot").text("📂 Ish stoli", "pc:ls").row();
   kb.text("🔗 Yangi kompyuter ulash", "pc:pair").row();
-  kb.text("⛔ Kompyuterni uzish", "pc:devs");
+  kb.text("⚙️ Kompyuterlar (nom, asosiy, uzish)", "pc:devs");
   return kb;
 }
 
@@ -41,24 +64,52 @@ const verOld = (v: unknown) => {
   const n = (x: string) => x.split(".").reduce((a, p) => a * 1000 + (Number(p) || 0), 0);
   return n(String(v ?? "0")) < n(BROWSER_MIN_AGENT);
 };
+const ago = (d: Date | string | null) => {
+  if (!d) return "hech qachon";
+  const m = Math.round((Date.now() - new Date(d).getTime()) / 60000);
+  return m < 1 ? "hozirgina" : m < 60 ? `${m} daqiqa oldin` : m < 48 * 60 ? `${Math.round(m / 60)} soat oldin` : `${Math.round(m / 1440)} kun oldin`;
+};
 
 async function statusText() {
-  const devs = await listDevices();
-  const info = pcInfo();
-  const line = info
-    ? `🟢 <b>Onlayn:</b> ${esc(String(info.device))}${info.os ? ` · ${esc(String(info.os))}` : ""}` +
-      (verOld(info.agent) ? `\n⬆️ Agent eski (${esc(String(info.agent ?? "?"))}). Chrome'ni boshqarish uchun <a href="${AGENT_URL}">yangi versiyani</a> yuklab oching — ulanish saqlanadi.` : "")
-    : devs.length
-      ? `⚪ <b>Oflayn</b> — kompyuterda ARES Agent ishlamayapti (yoki kompyuter o'chiq).\n` +
-        `Yoqish: kompyuterda <b>ares-agent.exe</b> ni oching (Yuklanmalar papkasida). Eng yangi versiyani yuklasangiz, Windows yonganda o'zi ishga tushadigan bo'ladi.`
-      : `⚪ Hali kompyuter ulanmagan.`;
+  await refreshDevices();
+  const devs = pcDevices();
+  const lines = devs.map((d) => {
+    const head = `${d.online ? "🟢" : "⚪"} <b>${esc(d.name)}</b>${d.default ? " ⭐" : ""}${d.info?.os ? ` · ${esc(String(d.info.os))}` : ""}`;
+    const tail = d.online
+      ? verOld(d.info?.agent)
+        ? `\n   ⬆️ Agent eski (${esc(String(d.info?.agent ?? "?"))}) — <a href="${AGENT_URL}">yangisini</a> yuklab oching`
+        : ""
+      : ` — oflayn, oxirgi marta: ${ago(d.last_seen)}`;
+    return head + tail;
+  });
+  const body = devs.length
+    ? lines.join("\n") +
+      (devs.some((d) => !d.online)
+        ? `\n\n<i>Oflayn kompyuter: o'chiq yoki ARES Agent ishlamayapti. Yoqilganda o'zi ulanadi (eng yangi agent Windows bilan birga yonadi).</i>`
+        : "") +
+      (devs.length > 1 ? `\n⭐ — asosiy: nom aytilmagan buyruqlar shunga boradi.` : "")
+    : `⚪ Hali kompyuter ulanmagan.`;
   return (
-    `💻 <b>Kompyuter agenti</b>\n${line}\nUlangan qurilmalar: ${devs.length}\n\n` +
-    `<b>Buyruqlar:</b>\n<code>/ochish powerpoint</code> · <code>/ochish https://youtube.com</code> · <code>/ekran</code>\n` +
-    `Yoki oddiy gap: «kompyuterimda taqdimot yasab och», «Chrome'da olx.uz'dan iPhone 13 narxlarini qidir», «ish stolimda nima bor?»\n\n` +
-    `🛡 Xavfsizlik: ARES kompyuterda faqat ilova, sayt va hujjat ochadi — dastur/skript ishga tushirmaydi, fayl o'chirmaydi.`
+    `💻 <b>Kompyuterlar</b>\n${body}\n\n` +
+    `<b>Buyruqlar:</b>\n<code>/ochish powerpoint</code> · <code>/ochish noutbuk word</code> · <code>/ekran</code> · <code>/ekran uy</code>\n` +
+    `Yoki oddiy gap: «Noutbukda taqdimot yasab och», «Uydagi kompyuterda Chrome'da olx.uz'dan iPhone 13 qidir», «ish stolimda nima bor?»\n\n` +
+    `🛡 Xavfsizlik: ARES faqat ilova, sayt va hujjat ochadi — dastur/skript ishga tushirmaydi, fayl o'chirmaydi.`
   );
 }
+
+/** "/ochish noutbuk word" → { device: "Noutbuk", rest: "word" } (birinchi so'z kompyuter nomi bo'lsa) */
+function splitDevice(t: string): { device: string | null; rest: string } {
+  const m = t.trim().match(/^(\S+)\s+([\s\S]+)$/);
+  if (m) {
+    const d = deviceFromText(m[1]);
+    if (d) return { device: d.name, rest: m[2].trim() };
+  }
+  const only = t.trim() ? deviceFromText(t.trim()) : null;
+  if (only && only.name.toLowerCase().length >= t.trim().length - 6) return { device: only.name, rest: "" };
+  return { device: null, rest: t.trim() };
+}
+
+const renaming = new Map<number, { id: number; exp: number }>(); // chat → qaysi kompyuterga nom kutilyapti
 
 export function registerPcOwner(bot: Bot) {
   bot.command(["kompyuter", "pc", "komp"], async (ctx) => {
@@ -66,24 +117,28 @@ export function registerPcOwner(bot: Bot) {
   });
 
   bot.command(["ochish", "och"], async (ctx) => {
-    const t = ctx.match.trim();
-    if (!t) return ctx.reply("Nimani ochay? Masalan: /ochish powerpoint · /ochish word · /ochish https://google.com");
+    await refreshDevices();
+    const { device, rest } = splitDevice(ctx.match);
+    if (!rest) return ctx.reply("Nimani ochay? Masalan: /ochish powerpoint · /ochish noutbuk word · /ochish https://google.com");
     try {
-      const r = await pcOpen(t);
-      await ctx.reply(`💻 Ochildi: ${r.label}`);
+      const r = await pcOpen(rest, device);
+      await ctx.reply(`💻 ${r.device ? `${r.device}: ` : ""}ochildi — ${r.label}`);
     } catch (e: any) {
       await ctx.reply(`💻 ${e?.message ?? e}`);
     }
   });
 
-  const sendShot = async (ctx: Context) => {
-    const s = await pcScreenshot();
-    await ctx.replyWithPhoto(new InputFile(Buffer.from(s.data, "base64"), "ekran.jpg"), { caption: `💻 Ekran · ${s.width}×${s.height}` });
+  const sendShot = async (ctx: Context, device?: string | null) => {
+    const name = pcTargetName(device);
+    const s = await pcScreenshot(device);
+    await ctx.replyWithPhoto(new InputFile(Buffer.from(s.data, "base64"), "ekran.jpg"), { caption: `💻 ${name ?? "Ekran"} · ${s.width}×${s.height}` });
   };
   bot.command(["ekran", "screen"], async (ctx) => {
     try {
+      await refreshDevices();
+      const { device } = splitDevice(ctx.match);
       await ctx.replyWithChatAction("upload_photo");
-      await sendShot(ctx);
+      await sendShot(ctx, device);
     } catch (e: any) {
       await ctx.reply(`💻 ${e?.message ?? e}`);
     }
@@ -116,18 +171,84 @@ export function registerPcOwner(bot: Bot) {
         `1) Kompyuterda yuklab oling: <a href="${AGENT_URL}">ares-agent.exe</a>\n` +
         `2) Ishga tushiring. Windows «himoya qildi» desa: <b>Подробнее / More info → Выполнить / Run anyway</b>\n` +
         `3) So'raganda shu kalitni qo'ying:\n\n<code>${key}</code>\n\n` +
-        `⏳ Kalit 10 daqiqa amal qiladi va bir marta ishlaydi. Hech kimga bermang.`,
+        `⏳ Kalit 10 daqiqa amal qiladi va bir marta ishlaydi. Hech kimga bermang.\n` +
+        `Ikkinchi kompyuter (masalan noutbuk) uchun — o'sha kompyuterda yana shu tugmani bosib, yangi kalit oling. Ikkalasi ham ulanib turadi.`,
       { parse_mode: "HTML", link_preview_options: { is_disabled: true } }
     );
   });
 
+  // ---------------------------------------------------- kompyuterlarni boshqarish
+  const devsKb = () => {
+    const kb = new InlineKeyboard();
+    for (const d of pcDevices()) {
+      kb.text(`${d.online ? "🟢" : "⚪"} ${d.name}${d.default ? " ⭐" : ""}`, "noop").row();
+      kb.text("✏️ Nom", `pc:nm:${d.id}`);
+      if (!d.default) kb.text("⭐ Asosiy", `pc:df:${d.id}`);
+      kb.text("⛔ Uzish", `pc:rq:${d.id}`).row();
+    }
+    return kb;
+  };
   bot.callbackQuery("pc:devs", async (ctx) => {
     await ctx.answerCallbackQuery();
-    const devs = await listDevices();
-    if (!devs.length) return ctx.reply("Ulangan kompyuter yo'q.");
-    const kb = new InlineKeyboard();
-    for (const d of devs) kb.text(`⛔ ${d.name} (#${d.id})`, `pc:rv:${d.id}`).row();
-    await ctx.reply("Qaysi kompyuterni uzamiz? (u boshqa buyruq ololmaydi; qayta ulash uchun yangi kalit kerak)", { reply_markup: kb });
+    await refreshDevices();
+    if (!pcDevices().length) return ctx.reply("Ulangan kompyuter yo'q.");
+    await ctx.reply(
+      "⚙️ <b>Kompyuterlar</b>\n✏️ Nom — «Uy», «Noutbuk» kabi (buyruqda shu nom bilan aytasiz)\n⭐ Asosiy — nom aytilmagan buyruqlar shunga boradi\n⛔ Uzish — butunlay o'chirish (qayta ulash uchun yangi kalit kerak)\n\n<i>O'chirib qo'yilgan kompyuter ro'yxatda qoladi va yoqilganda o'zi ulanadi.</i>",
+      { parse_mode: "HTML", reply_markup: devsKb() }
+    );
+  });
+
+  bot.callbackQuery(/^pc:df:(\d+)$/, async (ctx) => {
+    const id = Number(ctx.match![1]);
+    await setDefaultDevice(id);
+    await ctx.answerCallbackQuery({ text: "⭐ Asosiy kompyuter tanlandi" });
+    await ctx.editMessageReplyMarkup({ reply_markup: devsKb() }).catch(() => {});
+  });
+
+  bot.callbackQuery(/^pc:qn:(\d+):(.{2,30})$/, async (ctx) => {
+    const id = Number(ctx.match![1]);
+    try {
+      const n = await renameDevice(id, ctx.match![2]);
+      await renamedDevice(id, n);
+      await ctx.answerCallbackQuery({ text: `Nom: ${n}` });
+      await ctx.editMessageText(`✅ Bu kompyuter endi: <b>${esc(n)}</b>\nMasalan: «${esc(n)}da word och», <code>/ekran ${esc(n.toLowerCase())}</code>`, { parse_mode: "HTML" }).catch(() => {});
+    } catch (e: any) {
+      await ctx.answerCallbackQuery({ text: e?.message ?? String(e), show_alert: true });
+    }
+  });
+
+  bot.callbackQuery(/^pc:nm:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    renaming.set(ctx.chat!.id, { id: Number(ctx.match![1]), exp: Date.now() + 5 * 60_000 });
+    await ctx.reply("✏️ Kompyuter uchun nom yozing (masalan: Uy, Noutbuk, Ofis). Bekor qilish: /bekor", { reply_markup: { force_reply: true, input_field_placeholder: "Noutbuk" } });
+  });
+
+  bot.on("message:text", async (ctx, next) => {
+    const w = renaming.get(ctx.chat.id);
+    if (!w) return next();
+    renaming.delete(ctx.chat.id);
+    const t = ctx.message.text.trim();
+    if (w.exp < Date.now() || t.startsWith("/")) return t === "/bekor" ? ctx.reply("Bekor qilindi.") : next();
+    try {
+      const n = await renameDevice(w.id, t);
+      await renamedDevice(w.id, n);
+      await ctx.reply(`✅ Kompyuter nomi: <b>${esc(n)}</b>\nEndi: «${esc(n)}da word och» yoki <code>/ekran ${esc(n.toLowerCase())}</code>`, { parse_mode: "HTML" });
+    } catch (e: any) {
+      await ctx.reply(`⚠️ ${e?.message ?? e}`);
+    }
+  });
+
+  bot.callbackQuery(/^pc:rq:(\d+)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const d = pcDevices().find((x) => x.id === Number(ctx.match![1]));
+    await ctx.reply(`⛔ «${esc(d?.name ?? "#" + ctx.match![1])}» butunlay uzilsinmi? U boshqa buyruq ololmaydi, qayta ulash uchun yangi kalit kerak.\n(Shunchaki o'chirib qo'ysangiz — uzish shart emas.)`, {
+      parse_mode: "HTML",
+      reply_markup: new InlineKeyboard().text("⛔ Ha, uzish", `pc:rv:${ctx.match![1]}`).text("Yo'q", "pc:cancel"),
+    });
+  });
+  bot.callbackQuery("pc:cancel", async (ctx) => {
+    await ctx.answerCallbackQuery({ text: "Bekor qilindi" });
+    await ctx.deleteMessage().catch(() => {});
   });
 
   bot.callbackQuery(/^pc:rv:(\d+)$/, async (ctx) => {
@@ -136,6 +257,6 @@ export function registerPcOwner(bot: Bot) {
     dropDevice(id);
     audit("pc", "Kompyuter uzildi", { target: `#${id}`, decision: "telegram" });
     await ctx.answerCallbackQuery({ text: "Uzildi" });
-    await ctx.editMessageReplyMarkup({ reply_markup: new InlineKeyboard().text(`⛔ #${id} uzildi`, "noop") }).catch(() => {});
+    await ctx.editMessageText(`⛔ Kompyuter #${id} uzildi.`).catch(() => {});
   });
 }
