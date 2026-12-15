@@ -82,7 +82,7 @@ async function statusText() {
   const body = devs.length
     ? lines.join("\n") +
       (devs.some((d) => !d.online)
-        ? `\n\n<i>Oflayn kompyuter: o'chiq yoki ARES Agent ishlamayapti. Yoqilganda o'zi ulanadi (eng yangi agent Windows bilan birga yonadi).</i>`
+        ? `\n\n<i>Oflayn kompyuter: o'chiq, uyqu rejimida yoki ARES Agent to'xtagan. Qayta yoqish: kompyuterda <b>ares-agent.exe</b> ni oching — 1.3.1 dan boshlab o'zi orqa fonga o'tadi, oynani yopsangiz ham ishlaydi.</i>`
         : "") +
       (devs.length > 1 ? `\n⭐ — asosiy: nom aytilmagan buyruqlar shunga boradi.` : "")
     : `⚪ Hali kompyuter ulanmagan.`;

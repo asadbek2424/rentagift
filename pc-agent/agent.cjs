@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -707,7 +707,8 @@ async function checkUpdate(reason = "tekshiruv") {
       if (WIN && IS_EXE && path.resolve(autoExe()).toLowerCase() !== path.resolve(cur).toLowerCase() && fs.existsSync(autoExe())) fs.copyFileSync(cur, autoExe());
     } catch {}
     log(`✓ ${v.version} o'rnatildi — qayta ishga tushyapman…`);
-    const args = ARGS.filter((a, i) => a !== "--after-update" && ARGS[i - 1] !== "--after-update" && a !== "--key" && ARGS[i - 1] !== "--key");
+    const drop = new Set(["--after-update", "--wait-pid", "--key"]);
+    const args = ARGS.filter((a, i) => !drop.has(a) && !drop.has(ARGS[i - 1]));
     const child = spawn(cur, [...args, "--after-update", String(process.pid)], { detached: true, stdio: "ignore", windowsHide: HIDDEN });
     child.unref();
     setTimeout(() => process.exit(0), 1500);
@@ -806,6 +807,9 @@ async function waitForExit(pid) {
 }
 
 async function main() {
+  // oynadan orqa fonga o'tkazilgan nusxa: oldingisi chiqib ketishini kutadi
+  const wp = ARGS.indexOf("--wait-pid");
+  if (wp >= 0) await waitForExit(Number(ARGS[wp + 1]));
   const au = ARGS.indexOf("--after-update");
   if (au >= 0) {
     await waitForExit(Number(ARGS[au + 1]));
@@ -858,6 +862,22 @@ async function main() {
     }
   }
   await offerAutostart();
+  // Oyna yopilsa agent o'chib qolmasin: avtomatik ishga tushish yoqilgan bo'lsa — orqa fonga o'tamiz
+  if (WIN && IS_EXE && !HIDDEN && !DRY && !ARGS.includes("--foreground") && conf.autostart !== false) {
+    const target = fs.existsSync(autoExe()) ? autoExe() : process.execPath;
+    try {
+      fs.unlinkSync(LOCK);
+    } catch {}
+    const c = spawn(target, ["--hidden", "--bg", "--wait-pid", String(process.pid)], { detached: true, stdio: "ignore", windowsHide: true });
+    c.unref();
+    log(`Orqa fonga o'tildi (${target}).`);
+    console.log(
+      `  ✓ ARES Agent ${VERSION} orqa fonda ishlayapti (${conf.name}).\n` +
+        `    Bu oynani yopishingiz mumkin — kompyuter yoniq ekan, ARES ulangan bo'ladi.\n` +
+        `    Windows qayta yonganda ham o'zi ishga tushadi va yangi versiyalarga o'zi yangilanadi.\n`
+    );
+    return setTimeout(() => process.exit(0), 8000);
+  }
   if (!HIDDEN) console.log(`  ARES Agent ${VERSION} · ${conf.name} · ${conf.server}\n  Bu oyna ochiq tursa — ARES kompyuteringizda buyruq bajara oladi.\n`);
   connect();
   // avtomatik yangilanish: ishga tushgandan 1 daqiqa keyin va har 6 soatda
