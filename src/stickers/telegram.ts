@@ -384,23 +384,38 @@ export function registerStickersOwner(bot: Bot) {
     await importIds(ctx.chat!.id, ids);
   });
 
-  // 3) .tgs / .webm fayl tashlansa — emoji paketga
-  bot.on("message:document", async (ctx, next) => {
+  // 3) Tayyor .tgs / .webm fayl tashlansa (fayl, video yoki GIF sifatida) — paketga.
+  //    Stiker kanalida kanal rejimi bo'yicha; shaxsiy chatda izohda "stiker" bo'lsa stiker paketga, aks holda emoji.
+  bot.on(["message:document", "message:video", "message:animation"], async (ctx, next) => {
     if (!mine(ctx)) return next();
-    const d = ctx.message.document;
+    const m = ctx.message;
+    const d: { file_id: string; file_unique_id: string; file_name?: string; mime_type?: string; file_size?: number } | undefined = (m as any).document ?? (m as any).video ?? (m as any).animation;
+    if (!d) return next();
     const name = (d.file_name ?? "").toLowerCase();
-    const kind = name.endsWith(".tgs") || d.mime_type === "application/x-tgsticker" ? "tgs" : name.endsWith(".webm") || d.mime_type === "video/webm" ? "webm" : null;
+    const mime = (d.mime_type ?? "").toLowerCase();
+    const kind = name.endsWith(".tgs") || mime === "application/x-tgsticker" ? "tgs" : name.endsWith(".webm") || mime === "video/webm" ? "webm" : null;
     if (!kind) return next();
-    if ((d.file_size ?? 0) > 2 * 1024 * 1024) return ctx.reply("⚠️ Stiker fayli juda katta (.tgs ≤ 64 KB, .webm ≤ 256 KB).");
+    if ((d.file_size ?? 0) > 2 * 1024 * 1024) return ctx.reply("⚠️ Fayl juda katta — 2 MB gacha bo'lsin (keyin o'zim 256 KB ga siqaman).");
+    const cap = (m.caption ?? "").trim();
+    const target: StickerTarget =
+      roomOf(ctx.chat.id) === "stickers" && !/(stiker|sticker|emoji)/i.test(cap)
+        ? await roomMode()
+        : /stiker|sticker/i.test(cap) && !/emoji/i.test(cap)
+          ? "sticker"
+          : "emoji";
     const buf = await download({ fileId: d.file_id, size: d.file_size ?? 0 }).catch(() => null);
     if (!buf) return ctx.reply("⚠️ Faylni yuklab bo'lmadi.");
     let r: ImportResult;
     try {
-      r = await importSticker({ data: buf, kind, uid: d.file_unique_id, target: "emoji", title: d.file_name ?? "" });
+      r = await importSticker({ data: buf, kind, uid: d.file_unique_id, target, title: d.file_name ?? "" });
     } catch (e: any) {
       r = { ok: false, text: String(e?.message ?? e).slice(0, 200) };
     }
-    await ctx.reply(r.ok ? `✅ ${r.dup ? r.text : "Emoji paketga qo'shildi"}${r.id ? ` (#${r.id})` : ""}` : `⚠️ ${r.text}`, { reply_markup: resultKb(r, "emoji") });
+    const where = target === "emoji" ? "Emoji paketga" : "Stiker paketga";
+    await ctx.reply(r.ok ? `✅ ${r.dup ? r.text : `${where} qo'shildi`}${r.id ? ` (#${r.id})` : ""}` : `⚠️ ${r.text}`, {
+      reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true },
+      reply_markup: resultKb(r, target),
+    });
   });
 
   // ------------------------------------------------------------ 🎨 STIKER KANALI: oddiy matn → animatsiya (kanal rejimi bo'yicha)
