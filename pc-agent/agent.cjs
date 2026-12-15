@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.4.3";
+const VERSION = "1.4.4";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -773,15 +773,36 @@ const tgTarget = (to) => {
   return null;
 };
 const TG_SEND_PS = `
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public class AresTg {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+}
+'@
 $t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ARES_TEXT))
-$w = New-Object -ComObject WScript.Shell
+$pr = Get-Process Telegram -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if (-not $pr) { Write-Output 'NOWIN'; exit }
+$h = $pr.MainWindowHandle
 $ok = $false
-foreach ($i in 1..10) { if ($w.AppActivate('Telegram')) { $ok = $true; break }; Start-Sleep -Milliseconds 400 }
-if (-not $ok) { Write-Output 'NOWIN'; exit }
+foreach ($i in 1..8) {
+  if ([AresTg]::IsIconic($h)) { [AresTg]::ShowWindow($h, 9) | Out-Null }
+  [AresTg]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [AresTg]::SetForegroundWindow($h) | Out-Null; [AresTg]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+  Start-Sleep -Milliseconds 300
+  if ([AresTg]::GetForegroundWindow() -eq $h) { $ok = $true; break }
+}
+if (-not $ok) { Write-Output 'NOFOCUS'; exit }
 $old = $null; try { $old = Get-Clipboard -Raw } catch {}
 Set-Clipboard -Value $t
-Start-Sleep -Milliseconds 500
-$w.SendKeys('^v'); Start-Sleep -Milliseconds 500
+Start-Sleep -Milliseconds 300
+# yozish oldidan yana tekshiramiz: oldinda aynan Telegram (boshqa oynaga yozib yubormaslik)
+if ([AresTg]::GetForegroundWindow() -ne $h) { if ($old) { Set-Clipboard -Value $old }; Write-Output 'NOFOCUS'; exit }
+$w = New-Object -ComObject WScript.Shell
+$w.SendKeys('^v'); Start-Sleep -Milliseconds 400
+if ([AresTg]::GetForegroundWindow() -ne $h) { if ($old) { Set-Clipboard -Value $old }; Write-Output 'NOFOCUS'; exit }
 $w.SendKeys('{ENTER}'); Start-Sleep -Milliseconds 400
 if ($old) { Set-Clipboard -Value $old }
 Write-Output 'OK'`;
@@ -806,9 +827,10 @@ const tgActions = {
     await openWithDefault(url);
     await sleep(2500);
     const r = await psRun(TG_SEND_PS, { ARES_TEXT: Buffer.from(msg, "utf8").toString("base64") });
-    if (!r.includes("OK")) throw new Error("Telegram oynasini faollashtirib bo'lmadi — Telegram Desktop ochiqmi?");
+    if (r.includes("NOWIN")) throw new Error("Telegram Desktop oynasi topilmadi — Telegram ochiq emas");
+    if (!r.includes("OK")) throw new Error("Telegram oynasini oldinga chiqarib bo'lmadi — hech narsa yozilmadi");
     log(`✉️ Telegram: ${to} ga xabar yuborildi`);
-    return { sent: true, to: String(to) };
+    return { sent: true, verified: false, to: String(to) };
   },
 };
 

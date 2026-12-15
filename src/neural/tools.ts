@@ -71,7 +71,7 @@ export function toolIdOf(name: string): string {
 /** Tool qaysi agent tugunida chiziladi (xotira — Memory'da, jarvis — Telegram'da, eslatmalar — Secretary'da) */
 export function ownerOf(actor: AgentId, toolId: string): AgentId {
   if (toolId.startsWith("memory_")) return "memory";
-  if (toolId === "jarvis") return "telegram";
+  if (toolId === "jarvis" || toolId === "telegram_send") return "telegram";
   if (toolId.startsWith("reminder_")) return "secretary";
   if (toolId.startsWith("studio_")) return "studio";
   if (toolId.startsWith("pc_")) return "pc";
@@ -174,6 +174,8 @@ const PC: [string, string, string, string][] = [
   ["pc_browser_back", "Chrome: orqaga", "Oldingi sahifa", "ruxsatsiz"],
   ["pc_browser_tabs", "Chrome: tablar", "Tablar ro'yxati va o'tish", "ruxsatsiz"],
   ["pc_browser_screenshot", "Chrome: rasm", "Sahifa rasmi", "faqat o'qish"],
+  ["pc_browser_login", "Chrome: kirish", "Login/parolni kompyuterdagi seyfdan to'ldirish", "faqat seyfdagi saytning o'zida (https); parol AI'ga ko'rinmaydi"],
+  ["pc_vault_list", "Seyf", "Seyfdagi saytlar ro'yxati", "parollar ko'rsatilmaydi"],
 ];
 const STICKERS: [string, string, string][] = [
   ["sticker_overview", "Holat", "Stikerlar, paketlar va havolalar"],

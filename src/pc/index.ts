@@ -8,6 +8,7 @@
 import type { Bot } from "grammy";
 import { migratePc } from "./store.js";
 import { registerPcHub } from "./hub.js";
+import { setTgSendBot } from "./tgsend.js";
 import { makeNotifier, makePairedNotifier, registerPcOwner } from "./telegram.js";
 
 export async function migratePcModule() {
@@ -15,6 +16,7 @@ export async function migratePcModule() {
 }
 export function startPc(bot: Bot) {
   registerPcHub(makeNotifier(bot), makePairedNotifier(bot));
+  setTgSendBot(bot);
   console.log("💻 Kompyuter agenti markazi tayyor (/pc/ws)");
 }
 export { registerPcOwner };

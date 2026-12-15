@@ -8,7 +8,8 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcList, pcOpen, pcScreenshot, pcSendFile, pcTelegramSend, pcVaultList, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, type BrowserSnap } from "../pc/actions.js";
+import { sendAsOwner } from "../pc/tgsend.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
 /** Sahifa holati — AI uchun ixcham matn */
@@ -231,14 +232,19 @@ export function createPcServer(workspace: string) {
         }
       }),
       tool(
-        "pc_telegram_send",
-        "Egasining kompyuteridagi Telegram Desktop orqali EGASI NOMIDAN xabar yuborish. to: @username, t.me/havola yoki +telefon. " +
-          "Faqat egasi aniq so'raganda va matnni o'zi aytganda/tasdiqlaganda. Ism bilan (username'siz) bo'lsa — egasidan @username so'ra.",
-        { to: z.string().min(3).max(100), text: z.string().min(1).max(4000), device: DEV },
+        "telegram_send",
+        "EGASI NOMIDAN Telegram'da xabar yuborish (uning akkauntidan). to: @username, t.me/havola, chat_id yoki kontakt ismi (bazada bitta mos kelsa). " +
+          "Avval userbot, keyin Telegram Business orqali yuboradi — Telegram yuborilganini tasdiqlaydi; ikkalasi bo'lmasa kompyuterdagi Telegram Desktop. " +
+          "Faqat egasi aniq so'raganda. Natijada 'tasdiqlangan' bo'lmasa — egasiga ekranda tekshirishni ayt. Brauzerda t.me orqali yuborishga URINMA.",
+        { to: z.string().min(2).max(100), text: z.string().min(1).max(4000), device: DEV },
         async ({ to, text, device }) => {
           try {
-            const r = await pcTelegramSend(to, text, device);
-            return ok(`✉️ Yuborildi: ${r.to}`);
+            const r = await sendAsOwner(to, text, device);
+            return ok(
+              r.verified
+                ? `✅ Yuborildi va Telegram tasdiqladi: ${r.to} (${r.via === "userbot" ? "akkauntingiz orqali" : "Telegram Business orqali"})`
+                : `⚠️ ${r.to}: ${r.note}`
+            );
           } catch (e) {
             return fail(e);
           }
