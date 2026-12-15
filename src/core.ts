@@ -43,7 +43,7 @@ const PC_WORD = /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|�
 /** "kompyuterimda och", "noutbukda ochib ber", "uydagida och" (kompyuter nomi bilan) … */
 const wantsOpenOnPc = (t: string) => (PC_WORD.test(t) || Boolean(deviceFromText(t))) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
 /** Egasi ishni o'z kompyuterida (Chrome/ilova) ko'rmoqchi: "chrome'ga kirib qidir", "kompyuterimda …", "noutbukda …" */
-const wantsPcWork = (t: string) => PC_WORD.test(t) || /(chrome|xrom|хром|\bedge\b|telegramga kir|telegram desktop|telegramdan yoz|telegramda .{0,40}(yoz|yubor))/i.test(t) || Boolean(deviceFromText(t));
+const wantsPcWork = (t: string) => PC_WORD.test(t) || /(chrome|xrom|хром|\bedge\b|telegramga kir|telegram desktop|telegramdan yoz|telegramda .{0,40}(yoz|yubor)|(kompyuter|kampyuter|noutbuk|компьютер|ноутбук|\bpc\b).{0,40}(tahlil|analiz|tekshir|diagnost|muammo|sekin|qotyap|тормоз|провер|анализ)|(tahlil|analiz|tekshir|diagnost).{0,30}(kompyuter|kampyuter|noutbuk|\bpc\b))/i.test(t) || Boolean(deviceFromText(t));
 /** "wordni ochib … yoz", "wpsda yozib ber" — Word/WPS'ni kompyuterda ochib, ko'z oldida yozish */
 const wantsWordOnPc = (t: string) => /(\bword|ворд|\bwps|\bvord)/i.test(t) && /(yoz|och|написа|напиш|откр)/i.test(t);
 const verN = (v: unknown) => String(v ?? "0").split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
@@ -59,7 +59,7 @@ const pcHint = (t: string) => {
   const on = target ? pcOnline(target) : pcOnline();
   return on
     ? "[ARES tizim eslatmasi: egasi buni O'Z KOMPYUTERIDA ko'rib turgan holda bajarishni xohlaydi. Saytlar/qidiruv — mcp__pc__pc_browser_* (Chrome uning kompyuterida); " +
-        `ilova/hujjat — pc_open / pc_send_file. "Word'da yoz / wordni ochib yoz" — pc_word_write (Word yoki WPS ekranda ochilib, matn ko'z oldida yoziladi; serverda .docx yasama). ` +
+        `ilova/hujjat — pc_open / pc_send_file. "kompyuterni tekshir/analiz qil" — pc_analyze, keyin tasdiqlangan tuzatishlar — pc_fix. "Word'da yoz / wordni ochib yoz" — pc_word_write (Word yoki WPS ekranda ochilib, matn ko'z oldida yoziladi; serverda .docx yasama). ` +
         `Telegram'da yozish — telegram_send (show_on_pc: true). Serverdagi browser/research agentlariga topshirma. Kompyuterlar: ${list}.` +
         (target ? ` Egasi «${target}» kompyuterini aytdi — barcha pc_* chaqiruvlarda device: "${target}" ber.]\n\n` : "]\n\n")
     : `[ARES tizim eslatmasi: egasi buni o'z kompyuterida bajarishni xohlaydi, lekin ${target ? `«${target}»` : "kompyuter"} HOZIR OFLAYN. Kompyuterlar: ${list}. ` +

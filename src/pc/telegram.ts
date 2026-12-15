@@ -11,9 +11,10 @@ import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { publicBase } from "../server.js";
 import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
 import { audit } from "../security/audit.js";
-import { deviceFromText, dropDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
+import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
 import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet } from "./actions.js";
+import { FIX_KINDS, pcAnalyze, pcFix, summaryText, type FixKind } from "./diag.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 export const AGENT_URL = process.env.PC_AGENT_URL ?? "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/ares-agent.exe";
@@ -179,6 +180,45 @@ export function registerPcOwner(bot: Bot) {
       await ctx.reply(`🔐 ${r.site} seyfdan o'chirildi.`);
     } catch (e: any) {
       await ctx.reply(`🔐 ${e?.message ?? e}`);
+    }
+  });
+
+  // /tahlil [kompyuter] — kompyuterni to'liq tekshirish (faqat o'qiydi) + tuzatish tugmalari
+  bot.command(["tahlil", "diagnostika", "tekshir"], async (ctx) => {
+    const { device } = splitDevice(String(ctx.match ?? ""));
+    const name = pcTargetName(device);
+    if (!name) return ctx.reply("🔍 Kompyuter oflayn yoki ulanmagan. /kompyuter → holat.");
+    const wait = await ctx.reply(`🔍 «${name}» tahlil qilinmoqda (1–3 daqiqa)… Faqat o'qiladi, fayllarga tegilmaydi.`);
+    try {
+      const a = await pcAnalyze(device);
+      audit("pc", "Kompyuter tahlil qilindi", { target: a.device, decision: "telegram" });
+      const id = findDevice(a.device)?.id ?? 0;
+      const kinds = [...new Set(a.issues.map((i) => i.fix).filter(Boolean))] as FixKind[];
+      const kb = new InlineKeyboard();
+      kinds.slice(0, 8).forEach((k, i) => {
+        kb.text(`🛠 ${FIX_KINDS[k].split(" (")[0].split(" — ")[0]}`, `pc:fix:${k}:${id}`);
+        if (i % 2 === 1) kb.row();
+      });
+      await ctx.api.deleteMessage(wait.chat.id, wait.message_id).catch(() => {});
+      await ctx.reply(summaryText(a).slice(0, 3900) + (kinds.length ? "\n\nTugmani bossangiz — o'sha tuzatish bajariladi:" : "\n\nBatafsil tahlil: Chat'da «kompyuterni tahlil qil» deb yozing."), {
+        reply_markup: kinds.length ? kb : undefined,
+      });
+    } catch (e: any) {
+      await ctx.api.deleteMessage(wait.chat.id, wait.message_id).catch(() => {});
+      await ctx.reply(`🔍 Tahlil bo'lmadi: ${e?.message ?? e}`);
+    }
+  });
+  bot.callbackQuery(/^pc:fix:([a-z_]+):(\d+)$/, async (ctx) => {
+    const kind = ctx.match[1] as FixKind;
+    const dev = Number(ctx.match[2]) ? String(ctx.match[2]) : null;
+    if (!(kind in FIX_KINDS)) return ctx.answerCallbackQuery({ text: "Noma'lum tuzatish" });
+    await ctx.answerCallbackQuery({ text: "🛠 Bajarilmoqda…" });
+    try {
+      const r = await pcFix(kind, dev);
+      audit("pc", `Tuzatish: ${r.title}`, { target: r.device, decision: "telegram" });
+      await ctx.reply(`🛠 ${r.title}${r.device ? ` («${r.device}»)` : ""}: ${r.result}`);
+    } catch (e: any) {
+      await ctx.reply(`🛠 ${FIX_KINDS[kind].split(" (")[0]}: ${e?.message ?? e}`);
     }
   });
 

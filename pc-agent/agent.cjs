@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.4.8";
+const VERSION = "1.5.0";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -950,6 +950,238 @@ const tgActions = {
   },
 };
 
+
+// ---------------------------------------------------------------- kompyuterni tahlil qilish
+// Faqat o'qiydi: apparat, disklar, xotira, jarayonlar, autozagruzka, himoya, yangilanishlar, Windows xatolari.
+// Shaxsiy fayllar, parollar, brauzer tarixi YIG'ILMAYDI.
+const ANALYZE_PS = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+$R = [ordered]@{}
+function Try-Do($name, [scriptblock]$sb) { try { $R[$name] = & $sb } catch { $R[$name] = @{ error = "$($_.Exception.Message)" } } }
+$now = Get-Date
+Try-Do 'system' {
+  $os = Get-CimInstance Win32_OperatingSystem; $cs = Get-CimInstance Win32_ComputerSystem; $bios = Get-CimInstance Win32_BIOS
+  $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+  $act = $null
+  try { $lp = Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey IS NOT NULL AND ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f'" | Select-Object -First 1; if ($lp) { $act = [int]$lp.LicenseStatus } } catch {}
+  [ordered]@{ os = $os.Caption; version = $os.Version; build = $os.BuildNumber; arch = $os.OSArchitecture
+    installed = $os.InstallDate.ToString('yyyy-MM-dd'); uptime_h = [math]::Round(($now - $os.LastBootUpTime).TotalHours, 1)
+    maker = $cs.Manufacturer; model = $cs.Model; bios = "$($bios.SMBIOSBIOSVersion)"; admin = $admin; activated = ($act -eq 1); license_status = $act }
+}
+Try-Do 'cpu' {
+  $c = Get-CimInstance Win32_Processor | Select-Object -First 1
+  [ordered]@{ name = $c.Name.Trim(); cores = $c.NumberOfCores; threads = $c.NumberOfLogicalProcessors; load = [int]$c.LoadPercentage; mhz = $c.MaxClockSpeed }
+}
+Try-Do 'ram' {
+  $os = Get-CimInstance Win32_OperatingSystem
+  $mods = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object { "{0}GB {1}MHz" -f [math]::Round($_.Capacity/1GB), $_.Speed })
+  $t = $os.TotalVisibleMemorySize/1MB; $f = $os.FreePhysicalMemory/1MB
+  [ordered]@{ total_gb = [math]::Round($t,1); free_gb = [math]::Round($f,1); used_pct = [int](100*($t-$f)/$t); modules = $mods }
+}
+Try-Do 'gpu' { @(Get-CimInstance Win32_VideoController | ForEach-Object { [ordered]@{ name = $_.Name; driver = $_.DriverVersion; date = if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') } else { '' } } }) }
+Try-Do 'drives' { @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { [ordered]@{ drive = $_.DeviceID; total_gb = [math]::Round($_.Size/1GB,1); free_gb = [math]::Round($_.FreeSpace/1GB,1); free_pct = if ($_.Size) { [int](100*$_.FreeSpace/$_.Size) } else { 0 } } }) }
+Try-Do 'disks' {
+  @(Get-PhysicalDisk | ForEach-Object {
+    $rc = $null; try { $rc = $_ | Get-StorageReliabilityCounter } catch {}
+    [ordered]@{ name = $_.FriendlyName; type = "$($_.MediaType)"; bus = "$($_.BusType)"; size_gb = [math]::Round($_.Size/1GB); health = "$($_.HealthStatus)"; status = "$($_.OperationalStatus)"
+      temp_c = if ($rc) { $rc.Temperature } else { $null }; wear_pct = if ($rc) { $rc.Wear } else { $null }; read_errors = if ($rc) { $rc.ReadErrorsUncorrected } else { $null }; power_on_h = if ($rc) { $rc.PowerOnHours } else { $null } }
+  })
+}
+Try-Do 'battery' {
+  $b = Get-CimInstance Win32_Battery | Select-Object -First 1
+  if (-not $b) { $null } else {
+    $design = (Get-CimInstance -Namespace root\wmi BatteryStaticData | Select-Object -First 1).DesignedCapacity
+    $full = (Get-CimInstance -Namespace root\wmi BatteryFullChargedCapacity | Select-Object -First 1).FullChargedCapacity
+    [ordered]@{ charge = $b.EstimatedChargeRemaining; design_mwh = $design; full_mwh = $full; health_pct = if ($design -and $full) { [int](100*$full/$design) } else { $null } }
+  }
+}
+Try-Do 'top_ram' { @(Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 12 | ForEach-Object { [ordered]@{ name = $_.ProcessName; mb = [int]($_.WorkingSet64/1MB) } }) }
+Try-Do 'top_cpu' {
+  $a = @{}; Get-Process | ForEach-Object { $a[$_.Id] = $_.TotalProcessorTime.TotalMilliseconds }
+  Start-Sleep -Milliseconds 1500
+  $n = [Environment]::ProcessorCount
+  @(Get-Process | ForEach-Object { if ($a.ContainsKey($_.Id)) { [pscustomobject]@{ name = $_.ProcessName; pct = [math]::Round(($_.TotalProcessorTime.TotalMilliseconds - $a[$_.Id]) / 15 / $n, 1) } } } | Sort-Object pct -Descending | Select-Object -First 8)
+}
+Try-Do 'startup' { @(Get-CimInstance Win32_StartupCommand | ForEach-Object { [ordered]@{ name = $_.Name; where = $_.Location; cmd = "$($_.Command)".Substring(0, [math]::Min(160, "$($_.Command)".Length)) } }) }
+Try-Do 'security' {
+  $av = @(Get-CimInstance -Namespace root\SecurityCenter2 AntiVirusProduct | ForEach-Object { [ordered]@{ name = $_.displayName; on = ((($_.productState -shr 12) -band 0xF) -eq 1); uptodate = ((($_.productState -shr 4) -band 0xF) -eq 0) } })
+  $mp = $null; try { $m = Get-MpComputerStatus; $mp = [ordered]@{ realtime = $m.RealTimeProtectionEnabled; sig_age_days = $m.AntivirusSignatureAge; quick_scan_age_days = $m.QuickScanAge; tamper = $m.IsTamperProtected } } catch {}
+  $threats = $null; try { $threats = @(Get-MpThreatDetection | Select-Object -First 10 | ForEach-Object { [ordered]@{ id = $_.ThreatID; when = $_.InitialDetectionTime.ToString('yyyy-MM-dd'); resource = "$($_.Resources)".Substring(0, [math]::Min(120, "$($_.Resources)".Length)) } }) } catch {}
+  $fw = @(Get-NetFirewallProfile | ForEach-Object { [ordered]@{ profile = $_.Name; on = [bool]$_.Enabled } })
+  [ordered]@{ antivirus = $av; defender = $mp; threats = $threats; firewall = $fw; uac = ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA -eq 1) }
+}
+Try-Do 'updates' {
+  $hf = Get-HotFix | Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
+  $pend = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+  [ordered]@{ last = if ($hf) { $hf.InstalledOn.ToString('yyyy-MM-dd') } else { $null }; days_since = if ($hf) { [int]($now - $hf.InstalledOn).TotalDays } else { $null }; reboot_pending = $pend }
+}
+Try-Do 'events' {
+  $since = $now.AddDays(-7)
+  $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System','Application'; Level = 1,2; StartTime = $since } -MaxEvents 600)
+  $groups = @($ev | Group-Object ProviderName, Id | Sort-Object Count -Descending | Select-Object -First 12 | ForEach-Object {
+    $e = $_.Group[0]; $msg = "$($e.Message)" -replace '\s+', ' '
+    [ordered]@{ source = $e.ProviderName; id = $e.Id; count = $_.Count; last = $e.TimeCreated.ToString('MM-dd HH:mm'); msg = $msg.Substring(0, [math]::Min(170, $msg.Length)) } })
+  $crash = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41; ProviderName = 'Microsoft-Windows-Kernel-Power'; StartTime = $now.AddDays(-30) } -MaxEvents 50).Count
+  $bsod = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 1001; ProviderName = 'Microsoft-Windows-WER-SystemErrorReporting'; StartTime = $now.AddDays(-30) } -MaxEvents 50).Count
+  $appcrash = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000; StartTime = $since } -MaxEvents 300 | ForEach-Object { $_.Properties[0].Value } | Group-Object | Sort-Object Count -Descending | Select-Object -First 6 | ForEach-Object { "$($_.Name) x$($_.Count)" })
+  [ordered]@{ errors_7d = $ev.Count; top = $groups; unexpected_shutdowns_30d = $crash; bsod_30d = $bsod; app_crashes_7d = $appcrash }
+}
+Try-Do 'devices' { @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 } | Select-Object -First 15 | ForEach-Object { [ordered]@{ name = "$($_.Name)"; code = $_.ConfigManagerErrorCode; cls = "$($_.PNPClass)" } }) }
+Try-Do 'network' {
+  $ad = @(Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object { [ordered]@{ name = $_.Name; desc = $_.InterfaceDescription; speed = "$($_.LinkSpeed)" } })
+  $ping = $null; try { $p = Test-Connection 1.1.1.1 -Count 2 -ErrorAction Stop; $ping = [int](($p | Measure-Object ResponseTime -Average).Average) } catch {}
+  $dns = $false; try { [void][System.Net.Dns]::GetHostAddresses('www.microsoft.com'); $dns = $true } catch {}
+  [ordered]@{ adapters = $ad; ping_ms = $ping; dns_ok = $dns; internet = ($ping -ne $null -or $dns) }
+}
+Try-Do 'junk' {
+  function SizeMb($p) {
+    if (-not $p -or -not (Test-Path -LiteralPath $p)) { return 0 }
+    $sum = 0; $sw = [Diagnostics.Stopwatch]::StartNew()
+    try { foreach ($f in [IO.Directory]::EnumerateFiles($p, '*', [IO.SearchOption]::AllDirectories)) { try { $sum += ([IO.FileInfo]$f).Length } catch {}; if ($sw.ElapsedMilliseconds -gt 20000) { break } } } catch {}
+    [int]($sum / 1MB)
+  }
+  $rb = 0; try { $sh = New-Object -ComObject Shell.Application; $rb = [int](($sh.Namespace(10).Items() | Measure-Object -Property Size -Sum).Sum / 1MB) } catch {}
+  [ordered]@{ user_temp_mb = (SizeMb $env:TEMP); windows_temp_mb = (SizeMb "$env:WINDIR\Temp"); recycle_mb = $rb }
+}
+Try-Do 'programs' {
+  $keys = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*','HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+  $all = @(Get-ItemProperty $keys | Where-Object { $_.DisplayName -and -not $_.SystemComponent } | Sort-Object DisplayName -Unique)
+  [ordered]@{ count = $all.Count; recent = @($all | Where-Object InstallDate | Sort-Object InstallDate -Descending | Select-Object -First 15 | ForEach-Object { "$($_.DisplayName) ($($_.InstallDate))" }); names = @($all | Select-Object -First 200 | ForEach-Object { "$($_.DisplayName)" }) }
+}
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$R | ConvertTo-Json -Depth 6 -Compress
+`;
+
+/** Hisobotdan aniq muammolar ro'yxati (faqat o'lchangan qiymatlar asosida) */
+function findIssues(r) {
+  const out = [];
+  const add = (level, text, fix) => out.push({ level, text, fix: fix || null });
+  const arr = (x) => (Array.isArray(x) ? x : x && typeof x === "object" && !x.error ? [x] : []);
+  for (const d of arr(r.drives)) {
+    if (d.free_pct < 10) add("jiddiy", `${d.drive} diskda joy juda kam: ${d.free_gb} GB bo'sh (${d.free_pct}%)`, "temp_clean");
+    else if (d.free_pct < 20) add("ogohlantirish", `${d.drive} diskda joy kamaymoqda: ${d.free_gb} GB bo'sh (${d.free_pct}%)`, "temp_clean");
+  }
+  for (const d of arr(r.disks)) {
+    if (d.health && !/healthy/i.test(d.health)) add("jiddiy", `Disk «${d.name}» holati: ${d.health} — ma'lumotlarni zaxiralang, disk almashtirish kerak bo'lishi mumkin`);
+    if (d.wear_pct != null && d.wear_pct >= 80) add("jiddiy", `SSD «${d.name}» eskirgan: ${d.wear_pct}%`);
+    if (d.temp_c != null && d.temp_c >= 60) add("ogohlantirish", `Disk «${d.name}» qizib ketgan: ${d.temp_c}°C`);
+    if (d.read_errors) add("ogohlantirish", `Disk «${d.name}» o'qish xatolari: ${d.read_errors}`);
+  }
+  if (r.ram && r.ram.used_pct >= 85) add("ogohlantirish", `Operativ xotira ${r.ram.used_pct}% band (${r.ram.free_gb} GB bo'sh)`);
+  if (r.ram && r.ram.total_gb && r.ram.total_gb < 7.5) add("maslahat", `Operativ xotira ${r.ram.total_gb} GB — hozirgi Windows uchun kam (8–16 GB tavsiya)`);
+  if (r.cpu && r.cpu.load >= 85) add("ogohlantirish", `Protsessor ${r.cpu.load}% yuklangan`);
+  if (r.battery && r.battery.health_pct != null && r.battery.health_pct < 70) add("ogohlantirish", `Batareya sig'imi ${r.battery.health_pct}% qolgan — almashtirish vaqti yaqin`);
+  const s = r.security || {};
+  const avOn = arr(s.antivirus).some((a) => a.on);
+  if (s.antivirus && !s.antivirus.error && !avOn) add("jiddiy", "Antivirus yoqilmagan", "defender_update");
+  if (s.defender && s.defender.realtime === false && !arr(s.antivirus).some((a) => a.on && !/defender/i.test(a.name || ""))) add("jiddiy", "Windows Defender real vaqt himoyasi o'chiq");
+  if (s.defender && s.defender.sig_age_days > 7) add("ogohlantirish", `Antivirus bazasi ${s.defender.sig_age_days} kun eski`, "defender_update");
+  if (s.defender && s.defender.quick_scan_age_days > 14) add("maslahat", `Oxirgi tez skanerlash ${s.defender.quick_scan_age_days} kun oldin`, "defender_scan");
+  if (arr(s.threats).length) add("jiddiy", `Defender ${arr(s.threats).length} ta tahdid topgan (tarixda)`, "defender_scan");
+  if (arr(s.firewall).some((f) => !f.on)) add("ogohlantirish", `Firewall o'chiq: ${arr(s.firewall).filter((f) => !f.on).map((f) => f.profile).join(", ")}`);
+  if (s.uac === false) add("ogohlantirish", "UAC (foydalanuvchi hisobini boshqarish) o'chirilgan");
+  const u = r.updates || {};
+  if (u.days_since != null && u.days_since > 45) add("ogohlantirish", `Windows ${u.days_since} kundan beri yangilanmagan`, "windows_update");
+  if (u.reboot_pending) add("maslahat", "Yangilanishlar qayta yuklashni kutyapti");
+  if (r.system && r.system.uptime_h > 24 * 14) add("maslahat", `Kompyuter ${Math.round(r.system.uptime_h / 24)} kundan beri o'chirilmagan`);
+  if (r.system && r.system.activated === false && r.system.license_status != null) add("maslahat", "Windows aktivatsiya qilinmagan");
+  const e = r.events || {};
+  if (e.bsod_30d) add("jiddiy", `So'nggi 30 kunda ${e.bsod_30d} marta «ko'k ekran» (BSOD)`, "system_repair");
+  if (e.unexpected_shutdowns_30d) add("ogohlantirish", `So'nggi 30 kunda ${e.unexpected_shutdowns_30d} marta kutilmagan o'chish (quvvat/qizish)`);
+  if (e.errors_7d >= 100) add("maslahat", `So'nggi 7 kunda Windows jurnalida ${e.errors_7d} ta xato`);
+  for (const d of arr(r.devices)) add("ogohlantirish", `Qurilma ishlamayapti / drayver muammosi: ${d.name} (kod ${d.code})`);
+  const n = r.network || {};
+  if (n.internet === false) add("jiddiy", "Internet yo'q", "dns_flush");
+  else if (n.dns_ok === false) add("ogohlantirish", "DNS ishlamayapti", "dns_flush");
+  else if (n.ping_ms > 150) add("maslahat", `Internet sekin: ping ${n.ping_ms} ms`);
+  const j = r.junk || {};
+  const junk = (j.user_temp_mb || 0) + (j.windows_temp_mb || 0);
+  if (junk > 1024) add("maslahat", `Vaqtinchalik fayllar ${(junk / 1024).toFixed(1)} GB joy egallagan`, "temp_clean");
+  if ((j.recycle_mb || 0) > 1024) add("maslahat", `Savatda ${((j.recycle_mb || 0) / 1024).toFixed(1)} GB fayl turibdi`, "recycle_empty");
+  if (arr(r.startup).length > 12) add("maslahat", `Autozagruzkada ${arr(r.startup).length} ta dastur — yoqilish sekinlashadi`, "startup_open");
+  const order = { jiddiy: 0, ogohlantirish: 1, maslahat: 2 };
+  return out.sort((a, b) => order[a.level] - order[b.level]);
+}
+
+// Tuzatishlar — faqat shu ro'yxat. Hech biri shaxsiy fayllarni o'chirmaydi.
+// Administrator kerak bo'lganlari kompyuter egasiga UAC oynasini ko'rsatadi (u «Ha» bosmasa — bajarilmaydi).
+const FIX_PS = {
+  temp_clean: String.raw`
+$ErrorActionPreference='SilentlyContinue'
+$before=0;$after=0
+foreach($p in @($env:TEMP, "$env:WINDIR\Temp")){
+  $f=Get-ChildItem $p -Recurse -Force -File; $before+=($f|Measure-Object Length -Sum).Sum
+  $f|Where-Object{$_.LastWriteTime -lt (Get-Date).AddDays(-1)}|Remove-Item -Force
+  Get-ChildItem $p -Recurse -Force -Directory|Sort-Object FullName -Descending|Where-Object{-not (Get-ChildItem $_.FullName -Force)}|Remove-Item -Force
+  $after+=(Get-ChildItem $p -Recurse -Force -File|Measure-Object Length -Sum).Sum }
+Write-Output ([int](($before-$after)/1MB))`,
+  recycle_empty: `$ErrorActionPreference='SilentlyContinue'; Clear-RecycleBin -Force; Write-Output OK`,
+  dns_flush: `ipconfig /flushdns | Out-Null; Write-Output OK`,
+  defender_update: `Update-MpSignature -ErrorAction Stop; $m=Get-MpComputerStatus; Write-Output ("OK " + $m.AntivirusSignatureVersion)`,
+  defender_scan: `Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Start-MpScan -ScanType QuickScan'; Write-Output OK`,
+};
+const FIX_GUI = {
+  windows_update: "ms-settings:windowsupdate",
+  startup_open: "ms-settings:startupapps",
+  storage_open: "ms-settings:storagesense",
+  devices_open: "devmgmt.msc",
+};
+const FIX_TITLES = {
+  temp_clean: "Vaqtinchalik fayllarni tozalash",
+  recycle_empty: "Savatni bo'shatish",
+  dns_flush: "DNS keshini tozalash",
+  defender_update: "Antivirus bazasini yangilash",
+  defender_scan: "Defender tez skanerlash",
+  system_repair: "Windows tizim fayllarini tiklash (SFC + DISM)",
+  windows_update: "Windows Update oynasini ochish",
+  startup_open: "Autozagruzka sozlamalarini ochish",
+  storage_open: "Xotira sozlamalarini ochish",
+  devices_open: "Qurilmalar dispetcherini ochish",
+};
+
+const diagActions = {
+  async analyze() {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (DRY) return { dry: true };
+    log("🔍 ARES kompyuterni tahlil qilmoqda (faqat o'qiydi, fayllaringizga tegmaydi)…");
+    const t0 = Date.now();
+    const raw = await psRun(ANALYZE_PS, {}, 3 * 60_000);
+    const i = raw.indexOf("{");
+    let r;
+    try {
+      r = JSON.parse(raw.slice(i));
+    } catch {
+      throw new Error(`Tahlil natijasini o'qib bo'lmadi: ${raw.slice(0, 200)}`);
+    }
+    const issues = findIssues(r);
+    log(`🔍 Tahlil tugadi: ${issues.length} ta muammo/maslahat (${Math.round((Date.now() - t0) / 1000)} s)`);
+    return { report: r, issues, host: os.hostname(), took_s: Math.round((Date.now() - t0) / 1000) };
+  },
+  async fix({ kind }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const k = String(kind || "");
+    if (!FIX_TITLES[k]) throw new Error(`Noma'lum tuzatish: ${k}. Mumkin: ${Object.keys(FIX_TITLES).join(", ")}`);
+    if (DRY) return { kind: k, dry: true };
+    log(`🛠 ARES: ${FIX_TITLES[k]}…`);
+    if (FIX_GUI[k]) {
+      if (FIX_GUI[k].endsWith(".msc")) await run("mmc.exe", [FIX_GUI[k]], false, false);
+      else await openWithDefault(FIX_GUI[k]);
+      return { kind: k, title: FIX_TITLES[k], result: "Oyna kompyuter ekranida ochildi" };
+    }
+    if (k === "system_repair") {
+      // Ko'rinadigan oyna + UAC: kompyuter egasi «Ha» bosishi shart
+      await psRun(`Start-Process cmd.exe -Verb RunAs -ArgumentList '/k title ARES - tizimni tiklash && sfc /scannow && DISM /Online /Cleanup-Image /RestoreHealth && echo. && echo Tayyor. Oynani yopishingiz mumkin.'`, {}, 60_000).catch((e) => {
+        throw new Error(/cancel|bekor|1223/i.test(String(e.message)) ? "Kompyuterda UAC so'roviga «Yo'q» bosildi — bajarilmadi" : e.message);
+      });
+      return { kind: k, title: FIX_TITLES[k], result: "Administrator oynasida ishga tushdi (15–40 daqiqa). Kompyuter egasi oynani yopmasin." };
+    }
+    const out = await psRun(FIX_PS[k], {}, k === "defender_update" ? 5 * 60_000 : 3 * 60_000);
+    const result = k === "temp_clean" ? `${parseInt(out, 10) || 0} MB bo'shatildi` : out.slice(0, 200) || "OK";
+    log(`🛠 ${FIX_TITLES[k]}: ${result}`);
+    return { kind: k, title: FIX_TITLES[k], result };
+  },
+};
+
 let conf = null;
 const actions = {
   async info() {
@@ -1031,7 +1263,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions, wordActions);
+Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";
@@ -1292,4 +1524,15 @@ async function main() {
 
 process.on("uncaughtException", (e) => log("Xato:", e && e.stack ? e.stack : e));
 process.on("unhandledRejection", (e) => log("Xato:", e && e.stack ? e.stack : e));
-main();
+if (ARGS.includes("--selftest-analyze")) {
+  // CI: tahlil skripti haqiqiy Windows'da ishlashini tekshirish (ulanmaydi, hech narsani o'zgartirmaydi)
+  diagActions
+    .analyze()
+    .then((r) => {
+      const secs = Object.keys(r.report);
+      const errs = secs.filter((k) => r.report[k] && r.report[k].error).map((k) => `${k}: ${r.report[k].error}`);
+      console.log(JSON.stringify({ sections: secs.length, errors: errs, issues: r.issues, took_s: r.took_s }, null, 1));
+      process.exit(secs.length >= 15 && errs.length <= 3 ? 0 : 1);
+    })
+    .catch((e) => (console.error("Tahlil xatosi:", e.message), process.exit(1)));
+} else main();

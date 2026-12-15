@@ -176,6 +176,8 @@ const PC: [string, string, string, string][] = [
   ["pc_browser_screenshot", "Chrome: rasm", "Sahifa rasmi", "faqat o'qish"],
   ["pc_browser_login", "Chrome: kirish", "Login/parolni kompyuterdagi seyfdan to'ldirish", "faqat seyfdagi saytning o'zida (https); parol AI'ga ko'rinmaydi"],
   ["pc_vault_list", "Seyf", "Seyfdagi saytlar ro'yxati", "parollar ko'rsatilmaydi"],
+  ["pc_analyze", "Tahlil", "Kompyuterni to'liq tekshirish: disk, xotira, himoya, xatolar", "faqat o'qish; shaxsiy fayllar yig'ilmaydi"],
+  ["pc_fix", "Tuzatish", "Tahlildan keyingi xavfsiz tuzatishlar (tozalash, DNS, antivirus, SFC)", "faqat ro'yxatdagilar; admin kerak bo'lsa kompyuterda UAC"],
 ];
 const STICKERS: [string, string, string][] = [
   ["sticker_overview", "Holat", "Stikerlar, paketlar va havolalar"],

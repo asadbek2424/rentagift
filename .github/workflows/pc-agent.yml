@@ -35,6 +35,9 @@ jobs:
           $v = .\ares-agent.exe --version
           Write-Host $v
           if ($v -notmatch "ARES Agent") { throw "exe ishlamadi" }
+          # kompyuter tahlili haqiqiy Windows'da ishlashini tekshirish (buzilgan skript chiqarilmaydi)
+          .\ares-agent.exe --selftest-analyze
+          if ($LASTEXITCODE -ne 0) { throw "tahlil skripti ishlamadi" }
 
       - uses: actions/upload-artifact@v4
         with:
