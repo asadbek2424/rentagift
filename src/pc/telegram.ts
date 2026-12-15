@@ -10,6 +10,7 @@
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { publicBase } from "../server.js";
 import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
+import { kvGet, kvSet } from "../db.js";
 import { audit } from "../security/audit.js";
 import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
@@ -21,17 +22,48 @@ export const AGENT_URL = process.env.PC_AGENT_URL ?? "https://github.com/asadbek
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const host = () => (publicBase() ?? "").replace(/^https?:\/\//, "");
 
-// ---------------------------------------------------------------- xabarlar
-const offlineSince = new Map<string, number>();
-const noted = new Set<string>();
+// ---------------------------------------------------------------- yoqish/o'chish xabarlari
+// Egaga xabar: kompyuter yondi 🟢 / o'chdi ⚪. Qisqa uzilish (yangilanish, tarmoq) spam bermasligi uchun:
+//  - o'chish xabari 90 soniya kutadi; shu vaqtda qayta ulansa — yuborilmaydi.
+//  - online bo'lsa kutayotgan "o'chdi" bekor qilinadi.
+const OFFLINE_DELAY = 90_000;
+const shownOnline = new Map<string, boolean>(); // egaga oxirgi ko'rsatilgan holat
+const offTimer = new Map<string, ReturnType<typeof setTimeout>>();
+let powerNotify = true;
+void kvGet<boolean>("pc:notify_power", true).then((v) => (powerNotify = v !== false));
+export function pcPowerNotify() {
+  return powerNotify;
+}
+export async function setPcPowerNotify(on: boolean) {
+  powerNotify = on;
+  await kvSet("pc:notify_power", on);
+}
 export function makeNotifier(bot: Bot) {
+  const send = (html: string) => void postToRoom("pc", html).then((ok) => (ok ? undefined : bot.api.sendMessage(OWNER_ID, html, { parse_mode: "HTML" }).catch(() => {})));
   return (online: boolean, device: string) => {
-    if (!online) return void offlineSince.set(device, Date.now());
-    // tez-tez qayta ulanishda xabar yog'dirmaymiz: 5 daqiqadan ko'p uzilib turgan bo'lsa yoki birinchi marta
-    if (noted.has(device) && Date.now() - (offlineSince.get(device) ?? 0) < 5 * 60_000) return;
-    noted.add(device);
-    const html = `💻 <b>${esc(device)}</b> ulandi — buyruq berishingiz mumkin.\nMasalan: «${esc(device)}da word och» yoki <code>/ochish ${esc(device.toLowerCase())} powerpoint</code>`;
-    void postToRoom("pc", html).then((ok) => (ok ? undefined : bot.api.sendMessage(OWNER_ID, html, { parse_mode: "HTML" }).catch(() => {})));
+    const t = offTimer.get(device);
+    if (t) {
+      clearTimeout(t);
+      offTimer.delete(device);
+    }
+    if (online) {
+      if (shownOnline.get(device) === true) return; // allaqachon yoniq deb ko'rsatilgan
+      const first = !shownOnline.has(device);
+      shownOnline.set(device, true);
+      if (first)
+        send(`💻 <b>${esc(device)}</b> ulandi — buyruq berishingiz mumkin.\nMasalan: «${esc(device)}da word och» yoki <code>/ochish ${esc(device.toLowerCase())} powerpoint</code>`);
+      else if (powerNotify) send(`🟢 <b>${esc(device)}</b> yondi.`);
+    } else {
+      if (shownOnline.get(device) === false) return; // allaqachon o'chiq deb ko'rsatilgan
+      offTimer.set(
+        device,
+        setTimeout(() => {
+          offTimer.delete(device);
+          shownOnline.set(device, false);
+          if (powerNotify) send(`⚪ <b>${esc(device)}</b> o'chdi (oflayn).`);
+        }, OFFLINE_DELAY)
+      );
+    }
   };
 }
 /** Yangi kompyuter ulanganda — darhol nom berish */
@@ -87,7 +119,8 @@ async function statusText() {
       (devs.some((d) => !d.online)
         ? `\n\n<i>Oflayn kompyuter: o'chiq, uyqu rejimida yoki ARES Agent to'xtagan. Qayta yoqish: kompyuterda <b>ares-agent.exe</b> ni oching — 1.3.1 dan boshlab o'zi orqa fonga o'tadi, oynani yopsangiz ham ishlaydi.</i>`
         : "") +
-      (devs.length > 1 ? `\n⭐ — asosiy: nom aytilmagan buyruqlar shunga boradi.` : "")
+      (devs.length > 1 ? `\n⭐ — asosiy: nom aytilmagan buyruqlar shunga boradi.` : "") +
+      `\n🔔 Yoqish/o'chish xabarlari: <b>${powerNotify ? "yoniq" : "o'chiq"}</b> — /xabar`
     : `⚪ Hali kompyuter ulanmagan.`;
   return (
     `💻 <b>Kompyuterlar</b>\n${body}\n\n` +
@@ -126,6 +159,18 @@ setRoomIntro("pc", async () => ({
 export function registerPcOwner(bot: Bot) {
   bot.command(["kompyuter", "pc", "komp"], async (ctx) => {
     await ctx.reply(await statusText(), { parse_mode: "HTML", reply_markup: menuKb(), link_preview_options: { is_disabled: true } });
+  });
+
+  // Kompyuter yoqildi/o'chirildi xabarlarini yoqish/o'chirish
+  bot.command(["xabar", "xabarlar", "notify"], async (ctx) => {
+    const arg = String(ctx.match ?? "").trim().toLowerCase();
+    const on = arg ? ["yoq", "on", "ha", "yoniq", "1"].includes(arg) : !pcPowerNotify();
+    await setPcPowerNotify(on);
+    await ctx.reply(
+      on
+        ? "🔔 Yoqildi. Endi kompyuter yonsa «🟢 … yondi», o'chsa «⚪ … o'chdi» deb xabar beraman (qisqa uzilishlarda emas)."
+        : "🔕 O'chirildi. Kompyuter yonib-o'chganida endi xabar bermayman. Qayta yoqish: /xabar yoq"
+    );
   });
 
   // 🔐 Parollar seyfi: parol serverda saqlanmaydi va AI'ga berilmaydi — to'g'ridan-to'g'ri kompyuterdagi agentga
