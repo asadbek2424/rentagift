@@ -35,6 +35,7 @@ function todayNumbers(id: string): string[] {
   if (id === "telegram") return [`Bugun: ${s.telegram.received} xabar · AI javob: ${s.telegram.replies}`, `Navbatda: ${s.telegram.queue?.total ?? 0}`];
   if (id === "memory") return [`Xotira: ${s.telegram.memory} yozuv · qoidalar: ${s.telegram.rules}`];
   if (id === "studio" && s.studio) return [`Videolar: ${s.studio.total} · ishlanmoqda: ${s.studio.working} · tasdiq: ${s.studio.awaiting}`];
+  if (id === "pc" && s.pc) return [s.pc.devices ? `Kompyuterlar: ${s.pc.online}/${s.pc.devices} onlayn` : "Kompyuter ulanmagan", ...s.pc.list.slice(0, 3).map((d) => `${d.online ? "🟢" : "⚪"} ${d.name}${d.default ? " ⭐" : ""}`)];
   if (id === "stickers" && s.stickers) return [`Stikerlar: ${s.stickers.total} · bugun: ${s.stickers.today} · paketda: ${s.stickers.in_pack}`];
   const a = s.agents?.[id];
   return a ? [`24 soatda: ${a.tasks_24h} topshiriq · jami: ${a.tasks}`] : [];

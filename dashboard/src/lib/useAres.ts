@@ -194,7 +194,7 @@ function startDemo() {
     telegram: { connected: true, canReply: true, mode: "on", aiKey: false, replyMode: "draft", queue: { drafts: 2, waiting: 1, total: 3 }, ...counts },
     core: { subscription: true, subagents: ["developer", "research", "computer", "business", "secretary", "security"], processed_24h: 41 },
     status: Object.fromEntries(
-      ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers"].map((id) => [
+      ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers", "pc"].map((id) => [
         id,
         id === "computer" ? { state: "not_configured", reason: "Demo: misol uchun ulanmagan" } : { state: "idle" },
       ])

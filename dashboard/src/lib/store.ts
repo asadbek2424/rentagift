@@ -119,6 +119,15 @@ export type Snapshot = {
   studio?: StudioSnap;
   /** STICKER STUDIO */
   stickers?: StickerSnap;
+  /** KOMPYUTER AGENTI: egasining kompyuterlari va ish kanallari */
+  pc?: PcSnap;
+};
+
+export type PcSnap = {
+  devices: number;
+  online: number;
+  list: { name: string; online: boolean; default: boolean; os: string; agent: string }[];
+  rooms: Record<string, string>;
 };
 
 export type StickerSnap = { total: number; working: number; ready: number; failed: number; in_pack: number; today: number };

@@ -240,7 +240,7 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
         if (!known.some((k) => k.id === dev.id)) await refreshDevices();
         await touchDevice(dev.id, info).catch(() => {});
         ws.send(JSON.stringify({ type: "ready", name: dev.name }));
-        void emitEvent("result", "computer", "core", `💻 Kompyuter ulandi: ${dev.name}`, undefined, `pc:${dev.id}`, { status: "ok" });
+        void emitEvent("result", "pc", "core", `💻 Kompyuter ulandi: ${dev.name}`, undefined, `int:pc:${dev.id}`, { status: "ok" });
         onChange(true, dev.name);
         return;
       }

@@ -9,9 +9,9 @@ import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { publicBase } from "../server.js";
 import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
 import { audit } from "../security/audit.js";
-import { deviceFromText, dropDevice, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
+import { deviceFromText, dropDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
-import { BROWSER_MIN_AGENT, pcList, pcOpen, pcScreenshot } from "./actions.js";
+import { pcList, pcOpen, pcScreenshot } from "./actions.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 export const AGENT_URL = process.env.PC_AGENT_URL ?? "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/ares-agent.exe";
@@ -59,7 +59,7 @@ function menuKb() {
 
 const verOld = (v: unknown) => {
   const n = (x: string) => x.split(".").reduce((a, p) => a * 1000 + (Number(p) || 0), 0);
-  return n(String(v ?? "0")) < n(BROWSER_MIN_AGENT);
+  return n(String(v ?? "0")) < n("1.3.0"); // 1.3.0 dan oldingilar o'zi yangilana olmaydi
 };
 const ago = (d: Date | string | null) => {
   if (!d) return "hech qachon";
@@ -74,7 +74,7 @@ async function statusText() {
     const head = `${d.online ? "🟢" : "⚪"} <b>${esc(d.name)}</b>${d.default ? " ⭐" : ""}${d.info?.os ? ` · ${esc(String(d.info.os))}` : ""}`;
     const tail = d.online
       ? verOld(d.info?.agent)
-        ? `\n   ⬆️ Agent eski (${esc(String(d.info?.agent ?? "?"))}) — <a href="${AGENT_URL}">yangisini</a> yuklab oching`
+        ? `\n   ⬆️ Agent eski (${esc(String(d.info?.agent ?? "?"))}) — <a href="${AGENT_URL}">yangisini</a> bir marta yuklab oching (1.3.0 dan boshlab o'zi yangilanadi)`
         : ""
       : ` — oflayn, oxirgi marta: ${ago(d.last_seen)}`;
     return head + tail;
@@ -206,6 +206,7 @@ export function registerPcOwner(bot: Bot) {
       if (!d.default) kb.text("⭐ Asosiy", `pc:df:${d.id}`);
       kb.text("⛔ Uzish", `pc:rq:${d.id}`).row();
     }
+    if (pcDevices().some((d) => d.online)) kb.text("⬆️ Agentni yangilash (onlayn kompyuterlar)", "pc:up");
     return kb;
   };
   bot.callbackQuery("pc:devs", async (ctx) => {
@@ -216,6 +217,27 @@ export function registerPcOwner(bot: Bot) {
       "⚙️ <b>Kompyuterlar</b>\n✏️ Nom — «Uy», «Noutbuk» kabi (buyruqda shu nom bilan aytasiz)\n⭐ Asosiy — nom aytilmagan buyruqlar shunga boradi\n⛔ Uzish — butunlay o'chirish (qayta ulash uchun yangi kalit kerak)\n\n<i>O'chirib qo'yilgan kompyuter ro'yxatda qoladi va yoqilganda o'zi ulanadi.</i>",
       { parse_mode: "HTML", reply_markup: devsKb() }
     );
+  });
+
+  // Agentlar o'zi har 6 soatda yangilanadi; bu — darhol yangilash
+  bot.callbackQuery("pc:up", async (ctx) => {
+    await ctx.answerCallbackQuery({ text: "Yangilanish tekshirilmoqda…" });
+    const on = pcDevices().filter((d) => d.online);
+    if (!on.length) return ctx.reply("Onlayn kompyuter yo'q.");
+    const lines = await Promise.all(
+      on.map(async (d) => {
+        try {
+          const r = await pcCommand<{ current: string; latest?: string; status: string }>("update", {}, 10 * 60_000, d.name);
+          return `💻 <b>${esc(d.name)}</b>: ${esc(r.status)}${r.latest && r.latest !== r.current ? ` (${esc(r.current)} → ${esc(r.latest)})` : ` (${esc(r.current)})`}`;
+        } catch (e: any) {
+          const msg = String(e?.message ?? e);
+          return /Noma'lum buyruq/.test(msg)
+            ? `💻 <b>${esc(d.name)}</b>: eski agent (${esc(String(d.info?.agent ?? "?"))}) o'zi yangilana olmaydi — <a href="${AGENT_URL}">yangisini</a> bir marta qo'lda yuklab oching, keyin o'zi yangilanadi.`
+            : `💻 <b>${esc(d.name)}</b>: ${esc(msg)}`;
+        }
+      })
+    );
+    await ctx.reply(`⬆️ <b>Yangilanish</b>\n${lines.join("\n")}`, { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
   });
 
   bot.callbackQuery(/^pc:df:(\d+)$/, async (ctx) => {

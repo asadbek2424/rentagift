@@ -77,6 +77,22 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
         ],
       };
     }
+    case "pc": {
+      const pc = s?.pc;
+      return {
+        metrics: [
+          ["Kompyuterlar (onlayn / jami)", pc ? `${pc.online} / ${pc.devices}` : 0],
+          ...((pc?.list ?? []).map((d) => [`${d.online ? "🟢" : "⚪"} ${d.name}${d.default ? " ⭐" : ""}`, [d.os, d.agent && `agent ${d.agent}`].filter(Boolean).join(" · ") || "—"]) as Metric[]),
+          ...base,
+        ],
+        modules: [
+          ["ARES Agent (Windows)", pc?.online ? "ok" : pc?.devices ? "pending" : "off", pc?.online ? undefined : pc?.devices ? "Kompyuterlar oflayn" : "Ulanmagan — botga /kompyuter"],
+          ["💻 Kompyuter kanali", pc?.rooms?.pc ? "ok" : "off", pc?.rooms?.pc ?? "Ulanmagan — botga /kanal"],
+          ["Chrome boshqaruvi (ARES profili)", pc?.online ? "ok" : "pending"],
+          sub,
+        ],
+      };
+    }
     case "stickers": {
       const st = s?.stickers;
       const ai = Boolean(tg?.aiKey || hasSub);

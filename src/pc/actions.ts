@@ -29,7 +29,7 @@ export async function pcOpen(target: string, device?: string | null): Promise<Op
   }
   o.device = pcTargetName(device) ?? undefined;
   await pcCommand("open", { kind: o.kind, target: o.target }, 30_000, device);
-  void emitEvent("task_done", "computer", "core", `💻 Ochildi: ${o.label}`, undefined, "pc", { status: "ok" });
+  void emitEvent("task_done", "pc", "core", `💻 Ochildi: ${o.label}`, undefined, "agent:pc", { status: "ok" });
   return o;
 }
 
@@ -60,7 +60,7 @@ export async function pcSendFile(file: string, open = true, device?: string | nu
   const id = offerFile(abs);
   const target = pcTargetName(device) ?? "";
   const r = await pcCommand<{ path: string }>("save", { url: `/pc/file/${id}`, name: path.basename(abs), open }, 5 * 60_000, device);
-  void emitEvent("task_done", "computer", "core", `💻 ${target || "Kompyuter"}ga yuborildi: ${path.basename(abs)}`, undefined, "pc", { status: "ok" });
+  void emitEvent("task_done", "pc", "core", `💻 ${target || "Kompyuter"}ga yuborildi: ${path.basename(abs)}`, undefined, "agent:pc", { status: "ok" });
   return { ...r, device: target };
 }
 

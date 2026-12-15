@@ -74,6 +74,8 @@ export function ownerOf(actor: AgentId, toolId: string): AgentId {
   if (toolId === "jarvis") return "telegram";
   if (toolId.startsWith("reminder_")) return "secretary";
   if (toolId.startsWith("studio_")) return "studio";
+  if (toolId.startsWith("pc_")) return "pc";
+  if (toolId.startsWith("sticker_")) return "stickers";
   if (toolId.startsWith("repo_")) return "developer";
   if (toolId === "plan") return "planner";
   if (toolId === "gh_verdict") return "critic";
@@ -149,8 +151,35 @@ function build(): ToolDef[] {
       desc,
       policy: tool === "publish" ? "faqat sizning tasdig'ingiz bilan" : tool === "upload" ? "har doim PRIVATE" : tool.startsWith("studio_") ? "faqat o'qish" : "avtomatik",
     });
+  // KOMPYUTER AGENTI — egasining kompyuterlari (ARES Agent orqali)
+  for (const [tool, label, desc, policy] of PC) add({ agent: "pc", tool, label, kind: "mcp", desc, policy });
+  // STICKER STUDIO
+  for (const [tool, label, desc] of STICKERS) add({ agent: "stickers", tool, label, kind: "mcp", desc, policy: "ruxsatsiz" });
   return out;
 }
+
+const PC: [string, string, string, string][] = [
+  ["pc_status", "Kompyuterlar", "Uy, Noutbuk…: qaysi biri onlayn, asosiy, Windows, agent versiyasi", "faqat o'qish"],
+  ["pc_rename", "Nom berish", "Kompyuterga nom (Uy, Noutbuk) va ⭐ asosiy qilish", "ruxsatsiz"],
+  ["pc_open", "Ochish", "Ilova (Word, PowerPoint…), sayt yoki hujjatni kompyuterda ochish", "dastur/skript ochilmaydi"],
+  ["pc_screenshot", "Ekran", "Kompyuter ekranining rasmi", "faqat o'qish"],
+  ["pc_list", "Papka", "Ish stoli, Yuklanmalar va boshqa papkalar ichi", "faqat o'qish"],
+  ["pc_send_file", "Fayl yuborish", "ARES yasagan hujjatni kompyuterga tushirib ochish", "maxfiy fayllar va dasturlar taqiqlangan"],
+  ["pc_browser_open", "Chrome: ochish", "Kompyuterdagi Chrome'da sayt/qidiruv (alohida ARES profili)", "faqat http/https"],
+  ["pc_browser_read", "Chrome: o'qish", "Sahifa matni va raqamlangan elementlar", "faqat o'qish"],
+  ["pc_browser_click", "Chrome: bosish", "Element raqami bo'yicha bosish", "to'lov/yuborishdan oldin egasining tasdig'i"],
+  ["pc_browser_type", "Chrome: yozish", "Maydonga matn yozish", "parol/karta maydoniga yozilmaydi"],
+  ["pc_browser_key", "Chrome: tugma", "Enter, Tab, PageDown…", "ruxsatsiz"],
+  ["pc_browser_scroll", "Chrome: aylantirish", "Sahifani pastga/yuqoriga", "ruxsatsiz"],
+  ["pc_browser_back", "Chrome: orqaga", "Oldingi sahifa", "ruxsatsiz"],
+  ["pc_browser_tabs", "Chrome: tablar", "Tablar ro'yxati va o'tish", "ruxsatsiz"],
+  ["pc_browser_screenshot", "Chrome: rasm", "Sahifa rasmi", "faqat o'qish"],
+];
+const STICKERS: [string, string, string][] = [
+  ["sticker_overview", "Holat", "Stikerlar, paketlar va havolalar"],
+  ["sticker_create", "Yasash", "Matndan animatsiyali stiker yoki custom emoji"],
+  ["sticker_batch", "Seriya", "Mavzu bo'yicha butun paket avtomatik"],
+];
 
 export const TOOLS: ToolDef[] = build();
 const KEYS = new Set(TOOLS.map((t) => `${t.agent}:${t.tool}`));

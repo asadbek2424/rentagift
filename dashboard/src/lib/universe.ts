@@ -73,7 +73,7 @@ const DEMO_TASKS = ["Landing sahifani tugatish", "Botga to'lov qo'shish", "Ertag
 
 export function demoUniverse() {
   const nodes: UNode[] = [{ id: "core", type: "core", name: "ARES Core", status: "ok", parent: null, links: [] }];
-  for (const a of ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers"])
+  for (const a of ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers", "pc"])
     nodes.push({ id: `agent:${a}`, type: "agent", name: a, status: "ok", parent: "core", links: [] });
   DEMO_PROJECTS.forEach((n, i) => nodes.push({ id: `project:${i}`, type: "project", name: n, status: "ok", parent: "agent:developer", links: ["core"], detail: "Demo loyiha" }));
   DEMO_MEM.forEach((n, i) => nodes.push({ id: `memory:${i}`, type: "memory", name: n, status: "ok", parent: i % 2 ? `project:${i % 5}` : "agent:memory", links: [], detail: "Demo xotira" }));
@@ -86,6 +86,9 @@ export function demoUniverse() {
   );
   ["Raqsga tushayotgan mushuk", "Yurak urishi", "Sakrayotgan logo"].forEach((n, i) =>
     nodes.push({ id: `sticker:${i}`, type: "sticker", name: n, status: "done", parent: "agent:stickers", links: [], detail: "Demo stiker" })
+  );
+  [["Uy ⭐", "ok"], ["Noutbuk", "off"]].forEach(([n, st], i) =>
+    nodes.push({ id: `int:pc:${i}`, type: "integration", name: n, status: st as "ok" | "off", parent: "agent:pc", links: [], detail: "Demo kompyuter" })
   );
   setState({ universe: nodes });
 

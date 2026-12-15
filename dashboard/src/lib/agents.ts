@@ -1,7 +1,7 @@
 import { spherePoint } from "../scene/layout";
 
 /** Shar sirtidagi agentlar soni (yadrosiz) — Fibonacci tarqatish uchun */
-const AGENT_COUNT = 17;
+const AGENT_COUNT = 18;
 
 export type AgentId =
   | "core"
@@ -15,6 +15,7 @@ export type AgentId =
   | "memory"
   | "studio"
   | "stickers"
+  | "pc"
   | "planner"
   | "critic"
   | "ops"
@@ -245,6 +246,19 @@ export const AGENTS: AgentDef[] = [
     functions: ["Deploy", "Loglar", "Zaxira"],
     icon: "M12 2c3 2 5 5.5 5 9.5L15 16H9l-2-4.5C7 7.5 9 4 12 2zM9 16l-2 4 3-1 2 3 2-3 3 1-2-4M12 9.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3",
   },
+  {
+    id: "pc",
+    name: "Kompyuter agenti",
+    kicker: "PC AGENT",
+    subtitle: "Sizning kompyuterlaringiz: Uy, Noutbuk…",
+    color: "#5cf2b0",
+    glow: "#3dffb0",
+    spawn: true,
+    position: spherePoint(17, AGENT_COUNT),
+    size: 1.0,
+    functions: ["Ilovalar", "Chrome", "Fayllar", "Ekran"],
+    icon: "M3 4h18v12H3zM8 20h8M12 16v4M7 8h6M7 11h4",
+  },
 ];
 
 export const AGENT_MAP = Object.fromEntries(AGENTS.map((a) => [a.id, a])) as Record<AgentId, AgentDef>;
@@ -256,6 +270,7 @@ export const LINKS: [AgentId, AgentId][] = [
   ["telegram", "memory"],
   ["developer", "security"],
   ["developer", "computer"],
+  ["computer", "pc"],
   ["research", "business"],
   ["secretary", "memory"],
   ["business", "memory"],

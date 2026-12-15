@@ -10,6 +10,8 @@
  *                   ares-agent.exe --reset    (ulanishni o'chirib, qaytadan ulash)
  *                   ares-agent.exe --hidden   (Windows yonganda yashirin rejim — o'zini oynasiz qayta ishga tushiradi)
  *                   ares-agent.exe --autostart / --no-autostart
+ * Avtomatik yangilanish (1.3.0+): ishga tushganda va har 6 soatda Releases'dagi version.json tekshiriladi;
+ * yangi versiya bo'lsa yuklab olinadi, SHA-256 va --version bilan tekshiriladi, almashtirilib qayta ishga tushadi.
  * Avtomatik ishga tushish: HKCU\...\CurrentVersion\Run "ARES Agent" (1.2.0 dan; eski Startup .vbs o'chiriladi —
  * antivirus yashirin VBS ishga tushirgichni troyan deb belgilashi mumkin edi).
  */
@@ -19,8 +21,9 @@ const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
+const crypto = require("node:crypto");
 
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -663,6 +666,65 @@ const actions = {
 
 Object.assign(actions, browserActions);
 
+// ---------------------------------------------------------------- avtomatik yangilanish
+const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";
+const vnum = (v) => String(v || "0").split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+let updating = false;
+/** Yangi versiya bo'lsa: yuklash → tekshirish → almashtirish → qayta ishga tushish. */
+async function checkUpdate(reason = "tekshiruv") {
+  if (updating) return { current: VERSION, status: "yangilanmoqda" };
+  if (!IS_EXE) return { current: VERSION, status: "exe emas (sinov rejimi)" };
+  updating = true;
+  try {
+    const r = await fetch(UPDATE_URL, { signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error(`version.json: ${r.status}`);
+    const v = JSON.parse((await r.text()).replace(/^\uFEFF/, ""));
+    if (!v || !v.version || vnum(v.version) <= vnum(VERSION)) return { current: VERSION, latest: v && v.version, status: "eng yangi versiya" };
+    // faqat version.json turgan joyning o'zidan (shu repo, shu reliz) — boshqa manzildan yuklanmaydi
+    const base = UPDATE_URL.slice(0, UPDATE_URL.lastIndexOf("/") + 1);
+    if (!String(v.url).startsWith(base) || /[?#]|\.\./.test(String(v.url).slice(base.length))) throw new Error("Noto'g'ri yuklash manzili");
+    if (!/^[a-f0-9]{64}$/.test(String(v.sha256))) throw new Error("SHA-256 yo'q");
+    log(`⬆️ Yangi versiya ${v.version} (hozirgi ${VERSION}) — yuklanmoqda… (${reason})`);
+    const d = await fetch(v.url, { signal: AbortSignal.timeout(10 * 60000) });
+    if (!d.ok) throw new Error(`Yuklab bo'lmadi: ${d.status}`);
+    const buf = Buffer.from(await d.arrayBuffer());
+    const sha = crypto.createHash("sha256").update(buf).digest("hex");
+    if (sha !== v.sha256) throw new Error("Fayl buzilgan (SHA-256 mos emas) — o'rnatilmadi");
+    const cur = process.execPath;
+    const next = cur.replace(/\.exe$/i, "") + ".new.exe";
+    const old = cur.replace(/\.exe$/i, "") + ".old.exe";
+    fs.writeFileSync(next, buf, { mode: 0o755 });
+    // yangi dastur ishlashini tekshiramiz (ishlamasa — eskisi qoladi)
+    const out = execFileSync(next, ["--version"], { timeout: 30000, windowsHide: true }).toString();
+    if (!out.includes(String(v.version))) throw new Error(`Yangi dastur tekshiruvdan o'tmadi: ${out.trim().slice(0, 80)}`);
+    try {
+      fs.unlinkSync(old);
+    } catch {}
+    fs.renameSync(cur, old); // Windows ishlayotgan exe'ni qayta nomlashga ruxsat beradi
+    fs.renameSync(next, cur);
+    // avtomatik ishga tushadigan nusxa boshqa joyda bo'lsa — uni ham yangilaymiz
+    try {
+      if (WIN && IS_EXE && path.resolve(autoExe()).toLowerCase() !== path.resolve(cur).toLowerCase() && fs.existsSync(autoExe())) fs.copyFileSync(cur, autoExe());
+    } catch {}
+    log(`✓ ${v.version} o'rnatildi — qayta ishga tushyapman…`);
+    const args = ARGS.filter((a, i) => a !== "--after-update" && ARGS[i - 1] !== "--after-update" && a !== "--key" && ARGS[i - 1] !== "--key");
+    const child = spawn(cur, [...args, "--after-update", String(process.pid)], { detached: true, stdio: "ignore", windowsHide: HIDDEN });
+    child.unref();
+    setTimeout(() => process.exit(0), 1500);
+    return { current: VERSION, latest: v.version, status: "yangilandi — qayta ishga tushmoqda" };
+  } catch (e) {
+    log("Yangilanish:", e.message);
+    try {
+      fs.unlinkSync(process.execPath.replace(/\.exe$/i, "") + ".new.exe");
+    } catch {}
+    return { current: VERSION, status: `xato: ${e.message}` };
+  } finally {
+    updating = false;
+  }
+}
+actions.update = async () => checkUpdate("ARES buyrug'i");
+actions.version = async () => ({ version: VERSION });
+
 // ---------------------------------------------------------------- server bilan aloqa
 let backoff = 2000;
 function connect() {
@@ -732,7 +794,26 @@ function connect() {
   ws.addEventListener("error", () => {});
 }
 
+async function waitForExit(pid) {
+  for (let i = 0; i < 75; i++) {
+    try {
+      process.kill(pid, 0);
+      await sleep(200);
+    } catch {
+      return;
+    }
+  }
+}
+
 async function main() {
+  const au = ARGS.indexOf("--after-update");
+  if (au >= 0) {
+    await waitForExit(Number(ARGS[au + 1]));
+    try {
+      fs.unlinkSync(process.execPath.replace(/\.exe$/i, "") + ".old.exe");
+    } catch {}
+    log(`✓ Yangilandi: ARES Agent ${VERSION}`);
+  }
   // Windows yonganda (registrdan --hidden): konsol oynasi ko'rinmasligi uchun o'zimizni oynasiz qayta ishga tushiramiz
   if (HIDDEN && WIN && IS_EXE && !DRY && !ARGS.includes("--bg")) {
     const c = spawn(process.execPath, [...ARGS, "--bg"], { detached: true, stdio: "ignore", windowsHide: true });
@@ -779,6 +860,9 @@ async function main() {
   await offerAutostart();
   if (!HIDDEN) console.log(`  ARES Agent ${VERSION} · ${conf.name} · ${conf.server}\n  Bu oyna ochiq tursa — ARES kompyuteringizda buyruq bajara oladi.\n`);
   connect();
+  // avtomatik yangilanish: ishga tushgandan 1 daqiqa keyin va har 6 soatda
+  setTimeout(() => void checkUpdate("ishga tushish"), 60_000);
+  setInterval(() => void checkUpdate("davriy"), 6 * 3600_000);
 }
 
 process.on("uncaughtException", (e) => log("Xato:", e && e.stack ? e.stack : e));

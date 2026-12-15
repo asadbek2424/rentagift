@@ -53,7 +53,8 @@ export function errorNode(source: string): string {
   if (s.includes("mail")) return "int:mail";
   if (s.includes("studio") || s.includes("youtube")) return "agent:studio";
   if (s.includes("sticker") || s.includes("stiker")) return "agent:stickers";
-  const a = AGENT_IDS.find((id) => s.includes(id));
+  if (s === "pc" || s.startsWith("pc ") || s.startsWith("pc:") || s.includes("kompyuter")) return "agent:pc";
+  const a = AGENT_IDS.find((id) => id !== "pc" && s.includes(id));
   return a ? (a === "core" ? "core" : `agent:${a}`) : "core";
 }
 export function errorAgent(source: string): AgentId {
@@ -80,6 +81,7 @@ const AGENT_NAMES: Record<string, string> = {
   memory: "Memory AI",
   studio: "Stick War Video Studio",
   stickers: "Sticker Studio",
+  pc: "Kompyuter agenti",
 };
 
 const clip = (s: string, n = 60) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -212,6 +214,26 @@ export async function buildUniverse(): Promise<{ nodes: UNode[]; ts: string }> {
       created_at: k.created_at.toISOString(),
     });
   }
+
+  // ---- KOMPYUTER AGENTI: egasining kompyuterlari (Uy, Noutbuk…) — yadro → agent → kompyuter ----
+  const { pcDevices } = await import("./pc/hub.js");
+  for (const d of pcDevices()) {
+    nodes.push({
+      id: `int:pc:${d.id}`,
+      type: "integration",
+      name: `${d.name}${d.default ? " ⭐" : ""}`,
+      status: d.online ? "ok" : "off",
+      parent: "agent:pc",
+      links: [],
+      detail: [d.online ? "🟢 Onlayn" : "⚪ Oflayn", d.info?.os && String(d.info.os), d.info?.host && `Kompyuter: ${d.info.host}`, d.info?.agent && `ARES Agent ${d.info.agent}`]
+        .filter(Boolean)
+        .join("\n"),
+    });
+  }
+  // ---- ISH KANALLARI: 💻 Kompyuter va 🎨 Stiker kanallari ----
+  const rooms = await kvGet<Record<string, { title?: string }>>("rooms", {});
+  nodes.push({ id: "int:room:pc", type: "integration", name: "Kompyuter kanali", status: rooms.pc ? "ok" : "off", parent: "agent:pc", links: [], detail: rooms.pc ? `Telegram: ${rooms.pc.title}` : "Ulanmagan — botga /kanal" });
+  nodes.push({ id: "int:room:stickers", type: "integration", name: "Stiker kanali", status: rooms.stickers ? "ok" : "off", parent: "agent:stickers", links: [], detail: rooms.stickers ? `Telegram: ${rooms.stickers.title}` : "Ulanmagan — botga /kanal" });
 
   const groups = await sql(`SELECT chat_id, title FROM groups ORDER BY added_at LIMIT 20`);
   for (const g of groups) {

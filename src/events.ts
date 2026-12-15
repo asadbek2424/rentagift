@@ -31,6 +31,7 @@ export const AGENT_IDS = [
   "memory",
   "studio",
   "stickers",
+  "pc",
   "planner",
   "critic",
   "ops",
@@ -245,6 +246,15 @@ export async function snapshot() {
   const status: Record<string, { state: "active" | "idle" | "not_configured" | "error"; reason?: string }> = {};
   const studio = await studioStats().catch(() => null) ?? { total: 0, working: 0, awaiting: 0, published: 0, failed: 0, today: 0, src_sec: 0, out_sec: 0, on_youtube: 0 };
   const stickers = await stickerStats().catch(() => null) ?? { total: 0, working: 0, ready: 0, failed: 0, in_pack: 0, today: 0 };
+  // KOMPYUTER AGENTI: egasining kompyuterlari (Uy, Noutbuk…) va ish kanallari
+  const pcList = await import("./pc/hub.js").then((m) => m.pcDevices()).catch(() => []);
+  const rooms = await import("./rooms.js").then((m) => m.getRooms()).catch(() => ({}) as Record<string, { title: string }>);
+  const pc = {
+    devices: pcList.length,
+    online: pcList.filter((d) => d.online).length,
+    list: pcList.map((d) => ({ name: d.name, online: d.online, default: d.default, os: String(d.info?.os ?? ""), agent: String(d.info?.agent ?? "") })),
+    rooms: Object.fromEntries(Object.entries(rooms).map(([k, v]) => [k, (v as { title: string }).title])),
+  };
   const [ytCh, stCh] = await Promise.all([kvGet<{ title: string } | null>("yt_channel", null), kvGet<{ title: string } | null>("studio_channel", null)]);
   // So'nggi 10 daqiqadagi xatolar → tegishli agent "error" (qizil)
   const errRows = await sql(`SELECT source, max(message) AS message FROM error_log WHERE created_at > now() - interval '10 minutes' GROUP BY source`);
@@ -272,6 +282,14 @@ export async function snapshot() {
         : erroring.has(id)
           ? { state: "error", reason: erroring.get(id) }
           : { state: stickers.working > 0 || recentlyActive.has(id) ? "active" : "idle" };
+      continue;
+    }
+    if (id === "pc") {
+      status[id] = !pc.devices
+        ? { state: "not_configured", reason: "Kompyuter ulanmagan — botga /kompyuter" }
+        : erroring.has(id)
+          ? { state: "error", reason: erroring.get(id) }
+          : { state: recentlyActive.has(id) ? "active" : "idle", reason: pc.online ? undefined : "Hamma kompyuterlar oflayn" };
       continue;
     }
     if (id === "telegram") {
@@ -321,5 +339,6 @@ export async function snapshot() {
     recent,
     studio: { ...studio, youtube: ytCh?.title ?? null, channel: stCh?.title ?? null, ffmpeg: ffmpegAvailable() },
     stickers,
+    pc,
   };
 }

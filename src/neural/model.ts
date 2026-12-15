@@ -15,8 +15,13 @@
  * Birinchi marta o'zgartirishdan oldin events/tasks/memory jadvallarining zaxira nusxasi olinadi (_bak_neural_v1_*).
  */
 import { sql, kvGet, kvSet } from "../db.js";
+import type { AgentId } from "../events.js";
 
-export const AGENT_LIST = ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
+export const AGENT_LIST = ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers", "pc", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
+// events.ts'dagi AGENT_IDS'ga yangi agent qo'shilsa-yu bu yerga qo'shilmasa — tsc xato beradi (yadroga ulanmay qolmasin)
+type _MissingAgent = Exclude<AgentId, (typeof AGENT_LIST)[number]>;
+const _allAgentsListed: [_MissingAgent] extends [never] ? true : _MissingAgent = true;
+void _allAgentsListed;
 
 /** Kod bilan tasdiqlangan bog'lanishlar (agents.ts va tool ruxsatlari): orkestrator → subagentlar, subagentlar → xotira. */
 const CODE_LINKS: [string, string, string, string][] = [
@@ -38,6 +43,11 @@ const CODE_LINKS: [string, string, string, string][] = [
   ["agent:telegram", "core", "message", "Telegram Business / guruh xabarlari yadroga keladi (handlers.ts, groups.ts)"],
   ["core", "agent:telegram", "reply", "Javob va eslatmalar Telegram orqali ketadi"],
   ["agent:studio", "core", "result", "Studio natijalari va hodisalari (studio/pipeline.ts)"],
+  ["core", "agent:studio", "dispatch", "Core studio_* tool'lari bilan videolar holatini so'raydi (tools/studio.ts)"],
+  ["core", "agent:stickers", "dispatch", "Core sticker_* tool'lari bilan stiker/emoji yasaydi (tools/stickers.ts)"],
+  ["agent:stickers", "core", "result", "Stiker natijalari va paketga qo'shilish (stickers/pipeline.ts)"],
+  ["core", "agent:pc", "dispatch", "Core pc_* tool'lari bilan egasining kompyuterida ishlaydi: ilova, Chrome, fayl (tools/pc.ts)"],
+  ["agent:pc", "core", "result", "Kompyuter ulandi / buyruq bajarildi hodisalari (pc/hub.ts, pc/actions.ts)"],
   ["core", "agent:memory", "memory", "Orkestrator va subagentlar memory_* tool'lari bilan yozadi/o'qiydi (tools/memory.ts)"],
 ];
 
