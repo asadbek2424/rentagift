@@ -8,10 +8,10 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, pcAdminStatus, pcAdminEnable, pcAdminDisable, type BrowserSnap } from "../pc/actions.js";
 import { recentChat, sendAsOwner, showChatOnPc, type ChatLine } from "../pc/tgsend.js";
 import { untrusted } from "../security.js";
-import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, type FixKind } from "../pc/diag.js";
+import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, pcFixAll, type FixKind } from "../pc/diag.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
 /** Sahifa holati — AI uchun ixcham matn */
@@ -580,6 +580,46 @@ export function createPcServer(workspace: string) {
           try {
             const r = await pcOpenPasswords(browser ?? "chrome", device);
             return ok(`🔑 ${r.browser} parol menejeri kompyuterda ochildi${r.device ? ` («${r.device}»)` : ""}. ${r.note}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_fix_all",
+        "TO'LIQ TUZATISH: kompyuterni tahlil qilib, topilgan muammolarga mos XAVFSIZ tuzatishlarni ketma-ket bajaradi (temp tozalash, DNS, antivirus yangilash/skan, tizim fayllarini tiklash) va hisobot beradi. " +
+          "\"kompyuterni tuzat\", \"hammasini tuzat\", \"muammolarni bartaraf qil\". Oyna ochadigan yoki qo'lda hal qilinadiganlar (disk almashtirish, RAM) alohida ko'rsatiladi.",
+        { device: DEV },
+        async ({ device }) => {
+          try {
+            const r = await pcFixAll(device);
+            const L = [`🛠 To'liq tuzatish${r.device ? ` — «${r.device}»` : ""}: ${r.analyzed} ta topilma.`];
+            if (r.done.length) L.push(`\n✅ Bajarildi:\n${r.done.map((x) => `• ${x}`).join("\n")}`);
+            if (r.failed.length) L.push(`\n⚠️ Bajarilmadi:\n${r.failed.map((x) => `• ${x}`).join("\n")}`);
+            if (r.manual.length) L.push(`\n🔧 Qo'lda hal qilinadi:\n${r.manual.map((x) => `• ${x}`).join("\n")}`);
+            if (!r.done.length && !r.failed.length) L.push("\nAvtomatik tuzatiladigan muammo topilmadi.");
+            return ok(L.join("\n"));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_admin",
+        "Admin rejim: status — holatini ko'rish; enable — yoqish (tuzatishlar har safar UAC so'ramasligi uchun; kompyuterda bir marta UAC chiqadi, keyin qayta ishga tushirish kerak); disable — o'chirish.",
+        { action: z.enum(["status", "enable", "disable"]), device: DEV },
+        async ({ action, device }) => {
+          try {
+            if (action === "status") {
+              const r = await pcAdminStatus(device);
+              return ok(`🛡 Admin rejim: ${r.admin ? "✅ hozir admin huquqida ishlayapti" : "oddiy huquqda"}${r.task ? " · avtoyuklash admin task orqali" : ""}.`);
+            }
+            if (action === "enable") {
+              const r = await pcAdminEnable(device);
+              return ok(r.prompted ? `🛡 ${r.note}` : `🛡 Admin rejim yoqildi${r.device ? ` («${r.device}»)` : ""}.`);
+            }
+            const r = await pcAdminDisable(device);
+            return ok(`🛡 Admin rejim o'chirildi${r.device ? ` («${r.device}»)` : ""}.`);
           } catch (e) {
             return fail(e);
           }

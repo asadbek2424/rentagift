@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.5.6";
+const VERSION = "1.5.7";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -187,6 +187,36 @@ function regDel() {
     execFileSync("reg.exe", ["delete", RUN_KEY, "/v", RUN_NAME, "/f"], { stdio: "ignore", windowsHide: true });
   } catch {}
 }
+
+// ---------------------------------------------------------------- admin rejim (scheduled task, eng yuqori huquq)
+const ADMIN_TASK = "ARES Agent Admin";
+let _isAdmin;
+function isAdmin() {
+  if (_isAdmin !== undefined) return _isAdmin;
+  _isAdmin = false;
+  try {
+    const o = execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"], { timeout: 12000, windowsHide: true }).toString();
+    _isAdmin = /true/i.test(o);
+  } catch {}
+  return _isAdmin;
+}
+function hasAdminTask() {
+  try {
+    execFileSync("schtasks", ["/Query", "/TN", ADMIN_TASK], { stdio: "ignore", windowsHide: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+function createAdminTask(exe) {
+  // har logonda eng yuqori huquq bilan ishga tushadi (UAC'siz, chunki task "highest" bilan yaratilgan)
+  execFileSync("schtasks", ["/Create", "/TN", ADMIN_TASK, "/TR", `"${exe}" --hidden --bg`, "/SC", "ONLOGON", "/RL", "HIGHEST", "/F"], { windowsHide: true });
+}
+function removeAdminTask() {
+  try {
+    execFileSync("schtasks", ["/Delete", "/TN", ADMIN_TASK, "/F"], { stdio: "ignore", windowsHide: true });
+  } catch {}
+}
 // "Internetdan yuklangan" belgisi (Mark of the Web / Zone.Identifier) — bo'lsa, har ishga tushganda
 // "The publisher could not be verified" ogohlantirishi chiqadi. Belgini olib tashlaymiz (fayl mazmuniga tegmaydi).
 function unblock(file) {
@@ -236,6 +266,15 @@ function installCopy() {
 
 async function offerAutostart() {
   if (!WIN || !IS_EXE || DRY) return;
+  // admin rejim yoqilgan va task mavjud bo'lsa — autostart'ni task boshqaradi, Run-key shart emas
+  if (conf && conf.admin && hasAdminTask()) {
+    try {
+      if (path.resolve(autoExe()).toLowerCase() !== path.resolve(process.execPath).toLowerCase() && fs.existsSync(autoExe())) {
+        if (verN(exeVersion(autoExe())) < verN(VERSION)) installCopy();
+      } else installCopy();
+    } catch {}
+    return;
+  }
   // eski VBS ishga tushirgichni olib tashlaymiz
   let hadLegacy = false;
   try {
@@ -1200,7 +1239,12 @@ const diagActions = {
       return { kind: k, title: FIX_TITLES[k], result: "Oyna kompyuter ekranida ochildi" };
     }
     if (k === "system_repair") {
-      // Ko'rinadigan oyna + UAC: kompyuter egasi «Ha» bosishi shart
+      if (isAdmin()) {
+        // allaqachon admin — UAC'siz, ko'rinadigan oynada
+        await run("cmd.exe", ["/k", "title ARES - tizimni tiklash && sfc /scannow && DISM /Online /Cleanup-Image /RestoreHealth && echo. && echo Tayyor. Oynani yopishingiz mumkin."], true, false);
+        return { kind: k, title: FIX_TITLES[k], result: "Ishga tushdi (15–40 daqiqa). Oynani yopmang." };
+      }
+      // admin emas — UAC orqali
       await psRun(`Start-Process cmd.exe -Verb RunAs -ArgumentList '/k title ARES - tizimni tiklash && sfc /scannow && DISM /Online /Cleanup-Image /RestoreHealth && echo. && echo Tayyor. Oynani yopishingiz mumkin.'`, {}, 60_000).catch((e) => {
         throw new Error(/cancel|bekor|1223/i.test(String(e.message)) ? "Kompyuterda UAC so'roviga «Yo'q» bosildi — bajarilmadi" : e.message);
       });
@@ -1658,6 +1702,51 @@ const extraActions = {
   },
 };
 
+
+// ---------------------------------------------------------------- admin rejim amallari
+const adminActions = {
+  async admin_status() {
+    if (!WIN) return { admin: false, task: false, platform: "boshqa" };
+    return { admin: isAdmin(), task: hasAdminTask() };
+  },
+  async admin_enable() {
+    if (!WIN || !IS_EXE) throw new Error("Faqat o'rnatilgan Windows agentida");
+    if (DRY) return { dry: true };
+    const exe = installCopy();
+    if (isAdmin()) {
+      createAdminTask(exe);
+      try {
+        regDel();
+      } catch {}
+      try {
+        writeConf({ ...(conf || readConf() || {}), autostart: true, admin: true });
+      } catch {}
+      log("🛡 Admin rejim yoqildi (scheduled task).");
+      return { enabled: true, admin: true, restart: false };
+    }
+    // admin emas — o'zini admin huquqi bilan qayta ishga tushirib, taskni yaratadi (UAC bir marta)
+    try {
+      await psRun(`Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--mkadmintask' -Verb RunAs`, {}, 30_000);
+    } catch (e) {
+      throw new Error(/cancel|1223|bekor/i.test(String(e.message)) ? "Kompyuterda UAC so'roviga «Yo'q» bosildi — admin rejim yoqilmadi" : e.message);
+    }
+    return { prompted: true, note: "Kompyuterda chiqqan oynada «Ha» bosilgach admin rejim yoqiladi. To'liq ishlashi uchun kompyuterni qayta ishga tushiring (yoki hisobdan chiqib qayta kiring)." };
+  },
+  async admin_disable() {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (DRY) return { dry: true };
+    removeAdminTask();
+    try {
+      if (fs.existsSync(autoExe())) regSet(autoExe());
+    } catch {}
+    try {
+      writeConf({ ...(conf || readConf() || {}), admin: false });
+    } catch {}
+    log("🛡 Admin rejim o'chirildi.");
+    return { disabled: true };
+  },
+};
+
 let conf = null;
 const actions = {
   async info() {
@@ -1739,7 +1828,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions);
+Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions, adminActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";
@@ -1920,6 +2009,20 @@ async function main() {
       unblock(process.execPath);
       if (fs.existsSync(autoExe())) unblock(autoExe());
     } catch {}
+  }
+  // admin task yaratish (o'zini admin huquqi bilan qayta ishga tushirgan nusxa shu yerga tushadi)
+  if (ARGS.includes("--mkadmintask")) {
+    conf = readConf();
+    try {
+      const exe = installCopy();
+      createAdminTask(exe);
+      try { regDel(); } catch {}
+      try { writeConf({ ...(conf || {}), autostart: true, admin: true }); } catch {}
+      log("🛡 Admin task yaratildi.");
+    } catch (e) {
+      log("Admin task xatosi:", e.message);
+    }
+    return process.exit(0);
   }
   // oynadan orqa fonga o'tkazilgan nusxa: oldingisi chiqib ketishini kutadi
   const wp = ARGS.indexOf("--wait-pid");

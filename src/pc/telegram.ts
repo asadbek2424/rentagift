@@ -14,8 +14,8 @@ import { kvGet, kvSet } from "../db.js";
 import { audit } from "../security/audit.js";
 import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
-import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock, pcPower, type PowerAction } from "./actions.js";
-import { FIX_KINDS, pcAnalyze, pcFix, summaryText, type FixKind } from "./diag.js";
+import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock, pcPower, pcAdminStatus, pcAdminEnable, pcAdminDisable, type PowerAction } from "./actions.js";
+import { FIX_KINDS, pcAnalyze, pcFix, pcFixAll, summaryText, type FixKind } from "./diag.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 export const AGENT_URL = process.env.PC_AGENT_URL ?? "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/ares-agent.exe";
@@ -240,6 +240,7 @@ export function registerPcOwner(bot: Bot) {
       const id = findDevice(a.device)?.id ?? 0;
       const kinds = [...new Set(a.issues.map((i) => i.fix).filter(Boolean))] as FixKind[];
       const kb = new InlineKeyboard();
+      if (kinds.length) kb.text("🛠 Hammasini tuzat", `pc:fixall:${id}`).row();
       kinds.slice(0, 8).forEach((k, i) => {
         kb.text(`🛠 ${FIX_KINDS[k].split(" (")[0].split(" — ")[0]}`, `pc:fix:${k}:${id}`);
         if (i % 2 === 1) kb.row();
@@ -267,7 +268,68 @@ export function registerPcOwner(bot: Bot) {
     }
   });
 
-  // /ochir [kompyuter] — o'chirish; /qaytayoq — qayta yoqish; /uxlat — uyqu; /ochirbekor — bekor
+  bot.callbackQuery(/^pc:fixall:(\d+)$/, async (ctx) => {
+    const dev = Number(ctx.match[1]) ? String(ctx.match[1]) : null;
+    await ctx.answerCallbackQuery({ text: "🛠 To'liq tuzatish boshlandi…" });
+    const wait = await ctx.reply("🛠 Tahlil qilib, muammolarni tuzatyapman… (bir necha daqiqa)");
+    try {
+      const r = await pcFixAll(dev);
+      audit("pc", "To'liq tuzatish", { target: r.device, decision: "telegram" });
+      const L = [`🛠 To'liq tuzatish — «${esc(r.device)}»: ${r.analyzed} ta topilma.`];
+      if (r.done.length) L.push(`\n✅ Bajarildi:\n${r.done.map((x) => `• ${esc(x)}`).join("\n")}`);
+      if (r.failed.length) L.push(`\n⚠️ Bajarilmadi:\n${r.failed.map((x) => `• ${esc(x)}`).join("\n")}`);
+      if (r.manual.length) L.push(`\n🔧 Qo'lda hal qilinadi:\n${r.manual.map((x) => `• ${esc(x)}`).join("\n")}`);
+      await ctx.api.deleteMessage(wait.chat.id, wait.message_id).catch(() => {});
+      await ctx.reply(L.join("\n").slice(0, 3900), { parse_mode: "HTML" });
+    } catch (e: any) {
+      await ctx.api.deleteMessage(wait.chat.id, wait.message_id).catch(() => {});
+      await ctx.reply(`🛠 Tuzatib bo'lmadi: ${esc(String(e?.message ?? e))}`);
+    }
+  });
+  bot.command(["tuzat", "fixall"], async (ctx) => {
+    const { device } = splitDevice(String(ctx.match ?? ""));
+    const name = pcTargetName(device);
+    if (!name) return ctx.reply("🛠 Kompyuter oflayn yoki ulanmagan.");
+    const wait = await ctx.reply(`🛠 «${esc(name)}» tahlil qilinib, tuzatilmoqda…`);
+    try {
+      const r = await pcFixAll(device);
+      audit("pc", "To'liq tuzatish", { target: r.device, decision: "telegram" });
+      const L = [`🛠 To'liq tuzatish — «${esc(r.device)}»: ${r.analyzed} ta topilma.`];
+      if (r.done.length) L.push(`\n✅ Bajarildi:\n${r.done.map((x) => `• ${esc(x)}`).join("\n")}`);
+      if (r.failed.length) L.push(`\n⚠️ Bajarilmadi:\n${r.failed.map((x) => `• ${esc(x)}`).join("\n")}`);
+      if (r.manual.length) L.push(`\n🔧 Qo'lda hal qilinadi:\n${r.manual.map((x) => `• ${esc(x)}`).join("\n")}`);
+      await ctx.api.deleteMessage(wait.chat.id, wait.message_id).catch(() => {});
+      await ctx.reply(L.join("\n").slice(0, 3900), { parse_mode: "HTML" });
+    } catch (e: any) {
+      await ctx.api.deleteMessage(wait.chat.id, wait.message_id).catch(() => {});
+      await ctx.reply(`🛠 ${esc(String(e?.message ?? e))}`);
+    }
+  });
+  bot.command(["admin"], async (ctx) => {
+    const { device, rest } = splitDevice(String(ctx.match ?? ""));
+    const arg = rest.trim().toLowerCase();
+    try {
+      if (["yoq", "on", "enable", "ha"].includes(arg)) {
+        const r = await pcAdminEnable(device);
+        audit("pc", "Admin rejim yoqildi", { target: r.device, decision: "telegram" });
+        return ctx.reply(r.prompted ? `🛡 ${esc(String(r.note))}` : `🛡 Admin rejim yoqildi${r.device ? ` («${esc(r.device)}»)` : ""}.`);
+      }
+      if (["och", "off", "disable", "yoq'q"].includes(arg)) {
+        const r = await pcAdminDisable(device);
+        return ctx.reply(`🛡 Admin rejim o'chirildi${r.device ? ` («${esc(r.device)}»)` : ""}.`);
+      }
+      const r = await pcAdminStatus(device);
+      return ctx.reply(
+        `🛡 Admin rejim: ${r.admin ? "✅ hozir admin huquqida" : "oddiy huquqda"}${r.task ? " · avtoyuklash admin task orqali" : ""}.
+` +
+          "Yoqish: /admin yoq — tuzatishlar har safar UAC so'ramaydi (bir marta kompyuterda «Ha», keyin qayta ishga tushirish). O'chirish: /admin och"
+      );
+    } catch (e: any) {
+      await ctx.reply(`🛡 ${esc(String(e?.message ?? e))}`);
+    }
+  });
+
+  // /ochir [kompyuter] — o'chirish; /qaytayoq — qayta yoqish; /uxlat — uyqu; /ochirbekor — bekor  // /ochir [kompyuter] — o'chirish; /qaytayoq — qayta yoqish; /uxlat — uyqu; /ochirbekor — bekor
   const powerCmd = (names: string[], action: PowerAction, verb: string) =>
     bot.command(names, async (ctx) => {
       const { device } = splitDevice(String(ctx.match ?? ""));

@@ -236,3 +236,19 @@ export async function pcMedia(action: string, device?: string | null) {
   needAgent(X_MIN, "ovoz/media", device);
   return pcCommand<{ action: string; times: number }>("media", { action }, 20_000, device);
 }
+
+// ---------------------------------------------------------------- admin rejim (agent 1.5.7+)
+export async function pcAdminStatus(device?: string | null) {
+  needAgent("1.5.7", "admin rejim", device);
+  return pcCommand<{ admin: boolean; task: boolean }>("admin_status", {}, 20_000, device);
+}
+export async function pcAdminEnable(device?: string | null) {
+  needAgent("1.5.7", "admin rejim", device);
+  const r = await pcCommand<{ enabled?: boolean; admin?: boolean; prompted?: boolean; note?: string }>("admin_enable", {}, 40_000, device);
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcAdminDisable(device?: string | null) {
+  needAgent("1.5.7", "admin rejim", device);
+  const r = await pcCommand<{ disabled: boolean }>("admin_disable", {}, 30_000, device);
+  return { ...r, device: pcTargetName(device) ?? "" };
+}

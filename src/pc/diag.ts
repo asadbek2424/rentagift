@@ -49,6 +49,36 @@ export async function pcAnalyze(device?: string | null): Promise<Saved> {
   return saved;
 }
 
+// Avtomatik (oyna ochmaydigan) tuzatishlar — tartib bilan
+const AUTO_FIX: FixKind[] = ["dns_flush", "temp_clean", "recycle_empty", "defender_update", "defender_scan", "system_repair"];
+
+/** To'liq tuzatish: tahlil qiladi, topilgan muammolarga mos xavfsiz tuzatishlarni ketma-ket bajaradi, hisobot beradi */
+export async function pcFixAll(device?: string | null): Promise<{
+  device: string;
+  analyzed: number;
+  done: string[];
+  failed: string[];
+  manual: string[];
+}> {
+  const a = await pcAnalyze(device);
+  const want = new Set(a.issues.map((i) => i.fix).filter((k): k is FixKind => !!k && AUTO_FIX.includes(k as FixKind)));
+  const kinds = AUTO_FIX.filter((k) => want.has(k));
+  const done: string[] = [];
+  const failed: string[] = [];
+  for (const k of kinds) {
+    try {
+      const r = await pcFix(k, device);
+      done.push(`${r.title}: ${r.result}`);
+    } catch (e: any) {
+      failed.push(`${FIX_KINDS[k]}: ${String(e?.message ?? e)}`);
+    }
+  }
+  // qo'lda qilinadiganlar (oyna ochadigan yoki umuman tuzatib bo'lmaydigan — disk almashtirish, RAM va h.k.)
+  const manual = a.issues.filter((i) => !i.fix || !AUTO_FIX.includes(i.fix as FixKind)).map((i) => i.text);
+  void emitEvent("task_done", "pc", "core", `🛠 To'liq tuzatish: ${done.length} ta bajarildi`, undefined, "agent:pc", { status: "ok" });
+  return { device: pcTargetName(device) ?? a.device, analyzed: a.issues.length, done, failed, manual };
+}
+
 export async function lastAnalysis(device: string): Promise<Saved | null> {
   return kvGet<Saved | null>(`pc:diag:${device.toLowerCase()}`, null);
 }

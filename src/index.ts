@@ -428,6 +428,8 @@ await bot.api.setMyCommands([
   { command: "ekran", description: "📸 Kompyuter ekrani" },
   { command: "seyf", description: "🔐 Sayt parolini kompyuter seyfiga saqlash" },
   { command: "tahlil", description: "🔍 Kompyuterni to'liq tekshirish (disk, xotira, himoya, xatolar)" },
+  { command: "tuzat", description: "🛠 Kompyuterni to'liq tuzatish (tahlil + mos tuzatishlar)" },
+  { command: "admin", description: "🛡 Admin rejim (tuzatishlar UAC so'ramasligi uchun)" },
   { command: "qulfla", description: "🔒 Kompyuter ekranini qulflash" },
   { command: "xabar", description: "🔔 Kompyuter yonishi/o'chishi xabarlarini yoqish/o'chirish" },
   { command: "ochir", description: "⏻ Kompyuterni o'chirish (/qaytayoq, /uxlat, /ochirbekor)" },
