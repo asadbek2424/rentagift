@@ -39,12 +39,12 @@ import { autoMemory, relevantBlock, relevantMemory, type MemoryItem } from "./me
 
 export type ToolPhase = "start" | "ok" | "error";
 
-/** ARES BRAIN rejasi: Core agentlarga topshirishdan oldin tuzadi (mcp__brain__plan) */
 /** "kompyuterimda och", "noutbukda ochib ber", "открой на компьютере" … */
 const wantsOpenOnPc = (t: string) =>
   /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|компьютер|ноутбук)/i.test(t) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
 const OPENABLE = /\.(pptx?|docx?|xlsx?|pdf|odp|odt|ods|csv|png|jpe?g|mp4|mov|html)$/i;
 
+/** ARES BRAIN rejasi: Core agentlarga topshirishdan oldin tuzadi (mcp__brain__plan) */
 export const PLAN_AGENTS = ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
 export type PlanStep = { agent: (typeof PLAN_AGENTS)[number]; task: string; group: number };
 export type Plan = { goal: string; reasoning: string; steps: PlanStep[] };
@@ -155,7 +155,12 @@ export function createCore(bot: Bot, workspace: string) {
             }
             void emitEvent("plan", "core", "core", `Reja: ${plan.goal} — ${planText(plan)}`, undefined, undefined, { taskId: coreTask, flowId });
             await sink.onPlan?.(plan);
-            return { content: [{ type: "text" as const, text: "Reja qabul qilindi va ko'rsatildi. Endi uni bajar (group tartibida; bir xil group'dagi agentlarni bitta xabarda parallel chaqir)." }] };
+            if (wantsOpenOnPc(prompt))
+              await sink.onNotice?.(pcOnline() ? "💻 Tayyor bo'lgach fayl kompyuteringizda ochiladi" : "💻 Kompyuter ulanmagan — fayl Telegram'ga yuboriladi (ulash: /kompyuter)");
+            const pcNote = wantsOpenOnPc(prompt)
+              ? " OXIRGI QADAM (sen, Core): tayyor faylni mcp__pc__pc_send_file bilan egasining kompyuteriga yuborib och — 'computer' agenti serverda ishlaydi, kompyuterga ulana olmaydi."
+              : "";
+            return { content: [{ type: "text" as const, text: "Reja qabul qilindi va ko'rsatildi. Endi uni bajar (group tartibida; bir xil group'dagi agentlarni bitta xabarda parallel chaqir)." + pcNote }] };
           }
         ),
       ],
