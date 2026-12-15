@@ -17,7 +17,7 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { spawn, execFile } = require("node:child_process");
 
-const VERSION = "1.0.1";
+const VERSION = "1.1.0";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -254,6 +254,283 @@ $bmp.Save($env:ARES_SHOT,$enc,$p)
 Write-Output ("{0}x{1}" -f $bmp.Width,$bmp.Height)
 $bmp.Dispose()`;
 
+// ---------------------------------------------------------------- Chrome boshqaruvi (CDP)
+// ARES alohida "ARES" Chrome profilida ishlaydi (sizning asosiy profilingiz, parollaringiz tegilmaydi).
+// Port faqat 127.0.0.1 da ochiladi. Parol maydonlariga yozish taqiqlangan.
+const CDP_PORT = Number(process.env.ARES_CDP_PORT || 39222);
+const CHROME_PROFILE = path.join(WIN ? process.env.LOCALAPPDATA || DIR : DIR, "ARES", "chrome-profile");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function findBrowser() {
+  if (process.env.ARES_CHROME) return process.env.ARES_CHROME;
+  const c = WIN
+    ? [
+        path.join(process.env.PROGRAMFILES || "C:\\Program Files", "Google", "Chrome", "Application", "chrome.exe"),
+        path.join(process.env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)", "Google", "Chrome", "Application", "chrome.exe"),
+        path.join(process.env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe"),
+        path.join(process.env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)", "Microsoft", "Edge", "Application", "msedge.exe"),
+        path.join(process.env.PROGRAMFILES || "C:\\Program Files", "Microsoft", "Edge", "Application", "msedge.exe"),
+      ]
+    : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/opt/pw-browsers/chromium"];
+  return c.find((p) => p && fs.existsSync(p)) || null;
+}
+
+async function cdpJson(p, method = "GET") {
+  const r = await fetch(`http://127.0.0.1:${CDP_PORT}${p}`, { method, signal: AbortSignal.timeout(3000) });
+  if (!r.ok) throw new Error(`CDP ${r.status}`);
+  return r.json();
+}
+
+async function ensureBrowser() {
+  try {
+    return await cdpJson("/json/version");
+  } catch {}
+  const exe = findBrowser();
+  if (!exe) throw new Error("Chrome yoki Edge topilmadi — kompyuterga Google Chrome o'rnating");
+  fs.mkdirSync(CHROME_PROFILE, { recursive: true });
+  const args = [
+    `--remote-debugging-port=${CDP_PORT}`,
+    "--remote-debugging-address=127.0.0.1",
+    `--user-data-dir=${CHROME_PROFILE}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--start-maximized",
+  ];
+  if (process.env.ARES_AGENT_HEADLESS) args.push("--headless=new", "--no-sandbox", "--window-size=1366,900");
+  args.push("about:blank");
+  const p = spawn(exe, args, { detached: true, stdio: "ignore", windowsHide: false });
+  p.on("error", (e) => log("Brauzer xatosi:", e.message));
+  p.unref();
+  for (let i = 0; i < 40; i++) {
+    await sleep(250);
+    try {
+      return await cdpJson("/json/version");
+    } catch {}
+  }
+  throw new Error("Brauzer ishga tushmadi");
+}
+
+/** Bitta sahifaga ulanish (WebSocket) */
+class Page {
+  constructor(target) {
+    this.id = target.id;
+    this.seq = 0;
+    this.wait = new Map();
+    this.events = [];
+    this.ws = new WebSocket(target.webSocketDebuggerUrl);
+    this.opened = new Promise((res, rej) => {
+      this.ws.addEventListener("open", res);
+      this.ws.addEventListener("error", () => rej(new Error("Sahifaga ulanib bo'lmadi")));
+    });
+    this.ws.addEventListener("message", (ev) => {
+      const m = JSON.parse(String(ev.data));
+      if (m.id && this.wait.has(m.id)) {
+        const w = this.wait.get(m.id);
+        this.wait.delete(m.id);
+        m.error ? w.rej(new Error(m.error.message)) : w.res(m.result);
+      } else if (m.method) this.events.push(m.method);
+    });
+    this.ws.addEventListener("close", () => {
+      this.closed = true;
+      for (const w of this.wait.values()) w.rej(new Error("Sahifa yopildi"));
+      this.wait.clear();
+    });
+  }
+  send(method, params = {}, timeout = 20000) {
+    const id = ++this.seq;
+    this.ws.send(JSON.stringify({ id, method, params }));
+    return new Promise((res, rej) => {
+      this.wait.set(id, { res, rej });
+      setTimeout(() => this.wait.has(id) && (this.wait.delete(id), rej(new Error(`${method}: vaqt tugadi`))), timeout);
+    });
+  }
+  async eval(expr) {
+    const r = await this.send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] || "JS xatosi");
+    return r.result.value;
+  }
+}
+
+let page = null;
+let knownTargets = new Set();
+async function pages() {
+  return (await cdpJson("/json/list")).filter((t) => t.type === "page" && !String(t.url).startsWith("devtools://"));
+}
+async function attach(t) {
+  if (page && page.id === t.id && !page.closed) return page;
+  try {
+    page && page.ws.close();
+  } catch {}
+  page = new Page(t);
+  await page.opened;
+  await page.send("Page.enable");
+  await page.send("Runtime.enable");
+  await cdpJson(`/json/activate/${t.id}`).catch(() => {});
+  return page;
+}
+/** Joriy sahifa: yangi ochilgan tab bo'lsa — o'shanga o'tamiz */
+async function current() {
+  await ensureBrowser();
+  const list = await pages();
+  if (!list.length) {
+    const t = await cdpJson("/json/new?about:blank", "PUT");
+    knownTargets.add(t.id);
+    return attach(t);
+  }
+  const fresh = list.find((t) => !knownTargets.has(t.id));
+  list.forEach((t) => knownTargets.add(t.id));
+  if (fresh && page) return attach(fresh);
+  if (page && !page.closed && list.some((t) => t.id === page.id)) return page;
+  return attach(list[0]);
+}
+
+async function settle(p, ms = 8000) {
+  const t0 = Date.now();
+  await sleep(300);
+  while (Date.now() - t0 < ms) {
+    const st = await p.eval("document.readyState").catch(() => "loading");
+    if (st === "complete") break;
+    await sleep(250);
+  }
+  await sleep(400);
+}
+
+// Sahifadagi ko'rinadigan elementlarni raqamlaydi: [12] tugma "Qidirish"
+const SNAPSHOT_JS = `(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+    return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05 &&
+      r.bottom > -50 && r.top < innerHeight * 2.5; };
+  document.querySelectorAll('[data-ares]').forEach((e) => e.removeAttribute('data-ares'));
+  const sel = 'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[role=combobox],[role=searchbox],[contenteditable=true],[onclick],summary,label[for]';
+  const out = []; let n = 0;
+  for (const e of document.querySelectorAll(sel)) {
+    if (n >= 160) break; if (!vis(e)) continue;
+    const id = ++n; e.setAttribute('data-ares', id);
+    const tag = e.tagName.toLowerCase(); const type = (e.getAttribute('type') || '').toLowerCase();
+    let kind = tag === 'a' ? 'havola' : tag === 'button' || e.getAttribute('role') === 'button' ? 'tugma' :
+      tag === 'select' ? 'tanlov' : tag === 'textarea' || e.isContentEditable ? 'matn-maydon' :
+      tag === 'input' ? (['checkbox','radio'].includes(type) ? type : ['submit','button'].includes(type) ? 'tugma' : 'maydon' + (type && type !== 'text' ? ':' + type : '')) : (e.getAttribute('role') || tag);
+    let label = (e.getAttribute('aria-label') || e.innerText || e.value || e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('alt') || e.getAttribute('name') || '').replace(/\\s+/g, ' ').trim();
+    if (type === 'password') label = '(parol)';
+    if (!label && tag === 'a') label = (e.getAttribute('href') || '').slice(0, 60);
+    if (!label) { const img = e.querySelector('img[alt]'); if (img) label = img.alt; }
+    out.push('[' + id + '] ' + kind + ' "' + label.slice(0, 80) + '"' + (tag === 'input' && e.value && type !== 'password' ? ' = "' + String(e.value).slice(0, 40) + '"' : ''));
+  }
+  const text = (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n').trim();
+  return { url: location.href, title: document.title, elements: out.join('\\n'), text: text.slice(0, 7000), more: text.length > 7000,
+    scroll: Math.round(scrollY) + '/' + Math.max(0, document.documentElement.scrollHeight - innerHeight) };
+})()`;
+
+async function snapshot(p) {
+  const s = await p.eval(SNAPSHOT_JS);
+  return s;
+}
+async function elementBox(p, id) {
+  const r = await p.eval(`(() => { const e = document.querySelector('[data-ares="${Number(id)}"]'); if (!e) return null;
+    e.scrollIntoView({ block: 'center', inline: 'center' }); const r = e.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, pw: (e.getAttribute('type') || '').toLowerCase() === 'password' || /password|parol|пароль|cvv|cvc/i.test(e.getAttribute('autocomplete') + ' ' + e.name + ' ' + e.id) }; })()`);
+  if (!r) throw new Error(`[${id}] element topilmadi — avval browser_read qiling (sahifa o'zgargan bo'lishi mumkin)`);
+  return r;
+}
+async function clickAt(p, x, y) {
+  await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+  await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+}
+const KEYS = {
+  Enter: [13, "\r"], Tab: [9, "\t"], Escape: [27, ""], Backspace: [8, ""], ArrowDown: [40, ""], ArrowUp: [38, ""],
+  ArrowLeft: [37, ""], ArrowRight: [39, ""], PageDown: [34, ""], PageUp: [33, ""], Home: [36, ""], End: [35, ""], Space: [32, " "],
+};
+async function pressKey(p, key) {
+  const k = KEYS[key];
+  if (!k) throw new Error(`Noma'lum tugma: ${key}`);
+  const base = { key: key === "Space" ? " " : key, code: key === "Space" ? "Space" : key, windowsVirtualKeyCode: k[0], nativeVirtualKeyCode: k[0] };
+  await p.send("Input.dispatchKeyEvent", { type: k[1] ? "keyDown" : "rawKeyDown", ...base, text: k[1] || undefined });
+  await p.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+async function afterAction(p) {
+  await sleep(700);
+  const cur = await current();
+  await settle(cur, 6000);
+  const s = await snapshot(cur);
+  return { ...s, switched: cur !== p ? "Yangi tab ochildi — o'shanga o'tildi" : undefined };
+}
+
+const browserActions = {
+  async browser_open({ url }) {
+    let u = String(url || "").trim();
+    if (!/^https?:\/\//i.test(u)) {
+      if (/^[\w-]+(\.[\w-]+)+(\/|$)/.test(u)) u = "https://" + u;
+      else throw new Error("Faqat http/https manzil");
+    }
+    const p = await current();
+    await p.send("Page.navigate", { url: u });
+    await settle(p);
+    await cdpJson(`/json/activate/${p.id}`).catch(() => {});
+    return snapshot(p);
+  },
+  async browser_read() {
+    const p = await current();
+    return snapshot(p);
+  },
+  async browser_click({ id }) {
+    const p = await current();
+    const b = await elementBox(p, id);
+    await sleep(150);
+    await clickAt(p, b.x, b.y);
+    return afterAction(p);
+  },
+  async browser_type({ id, text, enter, clear }) {
+    const p = await current();
+    const b = await elementBox(p, id);
+    if (b.pw) throw new Error("Parol/karta maydoniga ARES yozmaydi — buni o'zingiz kiriting");
+    await clickAt(p, b.x, b.y);
+    await p.eval(`(() => { const e = document.querySelector('[data-ares="${Number(id)}"]'); e && e.focus(); })()`);
+    if (clear !== false) {
+      await p.eval(`(() => { const e = document.activeElement; if (!e) return;
+        if ('value' in e) { e.select && e.select(); } else { const r = document.createRange(); r.selectNodeContents(e); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } })()`);
+      await pressKey(p, "Backspace");
+    }
+    await p.send("Input.insertText", { text: String(text ?? "") });
+    if (enter) await pressKey(p, "Enter");
+    return afterAction(p);
+  },
+  async browser_key({ key }) {
+    const p = await current();
+    await pressKey(p, String(key));
+    return afterAction(p);
+  },
+  async browser_scroll({ direction }) {
+    const p = await current();
+    const dy = direction === "up" ? -0.85 : 0.85;
+    await p.eval(`window.scrollBy(0, innerHeight * ${dy})`);
+    await sleep(500);
+    return snapshot(p);
+  },
+  async browser_back() {
+    const p = await current();
+    await p.eval("history.back()");
+    return afterAction(p);
+  },
+  async browser_screenshot() {
+    const p = await current();
+    const r = await p.send("Page.captureScreenshot", { format: "jpeg", quality: 70 });
+    return { mime: "image/jpeg", data: r.data };
+  },
+  async browser_tabs({ index }) {
+    await ensureBrowser();
+    const list = await pages();
+    if (index !== undefined && index !== null) {
+      const t = list[Number(index)];
+      if (!t) throw new Error("Bunday tab yo'q");
+      await attach(t);
+      await sleep(300);
+      return snapshot(page);
+    }
+    return { tabs: list.map((t, i) => `${i}: ${t.title || "(nomsiz)"} — ${t.url}`).join("\n") };
+  },
+};
+
 let conf = null;
 const actions = {
   async info() {
@@ -335,6 +612,8 @@ const actions = {
   },
 };
 
+Object.assign(actions, browserActions);
+
 // ---------------------------------------------------------------- server bilan aloqa
 let backoff = 2000;
 function connect() {
@@ -371,7 +650,7 @@ function connect() {
     }
     if (m.type === "cmd") {
       const fn = actions[m.action];
-      log(`→ ${m.action} ${m.args && (m.args.target || m.args.path || m.args.name || "")}`);
+      log(`→ ${m.action} ${m.args ? m.args.target || m.args.path || m.args.name || m.args.url || (m.args.id ? `[${m.args.id}]` : "") || m.args.key || "" : ""}`);
       try {
         if (!fn) throw new Error(`Noma'lum buyruq: ${m.action}`);
         const data = await fn(m.args || {});

@@ -10,7 +10,7 @@ import { publicBase } from "../server.js";
 import { audit } from "../security/audit.js";
 import { dropDevice, pcInfo, pcOnline } from "./hub.js";
 import { listDevices, newPairCode, revokeDevice } from "./store.js";
-import { pcList, pcOpen, pcScreenshot } from "./actions.js";
+import { BROWSER_MIN_AGENT, pcList, pcOpen, pcScreenshot } from "./actions.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 export const AGENT_URL = process.env.PC_AGENT_URL ?? "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/ares-agent.exe";
@@ -37,11 +37,17 @@ function menuKb() {
   return kb;
 }
 
+const verOld = (v: unknown) => {
+  const n = (x: string) => x.split(".").reduce((a, p) => a * 1000 + (Number(p) || 0), 0);
+  return n(String(v ?? "0")) < n(BROWSER_MIN_AGENT);
+};
+
 async function statusText() {
   const devs = await listDevices();
   const info = pcInfo();
   const line = info
-    ? `🟢 <b>Onlayn:</b> ${esc(String(info.device))}${info.os ? ` · ${esc(String(info.os))}` : ""}`
+    ? `🟢 <b>Onlayn:</b> ${esc(String(info.device))}${info.os ? ` · ${esc(String(info.os))}` : ""}` +
+      (verOld(info.agent) ? `\n⬆️ Agent eski (${esc(String(info.agent ?? "?"))}). Chrome'ni boshqarish uchun <a href="${AGENT_URL}">yangi versiyani</a> yuklab oching — ulanish saqlanadi.` : "")
     : devs.length
       ? `⚪ <b>Oflayn</b> — kompyuterda ARES Agent ishlamayapti (yoki kompyuter o'chiq).\n` +
         `Yoqish: kompyuterda <b>ares-agent.exe</b> ni oching (Yuklanmalar papkasida). Eng yangi versiyani yuklasangiz, Windows yonganda o'zi ishga tushadigan bo'ladi.`
@@ -49,7 +55,7 @@ async function statusText() {
   return (
     `💻 <b>Kompyuter agenti</b>\n${line}\nUlangan qurilmalar: ${devs.length}\n\n` +
     `<b>Buyruqlar:</b>\n<code>/ochish powerpoint</code> · <code>/ochish https://youtube.com</code> · <code>/ekran</code>\n` +
-    `Yoki oddiy gap: «kompyuterimda taqdimot yasab och», «ish stolimda nima bor?»\n\n` +
+    `Yoki oddiy gap: «kompyuterimda taqdimot yasab och», «Chrome'da olx.uz'dan iPhone 13 narxlarini qidir», «ish stolimda nima bor?»\n\n` +
     `🛡 Xavfsizlik: ARES kompyuterda faqat ilova, sayt va hujjat ochadi — dastur/skript ishga tushirmaydi, fayl o'chirmaydi.`
   );
 }

@@ -42,6 +42,14 @@ export type ToolPhase = "start" | "ok" | "error";
 /** "kompyuterimda och", "noutbukda ochib ber", "открой на компьютере" … */
 const wantsOpenOnPc = (t: string) =>
   /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|компьютер|ноутбук)/i.test(t) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
+/** Egasi ishni o'z kompyuterida (Chrome/ilova) ko'rmoqchi: "chrome'ga kirib qidir", "kompyuterimda …" */
+const wantsPcWork = (t: string) => /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|компьютер|ноутбук|chrome|xrom|хром|\bedge\b)/i.test(t);
+const pcHint = () =>
+  pcOnline()
+    ? "[ARES tizim eslatmasi: egasi buni O'Z KOMPYUTERIDA ko'rib turgan holda bajarishni xohlaydi. Saytlar/qidiruv — mcp__pc__pc_browser_* (Chrome uning kompyuterida); " +
+      "ilova/hujjat — pc_open / pc_send_file. Serverdagi browser/research agentlariga topshirma. Kompyuter: onlayn.]\n\n"
+    : "[ARES tizim eslatmasi: egasi buni o'z kompyuterida bajarishni xohlaydi, lekin kompyuter HOZIR OFLAYN. Egasiga /kompyuter orqali ARES Agent'ni yoqishni ayt; " +
+      "serverda o'zing bajarib qo'yma — faqat egasi shunga rozi bo'lsa.]\n\n";
 const OPENABLE = /\.(pptx?|docx?|xlsx?|pdf|odp|odt|ods|csv|png|jpe?g|mp4|mov|html)$/i;
 
 /** ARES BRAIN rejasi: Core agentlarga topshirishdan oldin tuzadi (mcp__brain__plan) */
@@ -438,7 +446,7 @@ export function createCore(bot: Bot, workspace: string) {
         return issues;
       };
 
-      await runPass(prompt, 1);
+      await runPass(wantsPcWork(prompt) ? pcHint() + prompt : prompt, 1);
       if (plan && !failedMsg && !abort.signal.aborted) {
         const issues = verify();
         if (issues.length) {

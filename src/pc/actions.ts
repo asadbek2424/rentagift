@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { emitEvent } from "../events.js";
 import { isBlockedFile, isSafeUrl, resolveApp } from "./apps.js";
-import { offerFile, pcCommand } from "./hub.js";
+import { offerFile, pcCommand, pcInfo } from "./hub.js";
 
 export type Opened = { kind: "app" | "url" | "file"; target: string; label: string };
 
@@ -60,4 +60,20 @@ export async function pcSendFile(file: string, open = true): Promise<{ path: str
   const r = await pcCommand<{ path: string }>("save", { url: `/pc/file/${id}`, name: path.basename(abs), open }, 5 * 60_000);
   void emitEvent("task_done", "computer", "core", `💻 Kompyuterga yuborildi: ${path.basename(abs)}`, undefined, "pc", { status: "ok" });
   return r;
+}
+
+// ---------------------------------------------------------------- Chrome boshqaruvi (agent 1.1.0+)
+export const BROWSER_MIN_AGENT = "1.1.0";
+const verNum = (v: unknown) => String(v ?? "0").split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+
+export type BrowserSnap = { url: string; title: string; elements: string; text: string; more?: boolean; scroll?: string; switched?: string };
+
+/** Kompyuterdagi Chrome'da amal: browser_open | read | click | type | key | scroll | back | tabs | screenshot */
+export async function pcBrowser<T = BrowserSnap>(action: string, args: Record<string, unknown> = {}): Promise<T> {
+  const info = pcInfo();
+  if (info && verNum(info.agent) < verNum(BROWSER_MIN_AGENT))
+    throw new Error(
+      `Kompyuterdagi ARES Agent eski (${String(info.agent ?? "?")}). Chrome'ni boshqarish uchun yangi versiyani yuklab oching (Telegram: /kompyuter → «Yangi kompyuter ulash»dagi havola) — ulanish saqlanadi.`
+    );
+  return pcCommand<T>(`browser_${action}`, args, 60_000);
 }
