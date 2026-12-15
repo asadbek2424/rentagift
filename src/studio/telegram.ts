@@ -302,6 +302,8 @@ export function registerStudioOwner(b: Bot, actions: { approve: (id: number) => 
     if (ctx.chat?.type !== "private") return next();
     const info = videoInfo(ctx.message);
     if (!info) return next();
+    // ≤ 256 KB .webm — bu video stiker/emoji (Sticker Studio oladi), gameplay emas
+    if (/webm/i.test(info.mime) && info.size > 0 && info.size <= 256 * 1024) return next();
     if (info.size > BOT_API_MAX) {
       const link = dashLink("upload");
       return ctx.reply(

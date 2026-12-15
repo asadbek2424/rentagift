@@ -116,6 +116,7 @@ export function registerStickersApi() {
         return r;
       }
       case "redo": {
+        if (s.source === "import") throw new HttpError(400, "Tashlangan stikerni qayta yasab bo'lmaydi");
         const src = s.kind === "webm" ? await stickerData(id, "src") : null;
         const n = await createSticker({ kind: s.kind, prompt: s.prompt, preset: s.preset, emoji: s.kind === "webm" ? s.emoji : undefined, src, source: "site", target: s.target, auto_pack: s.auto_pack, style: s.style });
         enqueue(n.id);

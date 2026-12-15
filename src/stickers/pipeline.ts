@@ -13,8 +13,9 @@ import { observe } from "../neural/graph.js";
 import { logError } from "../usage.js";
 import type { ImageBlock } from "../jarvis/brain.js";
 import { generateTgs } from "./lottie.js";
-import { imageToWebm, isPreset, PRESETS } from "./webm.js";
-import { batchProgress, getSticker, pendingStickers, stickerData, updateSticker, type StickerRow, type StickerTarget } from "./store.js";
+import { imageToWebm, isPreset, PRESETS, resizeWebm } from "./webm.js";
+import { TGS_MAX } from "./lottie.js";
+import { batchProgress, createSticker, findByUid, getSticker, pendingStickers, stickerData, updateSticker, type StickerRow, type StickerTarget } from "./store.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
 let bot: Bot | null = null;
@@ -234,4 +235,31 @@ async function addToPackNow(id: number): Promise<{ ok: boolean; text: string; ur
     const hint = /PEER_ID_INVALID|user not found|bot was blocked/i.test(d) ? " — botga /start yozing" : "";
     return { ok: false, text: `Paketga qo'shilmadi: ${d}${hint}` };
   }
+}
+
+// ---------------------------------------------------------------- tashlangan tayyor stikerni qo'shish
+export type ImportResult = { ok: boolean; text: string; id?: number; url?: string; dup?: boolean };
+
+/**
+ * Egasi tashlagan tayyor animatsiyali stiker/emoji (.tgs yoki .webm) → paketga.
+ * .tgs o'zgarmaydi (emoji va stiker uchun bir xil format). .webm emoji paket uchun 100×100 ga,
+ * stiker paket uchun 512 ga keltiriladi (kerak bo'lsa). Bir xil fayl ikki marta qo'shilmaydi.
+ */
+export async function importSticker(o: { data: Buffer; kind: "tgs" | "webm"; emoji?: string; uid?: string | null; target: StickerTarget; title?: string; side?: number }): Promise<ImportResult> {
+  if (o.uid) {
+    const old = await findByUid(o.uid, o.target);
+    if (old?.in_pack) return { ok: true, dup: true, id: old.id, text: "Bu allaqachon paketingizda" };
+  }
+  let data = o.data;
+  if (o.kind === "tgs") {
+    if (data.length > TGS_MAX) return { ok: false, text: "Animatsiya 64 KB'dan katta — Telegram qabul qilmaydi" };
+    if (data[0] !== 0x1f || data[1] !== 0x8b) return { ok: false, text: ".tgs fayl emas" };
+  } else {
+    const want = o.target === "emoji" ? 100 : 512;
+    if (o.side !== want) data = await resizeWebm(data, want);
+  }
+  const s = await createSticker({ kind: o.kind, prompt: "", emoji: o.emoji || "✨", src: o.data, data, source: "import", target: o.target, uid: o.uid ?? null, title: o.title ?? "" });
+  void observe({ nodes: [{ id: `sticker:${s.id}`, type: "sticker", label: o.title || `Import #${s.id}`, parent: "agent:stickers" }], edges: [["agent:stickers", `sticker:${s.id}`, "edit"]], pulse: ["agent:stickers", `sticker:${s.id}`], pulseKind: "create" });
+  const r = await addToPack(s.id);
+  return { ...r, id: s.id };
 }

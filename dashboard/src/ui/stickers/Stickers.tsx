@@ -23,6 +23,7 @@ type Item = {
   in_pack: boolean;
   target: "sticker" | "emoji";
   batch: string | null;
+  source: string;
   created_at: string;
 };
 type Pack = { name: string; title: string; count: number; url: string };
@@ -200,7 +201,7 @@ export function Stickers() {
           </a>
         )}
         {!data?.pack && !data?.emoji_pack && <p className="muted stk-note">Paket birinchi element qo'shilganda avtomatik yaratiladi.</p>}
-        <p className="muted stk-note">Telegram'da ham: botga <b>/seriya 30 mavzu</b> (avto paket), <b>/emoji</b>, <b>/stiker</b>, <b>/uslub</b>. Rasmlarni albom qilib izohiga <b>/emoji</b> yozsangiz — hammasi harakatlanib paketga qo'shiladi.</p>
+        <p className="muted stk-note">Telegram'da ham: botga <b>/seriya 30 mavzu</b> (avto paket), <b>/emoji</b>, <b>/stiker</b>, <b>/uslub</b>. Rasmlarni albom qilib izohiga <b>/emoji</b> yozsangiz — hammasi harakatlanib paketga qo'shiladi. Tayyor animatsiyali stiker/emoji tashlasangiz — darhol emoji paketga qo'shiladi.</p>
         <button className="sw-back" onClick={() => (location.hash = "")}>
           ← ARES Universe
         </button>
@@ -377,10 +378,10 @@ export function Stickers() {
                         <Preview it={it} />
                         <div className="stk-meta">
                           <b title={it.prompt}>
-                            {it.emoji} {it.title || it.prompt || (it.kind === "webm" ? "Rasm" : "Stiker")}
+                            {it.emoji} {it.title || it.prompt || (it.source === "import" ? "Tashlangan" : it.kind === "webm" ? "Rasm" : "Stiker")}
                           </b>
                           <small>
-                            #{it.id} · {it.target === "emoji" ? "Emoji" : "Stiker"} · {it.kind === "tgs" ? "vektor" : "video"} {kb(it.size)}
+                            #{it.id} · {it.target === "emoji" ? "Emoji" : "Stiker"} · {it.source === "import" ? "tashlangan" : it.kind === "tgs" ? "vektor" : "video"} {kb(it.size)}
                           </small>
                           <span className={`sw-pill ${cls}`}>{it.in_pack ? "Paketda" : label}</span>
                           {it.status === "working" && lv?.step && <small className="stk-step">{lv.step}</small>}
@@ -397,7 +398,7 @@ export function Stickers() {
                               ✈️ Telegram'ga
                             </button>
                           )}
-                          {(it.status === "ready" || it.status === "failed") && (
+                          {(it.status === "ready" || it.status === "failed") && it.source !== "import" && (
                             <button className="sw-btn" disabled={!!busy} onClick={() => act(`r${it.id}`, () => call("POST", `/api/stickers/${it.id}/redo`), "Qayta yasash navbatga qo'yildi")}>
                               🔁 Qayta
                             </button>

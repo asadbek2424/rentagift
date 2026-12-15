@@ -7,12 +7,14 @@
  *   /uslub <tavsif>            → yagona brend uslubi (rasmga javoban yozilsa — rasm uslub namunasi bo'ladi)
  *   rasm(lar) + izoh /emoji    → rasmlarga harakat beriladi va emoji paketga qo'shiladi (albom ham bo'ladi)
  *   rasm + izoh /stiker        → rasmga harakat (.webm video stiker)
+ *   TAYYOR animatsiyali stiker / custom emoji / .tgs / .webm tashlansa → darhol emoji paketga qo'shiladi
+ *     (forward qilingan postdagi emoji'lar — tugma bilan so'raladi)
  */
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { audit } from "../security/audit.js";
 import { sql } from "../db.js";
-import { addToPack, enqueue, getPack, getStyle, packUrl, reopenBatch, setStickerBot, setStyle, showToOwner, stickerKb } from "./pipeline.js";
-import { createSticker, deleteSticker, getSticker, stickerData, stickerStats, type StickerTarget } from "./store.js";
+import { addToPack, enqueue, getPack, getStyle, importSticker, packUrl, reopenBatch, setStickerBot, setStyle, showToOwner, stickerKb, type ImportResult } from "./pipeline.js";
+import { createSticker, deleteSticker, findByUid, getSticker, stickerData, stickerStats, type StickerTarget } from "./store.js";
 import { isPreset, PRESETS, type Preset } from "./webm.js";
 import { BATCH_MAX, startImageBatch, startThemeBatch } from "./batch.js";
 import { publicBase } from "../server.js";
@@ -133,6 +135,7 @@ export function registerStickersOwner(bot: Bot) {
         "• <code>/uslub faqat yashil (#18e000), oq yuzli logotip belgisi, qalin kontur</code>\n" +
         "• Namuna rasmni izohi <code>/uslub</code> bilan yuboring (yoki rasmga javoban /uslub) — AI shu rasm uslubida chizadi. <code>/uslub o'chir</code> — tozalash.\n" +
         `Hozirgi uslub: ${style ? `<i>${esc(style.text || "namuna rasm")}</i>${style.ref ? " 🖼" : ""}` : "yo'q"}\n\n` +
+        "<b>📥 Tayyorini qo'shish:</b> animatsiyali stiker yoki emoji'larni shunchaki tashlang (yoki .tgs/.webm fayl) — emoji paketingizga o'zi qo'shiladi.\n\n" +
         "<b>Bittadan:</b> <code>/emoji quvnoq toj</code> · <code>/stiker kulayotgan mushuk</code> · rasm + izoh <code>/stiker sakrash</code>\n\n" +
         `Jami: ${st.total} · tayyor: ${st.ready} · paketda: ${st.in_pack}${st.working ? ` · ishlanmoqda: ${st.working}` : ""}`,
       { parse_mode: "HTML", reply_markup: kb, link_preview_options: { is_disabled: true } }
@@ -247,6 +250,143 @@ export function registerStickersOwner(bot: Bot) {
     return fromImage(ctx, img, findPreset(hint), hint, /emoji/i.test(cmd[1]) ? "emoji" : "sticker");
   });
 
+  // ------------------------------------------------------------ TASHLANGAN tayyor animatsiyali stiker / emoji → paketga
+  type TgSticker = { file_id: string; file_unique_id: string; is_animated: boolean; is_video: boolean; emoji?: string; width: number; height: number; file_size?: number; set_name?: string };
+  const importOne = async (st: TgSticker, target: StickerTarget): Promise<ImportResult> => {
+    if (!st.is_animated && !st.is_video) return { ok: false, text: "Statik (animatsiyasiz)" };
+    const old = await findByUid(st.file_unique_id, target);
+    if (old?.in_pack) return { ok: true, dup: true, id: old.id, text: "Bu allaqachon paketingizda", url: await getPack(target).then((p) => (p ? packUrl(target, p.name) : undefined)) };
+    const buf = await download({ fileId: st.file_id, size: st.file_size ?? 0 }).catch(() => null);
+    if (!buf) return { ok: false, text: "Faylni yuklab bo'lmadi" };
+    try {
+      return await importSticker({ data: buf, kind: st.is_animated ? "tgs" : "webm", emoji: st.emoji, uid: st.file_unique_id, target, side: st.width === st.height ? st.width : undefined });
+    } catch (e: any) {
+      return { ok: false, text: String(e?.message ?? e).slice(0, 200) };
+    }
+  };
+  const resultKb = (r: ImportResult, target: StickerTarget) => {
+    const kb = new InlineKeyboard();
+    if (r.url) kb.url(target === "emoji" ? "😀 Emoji paketni ochish" : "📦 Paketni ochish", r.url).row();
+    if (r.ok && r.id) kb.text(target === "emoji" ? "📦 Stiker paketga ham" : "😀 Emoji paketga ham", `stk:cp:${r.id}`);
+    return kb;
+  };
+
+  // 1) Animatsiyali / video stiker tashlansa — darhol emoji paketga
+  bot.on("message:sticker", async (ctx, next) => {
+    if (ctx.chat.type !== "private") return next();
+    const st = ctx.message.sticker as TgSticker;
+    if (!st.is_animated && !st.is_video) return next();
+    const ep = await getPack("emoji");
+    if (ep && st.set_name === ep.name) return ctx.reply("✅ Bu emoji allaqachon paketingizda.");
+    const r = await importOne(st, "emoji");
+    await ctx.reply(r.ok ? `✅ ${r.dup ? r.text : "Emoji paketga qo'shildi"}${r.id ? ` (#${r.id})` : ""}` : `⚠️ ${r.text}`, {
+      reply_parameters: { message_id: ctx.message.message_id, allow_sending_without_reply: true },
+      reply_markup: resultKb(r, "emoji"),
+    });
+  });
+
+  // 2) Xabardagi premium custom emoji'lar → emoji paketga
+  //    Faqat emoji'lardan iborat xabar — darhol. Forward qilingan post — tugma bilan so'raymiz (post ARES'ga odatdagidek ham boradi).
+  const emojiAsk = new Map<string, string[]>();
+  const importIds = async (chatId: number, ids: string[]) => {
+    const list = (await bot.api.getCustomEmojiStickers(ids)) as unknown as TgSticker[];
+    const anim = list.filter((s) => s.is_animated || s.is_video);
+    if (!anim.length) return bot.api.sendMessage(chatId, "😀 Bu emoji'lar animatsiyasiz (statik) — faqat animatsiyalilarini qo'shaman.");
+    const wait = await bot.api.sendMessage(chatId, `😀 ${anim.length} ta animatsiyali emoji paketga qo'shilmoqda…`);
+    let ok = 0, dup = 0, fail = 0;
+    let url: string | undefined;
+    let lastErr = "";
+    for (const [i, st] of anim.entries()) {
+      const r = await importOne(st, "emoji");
+      if (r.dup) dup++;
+      else if (r.ok) ok++;
+      else (fail++, (lastErr = r.text));
+      url = r.url ?? url;
+      if (i % 5 === 4) await bot.api.editMessageText(chatId, wait.message_id, `😀 Qo'shilmoqda… ${i + 1}/${anim.length}`).catch(() => {});
+    }
+    if (!url) {
+      const ep = await getPack("emoji");
+      if (ep) url = packUrl("emoji", ep.name);
+    }
+    await bot.api
+      .editMessageText(
+        chatId,
+        wait.message_id,
+        `😀 Emoji paket: ✅ qo'shildi ${ok}${dup ? ` · oldin bor edi ${dup}` : ""}${fail ? ` · ⚠️ xato ${fail} (${lastErr})` : ""}` +
+          (list.length > anim.length ? `\nStatik (animatsiyasiz): ${list.length - anim.length} — o'tkazib yuborildi` : ""),
+        { reply_markup: url ? new InlineKeyboard().url("😀 Emoji paketni ochish", url) : undefined }
+      )
+      .catch(() => {});
+  };
+
+  bot.on(["message:entities:custom_emoji", "message:caption_entities:custom_emoji"], async (ctx, next) => {
+    if (ctx.chat.type !== "private") return next();
+    const m = ctx.message;
+    const text = m.text ?? m.caption ?? "";
+    const ents = (m.entities ?? m.caption_entities ?? []).filter((e) => e.type === "custom_emoji") as { offset: number; length: number; custom_emoji_id: string }[];
+    const ids = [...new Set(ents.map((e) => e.custom_emoji_id))].slice(0, 200);
+    let rest = text;
+    for (const e of [...ents].sort((a, b) => b.offset - a.offset)) rest = rest.slice(0, e.offset) + rest.slice(e.offset + e.length);
+    const onlyEmoji = !rest.replace(/[\s\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").length;
+    if (onlyEmoji && !m.photo && !m.document) return importIds(ctx.chat.id, ids);
+    if (m.forward_origin) {
+      const t = token();
+      emojiAsk.set(t, ids);
+      if (emojiAsk.size > 50) emojiAsk.delete(emojiAsk.keys().next().value!);
+      await ctx.reply(`😀 Bu postda ${ids.length} ta custom emoji bor. Animatsiyalilarini emoji paketingizga qo'shaymi?`, {
+        reply_parameters: { message_id: m.message_id, allow_sending_without_reply: true },
+        reply_markup: new InlineKeyboard().text("➕ Ha, qo'sh", `stk:fe:${t}`),
+      });
+    }
+    return next();
+  });
+  bot.callbackQuery(/^stk:fe:(\w+)$/, async (ctx) => {
+    const ids = emojiAsk.get(ctx.match![1]);
+    if (!ids) return ctx.answerCallbackQuery({ text: "Eskirgan — postni qayta yuboring" });
+    emojiAsk.delete(ctx.match![1]);
+    await ctx.answerCallbackQuery({ text: "Qo'shilmoqda…" });
+    await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
+    await importIds(ctx.chat!.id, ids);
+  });
+
+  // 3) .tgs / .webm fayl tashlansa — emoji paketga
+  bot.on("message:document", async (ctx, next) => {
+    if (ctx.chat.type !== "private") return next();
+    const d = ctx.message.document;
+    const name = (d.file_name ?? "").toLowerCase();
+    const kind = name.endsWith(".tgs") || d.mime_type === "application/x-tgsticker" ? "tgs" : name.endsWith(".webm") || d.mime_type === "video/webm" ? "webm" : null;
+    if (!kind) return next();
+    if ((d.file_size ?? 0) > 2 * 1024 * 1024) return ctx.reply("⚠️ Stiker fayli juda katta (.tgs ≤ 64 KB, .webm ≤ 256 KB).");
+    const buf = await download({ fileId: d.file_id, size: d.file_size ?? 0 }).catch(() => null);
+    if (!buf) return ctx.reply("⚠️ Faylni yuklab bo'lmadi.");
+    let r: ImportResult;
+    try {
+      r = await importSticker({ data: buf, kind, uid: d.file_unique_id, target: "emoji", title: d.file_name ?? "" });
+    } catch (e: any) {
+      r = { ok: false, text: String(e?.message ?? e).slice(0, 200) };
+    }
+    await ctx.reply(r.ok ? `✅ ${r.dup ? r.text : "Emoji paketga qo'shildi"}${r.id ? ` (#${r.id})` : ""}` : `⚠️ ${r.text}`, { reply_markup: resultKb(r, "emoji") });
+  });
+
+  // Tashlangan stikerni ikkinchi paketga ham (emoji ↔ stiker)
+  bot.callbackQuery(/^stk:cp:(\d+)$/, async (ctx) => {
+    const id = Number(ctx.match![1]);
+    const s = await getSticker(id);
+    const src = s ? ((await stickerData(id, "src")) ?? (await stickerData(id))) : null;
+    if (!s || !src) return ctx.answerCallbackQuery({ text: "Topilmadi" });
+    const target: StickerTarget = s.target === "emoji" ? "sticker" : "emoji";
+    await ctx.answerCallbackQuery({ text: "Qo'shilmoqda…" });
+    let r: ImportResult;
+    try {
+      r = await importSticker({ data: src, kind: s.kind, emoji: s.emoji, uid: s.uid, target });
+    } catch (e: any) {
+      r = { ok: false, text: String(e?.message ?? e).slice(0, 200) };
+    }
+    const kb = new InlineKeyboard();
+    if (r.url) kb.url(target === "emoji" ? "😀 Emoji paket" : "📦 Stiker paket", r.url);
+    await ctx.reply(r.ok ? `✅ ${target === "emoji" ? "Emoji" : "Stiker"} paketga ham qo'shildi` : `⚠️ ${r.text}`, { reply_markup: kb });
+  });
+
   bot.callbackQuery(/^stk:p:(\w+):(\w+)$/, async (ctx) => {
     const [, p, t] = ctx.match!;
     const pend = pending.get(t);
@@ -284,6 +424,7 @@ export function registerStickersOwner(bot: Bot) {
       return;
     }
     if (act === "redo") {
+      if (s.source === "import") return ctx.answerCallbackQuery({ text: "Tashlangan stikerni qayta yasab bo'lmaydi", show_alert: true });
       const src = s.kind === "webm" ? await stickerData(id, "src") : null;
       const n = await createSticker({ kind: s.kind, prompt: s.prompt, preset: s.preset, emoji: s.kind === "webm" ? s.emoji : undefined, src, source: "telegram", target: s.target, auto_pack: s.auto_pack, style: s.style });
       enqueue(n.id);

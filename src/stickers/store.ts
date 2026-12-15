@@ -29,11 +29,13 @@ export type StickerRow = {
   auto_pack: boolean;
   /** Uslub (hamma elementlar uchun bir xil: rang, logotip, chiziq…) */
   style: string | null;
+  /** Telegram file_unique_id — tashlangan stikerni ikki marta qo'shmaslik uchun */
+  uid: string | null;
   created_at: Date;
   updated_at: Date;
 };
 
-export const LITE = `id, kind, prompt, preset, emoji, title, status, error, size, in_pack, file_id, source, target, batch, auto_pack, style, created_at, updated_at`;
+export const LITE = `id, kind, prompt, preset, emoji, title, status, error, size, in_pack, file_id, source, target, batch, auto_pack, style, uid, created_at, updated_at`;
 
 export async function migrateStickers() {
   await sql(`
@@ -60,6 +62,8 @@ export async function migrateStickers() {
     ALTER TABLE stickers ADD COLUMN IF NOT EXISTS batch TEXT;
     ALTER TABLE stickers ADD COLUMN IF NOT EXISTS auto_pack BOOLEAN NOT NULL DEFAULT false;
     ALTER TABLE stickers ADD COLUMN IF NOT EXISTS style TEXT;
+    ALTER TABLE stickers ADD COLUMN IF NOT EXISTS uid TEXT;
+    CREATE INDEX IF NOT EXISTS stickers_uid ON stickers (uid) WHERE uid IS NOT NULL;
     CREATE INDEX IF NOT EXISTS stickers_batch ON stickers (batch) WHERE batch IS NOT NULL;
   `);
 }
@@ -75,13 +79,20 @@ export type NewSticker = {
   batch?: string | null;
   auto_pack?: boolean;
   style?: string | null;
+  /** Tayyor fayl (tashlangan stiker) — AI/ffmpeg navbatisiz, darhol "ready" */
+  data?: Buffer | null;
+  uid?: string | null;
+  title?: string;
 };
 
 export async function createSticker(o: NewSticker) {
   const [r] = await sql<StickerRow>(
-    `INSERT INTO stickers (kind, prompt, preset, emoji, src, source, target, batch, auto_pack, style)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING ${LITE}`,
-    [o.kind, o.prompt.slice(0, 1000), o.preset ?? null, o.emoji || "✨", o.src ?? null, o.source, o.target ?? "sticker", o.batch ?? null, Boolean(o.auto_pack), o.style?.slice(0, 600) || null]
+    `INSERT INTO stickers (kind, prompt, preset, emoji, src, source, target, batch, auto_pack, style, data, size, status, uid, title)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING ${LITE}`,
+    [
+      o.kind, o.prompt.slice(0, 1000), o.preset ?? null, o.emoji || "✨", o.src ?? null, o.source, o.target ?? "sticker", o.batch ?? null,
+      Boolean(o.auto_pack), o.style?.slice(0, 600) || null, o.data ?? null, o.data?.length ?? null, o.data ? "ready" : "queued", o.uid ?? null, (o.title ?? "").slice(0, 80),
+    ]
   );
   return r;
 }
@@ -147,4 +158,10 @@ export async function batchProgress(batch: string) {
     [batch]
   );
   return r as { total: number; ready: number; failed: number; left: number; in_pack: number; target: StickerTarget | null };
+}
+
+/** Shu fayl (file_unique_id) shu turdagi paket uchun oldin olinganmi */
+export async function findByUid(uid: string, target: StickerTarget): Promise<StickerRow | null> {
+  const [r] = await sql<StickerRow>(`SELECT ${LITE} FROM stickers WHERE uid=$1 AND target=$2 ORDER BY in_pack DESC, id DESC LIMIT 1`, [uid, target]);
+  return r ?? null;
 }

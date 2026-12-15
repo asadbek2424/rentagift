@@ -80,3 +80,31 @@ export async function imageToWebm(image: Buffer, preset: Preset, side = 512): Pr
 /** Seriyada rasmlar bir xil harakat qilmasin: "auto" — navbat bilan tanlanadi */
 const AUTO_ORDER: Preset[] = ["bounce", "pulse", "wobble", "float", "shake", "zoom", "spin"];
 export const autoPreset = (i: number): Preset => AUTO_ORDER[Math.abs(i) % AUTO_ORDER.length];
+
+/**
+ * Tayyor video stiker/emoji'ni boshqa o'lchamga keltirish (masalan 512 px stiker → 100×100 custom emoji).
+ * Shaffoflik saqlanadi: VP9 alpha'ni o'qish uchun kirishda libvpx-vp9 dekoderi majburan tanlanadi.
+ */
+export async function resizeWebm(video: Buffer, side: number): Promise<Buffer> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stk-"));
+  const inp = path.join(dir, "in.webm");
+  const out = path.join(dir, "out.webm");
+  fs.writeFileSync(inp, video);
+  try {
+    for (const [crf, bitrate] of [[34, "200k"], [44, "120k"], [52, "70k"]] as const) {
+      await run(FFMPEG, [
+        "-hide_banner", "-loglevel", "error", "-y",
+        "-c:v", "libvpx-vp9", "-i", inp, "-t", String(DUR),
+        "-vf", `fps=${FPS},format=rgba,scale=${side}:${side}:force_original_aspect_ratio=decrease,pad=${side}:${side}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=yuva420p`,
+        "-an", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", bitrate, "-crf", String(crf),
+        "-deadline", "good", "-cpu-used", "4", "-auto-alt-ref", "0",
+        out,
+      ]);
+      const buf = fs.readFileSync(out);
+      if (buf.length <= WEBM_MAX) return buf;
+    }
+    throw new Error("Video 256 KB'dan katta chiqdi");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
