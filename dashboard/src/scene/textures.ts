@@ -50,3 +50,14 @@ export const violetHazeSprite = () =>
     [0.4, "rgba(130,105,255,0.1)"],
     [1, "rgba(120,100,255,0)"],
   ]);
+
+/** Halqa (to'lqin): markazi shaffof, ingichka yorqin aylana — yangi agent "tug'ilganda" tarqaladi */
+export const ringSprite = () =>
+  radialTexture([
+    [0, "rgba(255,255,255,0)"],
+    [0.62, "rgba(255,255,255,0)"],
+    [0.78, "rgba(255,255,255,0.35)"],
+    [0.86, "rgba(255,255,255,1)"],
+    [0.92, "rgba(255,255,255,0.3)"],
+    [1, "rgba(255,255,255,0)"],
+  ], 256);

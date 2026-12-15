@@ -33,6 +33,10 @@ export type AgentDef = {
   /** Agent ichidagi funksiyalar — atrofida aylanadigan kichik yulduzlar */
   functions: string[];
   icon: string; // SVG path (24x24)
+  /** O'ziga xos porlash rangi (berilmasa — umumiy moviy) */
+  glow?: string;
+  /** Sahifa ochilganda animatsiya bilan "tug'iladi" (o'sib chiqadi + to'lqin halqasi) */
+  spawn?: boolean;
 };
 
 // Agentlar — energiya tarmog'ining chetida, burchaklar bo'yicha teng; chuqurlik qatlamlari navbat bilan (oldinga / orqaga). Studio — tepada (90°)
@@ -142,7 +146,9 @@ export const AGENTS: AgentDef[] = [
     name: "Stick War Video Studio",
     kicker: "VIDEO PRODUCTION AGENT",
     subtitle: "Stick War: Legacy → YouTube",
-    color: "#7fd4ff",
+    color: "#ffc24a",
+    glow: "#ffb347",
+    spawn: true,
     position: spherePoint(8, AGENT_COUNT),
     size: 1.05,
     functions: ["Tahlil", "Janglar", "Montaj", "Ovoz", "Thumbnail", "YouTube"],

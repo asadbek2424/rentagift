@@ -146,7 +146,14 @@ export function segmentSignals(motion: number[], audio: number[] | null, duratio
   battles = merged.filter((b) => (b.b - b.a) * BIN >= s.minBattleSec);
   const padA = Math.round(2 / BIN);
   const padB = Math.round(1.5 / BIN);
-  battles = battles.map((b) => ({ a: Math.max(0, b.a - padA), b: Math.min(n, b.b + padB) }));
+  // zaxira statik ekranga (menyu, pauza, g'alaba oynasi) kirmasin — aks holda montajda qora/menyu kadrlari qoladi
+  battles = battles.map((b) => {
+    let a = b.a;
+    while (a > Math.max(0, b.a - padA) && !isStatic[a - 1]) a--;
+    let e = b.b;
+    while (e < Math.min(n, b.b + padB) && !isStatic[e]) e++;
+    return { a, b: e };
+  });
   // pad'dan keyin ustma-ust tushganlarini birlashtirish
   const fin: { a: number; b: number }[] = [];
   for (const b of battles) {

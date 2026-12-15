@@ -7,7 +7,7 @@ import type { AgentDef } from "../lib/agents";
 import { getState, setState, useStore } from "../lib/store";
 import { breatheJs, PALETTE } from "./layout";
 import { agentVisual } from "./network";
-import { coreGlowSprite, nodeSprite } from "./textures";
+import { coreGlowSprite, nodeSprite, ringSprite } from "./textures";
 import { depthFadeJs, FRONT_LABEL, frontness, setLabelVisible } from "./depth";
 
 /**
@@ -22,6 +22,10 @@ const GREEN = new THREE.Color("#58ff9a");
 const RED = new THREE.Color(PALETTE.error);
 const GREY = new THREE.Color(PALETTE.idleGrey);
 const AMBER = new THREE.Color(PALETTE.escalated);
+const SPAWN_DELAY = 600; // ms: sahna yuklanib bo'lgach
+const SPAWN_GROW = 1700; // ms: o'sib chiqish
+const SPAWN_WAVE = 2600; // ms: to'lqin halqasi
+const easeOutBack = (x: number) => 1 + 2.70158 * Math.pow(x - 1, 3) + 1.70158 * Math.pow(x - 1, 2);
 
 const STATUS_UZ: Record<string, string> = { waiting: "kutyapti (rejada)", working: "ishlayapti", online: "faol", idle: "tayyor", error: "xato", offline: "sozlanmagan" };
 
@@ -74,6 +78,10 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
   const wpos = useMemo(() => new THREE.Vector3(), []);
   const color = useMemo(() => new THREE.Color(), []);
   const glowColor = useMemo(() => new THREE.Color(), []);
+  const base = useMemo(() => (agent.glow ? new THREE.Color(agent.glow) : BLUE), [agent.glow]);
+  // Yangi agent: sahifa ochilganda yadrodan "tug'iladi" — o'sib chiqadi va atrofga to'lqin tarqatadi
+  const born = useMemo(() => performance.now() + SPAWN_DELAY, []);
+  const wave = useRef<THREE.Sprite>(null);
 
   useFrame(({ clock, camera }) => {
     const t = clock.elapsedTime;
@@ -92,24 +100,38 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
       group.current.position.set(x, y, z);
     }
     const pulse = v.act > 0.5 ? 0.5 + 0.5 * Math.sin(t * 3) : 0;
-    color.copy(v.off ? GREY : BLUE);
+    const age = now - born;
+    const grow = !agent.spawn ? 1 : age <= 0 ? 0 : age >= SPAWN_GROW ? 1 : Math.max(0, easeOutBack(age / SPAWN_GROW));
+    const birthGlow = agent.spawn && age > 0 && age < SPAWN_GROW * 1.5 ? 1 - age / (SPAWN_GROW * 1.5) : 0;
+    color.copy(v.off ? GREY : base);
     if (v.ok > 0) color.lerp(GREEN, v.ok);
     if (v.err > 0) color.lerp(RED, Math.min(1, v.err * 1.2));
     if (flash > 0) color.lerp(AMBER, Math.sin(flash * Math.PI));
     // bo'sh — xira; ishlayapti — yorqin
     const waitPulse = v.wait ? 0.25 + 0.25 * Math.sin(t * 2.2) : 0;
-    const level = v.off ? 0.45 : 0.75 + v.act * 1.4 + waitPulse + pulse * 0.5 + v.hot * 0.6 + v.ok * 0.8 + v.err * 0.6 + flash;
+    const level = (v.off ? 0.45 : 0.75 + v.act * 1.4 + waitPulse + pulse * 0.5 + v.hot * 0.6 + v.ok * 0.8 + v.err * 0.6 + flash) + birthGlow * 1.5;
     const dim = dimFor(agent.id) * depth;
     if (core.current) {
       (core.current.material as THREE.SpriteMaterial).color.copy(color).multiplyScalar(level * 1.6 * dim);
-      core.current.scale.setScalar((0.7 + 0.3 * depth) * R * (0.85 + v.act * 0.18 + pulse * 0.12 + v.hot * 0.15));
+      core.current.scale.setScalar(Math.max(1e-4, grow * (0.7 + 0.3 * depth) * R * (0.85 + v.act * 0.18 + pulse * 0.12 + v.hot * 0.15)));
     }
     if (glow.current) {
       glowColor.copy(color);
       const m = glow.current.material as THREE.SpriteMaterial;
       m.color.copy(glowColor);
-      m.opacity = (v.off ? 0.08 : 0.16 + v.act * 0.32 + v.hot * 0.15 + v.ok * 0.35 + v.err * 0.3) * dim;
-      glow.current.scale.setScalar(R * (3.4 + v.act * 1.2 + pulse * 0.4));
+      // o'ziga xos rangli agent biroz kuchliroq porlaydi (koinotda ajralib tursin)
+      m.opacity = ((v.off ? 0.08 : 0.16 + v.act * 0.32 + v.hot * 0.15 + v.ok * 0.35 + v.err * 0.3) * (agent.glow ? 1.35 : 1) + birthGlow * 0.5) * dim;
+      glow.current.scale.setScalar(Math.max(1e-4, grow * R * (3.4 + v.act * 1.2 + pulse * 0.4)));
+    }
+    if (wave.current) {
+      const x = agent.spawn ? age / SPAWN_WAVE : 1;
+      wave.current.visible = x > 0 && x < 1;
+      if (wave.current.visible) {
+        wave.current.scale.setScalar(R * (1 + x * 9));
+        const wm = wave.current.material as THREE.SpriteMaterial;
+        wm.color.copy(base);
+        wm.opacity = (1 - x) * (1 - x) * 0.9 * dim;
+      }
     }
     const pn = getState().scene.pending[agent.id] ?? 0;
     if (pend.current) {
@@ -149,6 +171,11 @@ export function AgentNode({ agent }: { agent: AgentDef }) {
       <sprite ref={glow} renderOrder={2}>
         <spriteMaterial map={coreGlowSprite()} transparent opacity={0.2} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
+      {agent.spawn && (
+        <sprite ref={wave} renderOrder={1} visible={false}>
+          <spriteMaterial map={ringSprite()} transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        </sprite>
+      )}
       <sprite ref={core} renderOrder={3}>
         <spriteMaterial map={nodeSprite()} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>

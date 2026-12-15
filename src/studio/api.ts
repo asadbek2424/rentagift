@@ -191,7 +191,7 @@ export function registerStudioApi() {
     const v = await must(id);
     if (cancelCurrent(id)) return { ok: true };
     if (v.job_state === "queued") {
-      await sql(`UPDATE studio_videos SET job=NULL, job_state=NULL, status=CASE WHEN status IN ('queued','analyzing','editing','receiving') THEN 'failed' ELSE status END, error='Bekor qilindi' WHERE id=$1`, [id]);
+      await sql(`UPDATE studio_videos SET job=NULL, job_state=NULL, status=CASE WHEN status IN ('queued','analyzing','editing','receiving') THEN 'failed' ELSE status END, error='Bekor qilindi', note='Bekor qilindi', updated_at=now() WHERE id=$1`, [id]);
       return { ok: true };
     }
     throw new HttpError(409, "Bekor qiladigan ish yo'q");
@@ -367,7 +367,7 @@ function sendFile(req: http.IncomingMessage, res: http.ServerResponse, file: str
   };
   const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range ?? ""));
   if (m) {
-    let start = m[1] ? Number(m[1]) : size - Number(m[2]);
+    let start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
     let end = m[1] && m[2] ? Number(m[2]) : size - 1;
     if (!m[1] && !m[2]) (start = 0), (end = size - 1);
     if (start >= size || start < 0 || end < start) {
