@@ -39,8 +39,10 @@ jobs:
           .\ares-agent.exe --selftest-analyze
           if ($LASTEXITCODE -ne 0) { throw "tahlil skripti ishlamadi" }
           # VERSION (agent) va AGENT_LATEST (server) bir xil bo'lsin — aks holda server yangilanishni so'ramaydi
-          node -e "const fs=require('fs');const v=fs.readFileSync('pc-agent/agent.cjs','utf8').match(/VERSION = \"([^\"]+)\"/)[1];const l=fs.readFileSync('src/pc/hub.ts','utf8').match(/AGENT_LATEST = \"([^\"]+)\"/)[1];if(v!==l){console.error('VERSION='+v+' != AGENT_LATEST='+l);process.exit(1)}console.log('version sync ok: '+v)"
-          if ($LASTEXITCODE -ne 0) { throw "VERSION va AGENT_LATEST mos emas" }
+          $agentVer  = (Select-String -Path pc-agent/agent.cjs -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          $serverVer = (Select-String -Path src/pc/hub.ts    -Pattern 'AGENT_LATEST = "([^"]+)"').Matches[0].Groups[1].Value
+          if ($agentVer -ne $serverVer) { throw "VERSION=$agentVer != AGENT_LATEST=$serverVer (src/pc/hub.ts yangilang)" }
+          Write-Host "version sync ok: $agentVer"
 
       - uses: actions/upload-artifact@v4
         with:
