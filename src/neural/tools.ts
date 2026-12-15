@@ -178,6 +178,11 @@ const PC: [string, string, string, string][] = [
   ["pc_vault_list", "Seyf", "Seyfdagi saytlar ro'yxati", "parollar ko'rsatilmaydi"],
   ["pc_analyze", "Tahlil", "Kompyuterni to'liq tekshirish: disk, xotira, himoya, xatolar", "faqat o'qish; shaxsiy fayllar yig'ilmaydi"],
   ["pc_fix", "Tuzatish", "Tahlildan keyingi xavfsiz tuzatishlar (tozalash, DNS, antivirus, SFC)", "faqat ro'yxatdagilar; admin kerak bo'lsa kompyuterda UAC"],
+  ["pc_file", "Fayl", "Nusxa / ko'chirish / nom o'zgartirish", "tizim papkalariga tegmaydi"],
+  ["pc_file_delete", "O'chirish", "Faylni savatga tashlash (qaytarib olsa bo'ladi)", "butunlay o'chirmaydi; egasi so'raganida"],
+  ["pc_folder_new", "Papka", "Yangi papka yaratish", "foydalanuvchi papkalarida"],
+  ["pc_lock", "Qulflash", "Ekranni qulflash (parol so'raydigan holatga)", "hech kimni tashqarida qoldirmaydi"],
+  ["pc_open_passwords", "Parollar", "Brauzer parol menejerini ochish", "parollar o'qilmaydi/uzatilmaydi; Windows himoyasi"],
 ];
 const STICKERS: [string, string, string][] = [
   ["sticker_overview", "Holat", "Stikerlar, paketlar va havolalar"],

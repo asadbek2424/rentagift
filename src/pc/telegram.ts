@@ -13,7 +13,7 @@ import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
 import { audit } from "../security/audit.js";
 import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
-import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet } from "./actions.js";
+import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock } from "./actions.js";
 import { FIX_KINDS, pcAnalyze, pcFix, summaryText, type FixKind } from "./diag.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
@@ -219,6 +219,17 @@ export function registerPcOwner(bot: Bot) {
       await ctx.reply(`🛠 ${r.title}${r.device ? ` («${r.device}»)` : ""}: ${r.result}`);
     } catch (e: any) {
       await ctx.reply(`🛠 ${FIX_KINDS[kind].split(" (")[0]}: ${e?.message ?? e}`);
+    }
+  });
+
+  bot.command(["qulfla", "lock"], async (ctx) => {
+    const { device } = splitDevice(String(ctx.match ?? ""));
+    try {
+      const r = await pcLock(device);
+      audit("pc", "Ekran qulflandi", { target: r.device, decision: "telegram" });
+      await ctx.reply(`🔒 Ekran qulflandi${r.device ? ` («${esc(r.device)}»)` : ""}. Qaytadan kirish uchun Windows paroli kerak.`);
+    } catch (e: any) {
+      await ctx.reply(`🔒 ${esc(String(e?.message ?? e))}`);
     }
   });
 

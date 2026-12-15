@@ -8,7 +8,7 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, type BrowserSnap } from "../pc/actions.js";
 import { recentChat, sendAsOwner, showChatOnPc, type ChatLine } from "../pc/tgsend.js";
 import { untrusted } from "../security.js";
 import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, type FixKind } from "../pc/diag.js";
@@ -340,6 +340,74 @@ export function createPcServer(workspace: string) {
           try {
             const c = await recentChat(to, limit ?? 15);
             return ok(chatBlock(c.label, c.lines, c.source));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_file",
+        "Egasining kompyuterida fayl/papkani boshqarish: nusxa (copy), ko'chirish (move), nom o'zgartirish (rename). " +
+          "src — manba (to'liq yo'l yoki \"ish stoli/hujjatlar/yuklanmalar\" + nom). copy/move uchun dst — manzil papka; rename uchun name — yangi nom. " +
+          "Tizim papkalariga (Windows, Program Files) tegib bo'lmaydi.",
+        { op: z.enum(["copy", "move", "rename"]), src: z.string().min(1).max(400), dst: z.string().max(400).optional(), name: z.string().max(200).optional(), device: DEV },
+        async ({ op, src, dst, name, device }) => {
+          try {
+            const r = await pcFileOp(op, src, { dst, name }, device);
+            return ok(`📦 ${op === "copy" ? "Nusxalandi" : op === "move" ? "Ko'chirildi" : "Nomi o'zgartirildi"}${r.device ? ` («${r.device}»)` : ""}: ${r.to}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_file_delete",
+        "Faylni/papkani egasining kompyuterida SAVATGA tashlaydi (butunlay o'chirmaydi — qaytarib olsa bo'ladi). Egasi aniq so'raganidagina. Tizim fayllariga tegmaydi.",
+        { path: z.string().min(1).max(400), device: DEV },
+        async ({ path, device }) => {
+          try {
+            const r = await pcFileDelete(path, device);
+            return ok(`🗑 Savatga tashlandi${r.device ? ` («${r.device}»)` : ""}: ${r.deleted}\nKerak bo'lsa Savatdan qaytarib olinadi.`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_folder_new",
+        "Egasining kompyuterida yangi papka yaratadi. path — qayerda (masalan \"ish stoli\"), name — papka nomi.",
+        { path: z.string().max(400).optional(), name: z.string().max(100).optional(), device: DEV },
+        async ({ path, name, device }) => {
+          try {
+            const r = await pcFolderNew(path ?? "desktop", name ?? "Yangi papka", device);
+            return ok(`📁 Papka yaratildi${r.device ? ` («${r.device}»)` : ""}: ${r.created}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_lock",
+        "Egasining kompyuteri ekranini qulflaydi (Windows kirish ekraniga qaytaradi — parol so'raydi). \"kompyuterni qulfla\", \"ekranni yop\".",
+        { device: DEV },
+        async ({ device }) => {
+          try {
+            const r = await pcLock(device);
+            return ok(`🔒 Ekran qulflandi${r.device ? ` («${r.device}»)` : ""}. Qaytadan kirish uchun Windows paroli kerak.`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_open_passwords",
+        "Brauzerning O'ZIDAGI parol menejerini ochadi (Chrome/Edge/Yandex/Opera) — egasi parollarini ko'rishi uchun. " +
+          "ARES parollarni O'QIMAYDI va uzatmaydi; ularni faqat o'sha kompyuterda, Windows himoyasi ostida egasining o'zi ko'radi.",
+        { browser: z.enum(["chrome", "edge", "yandex", "opera"]).optional(), device: DEV },
+        async ({ browser, device }) => {
+          try {
+            const r = await pcOpenPasswords(browser ?? "chrome", device);
+            return ok(`🔑 ${r.browser} parol menejeri kompyuterda ochildi${r.device ? ` («${r.device}»)` : ""}. ${r.note}`);
           } catch (e) {
             return fail(e);
           }

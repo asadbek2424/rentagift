@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.5.1";
+const VERSION = "1.5.2";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1187,6 +1187,109 @@ const diagActions = {
   },
 };
 
+
+// ---------------------------------------------------------------- fayl boshqaruvi + tizim (1.5.2)
+// Himoyalangan joylar: Windows, Program Files, ProgramData, drayv ildizi — bularga tegilmaydi.
+function protectedPath(abs) {
+  const a = String(abs).replace(/\//g, "\\");
+  if (/^[a-z]:\\?$/i.test(a.replace(/\\$/, "") + "")) return true; // drayv ildizi: C:\
+  if (/^[a-z]:\\$/i.test(a)) return true;
+  const roots = [process.env.WINDIR || "C:\\Windows", process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.ProgramData, path.dirname(autoExe())].filter(Boolean);
+  const low = a.toLowerCase();
+  return roots.some((r) => low === String(r).toLowerCase() || low.startsWith(String(r).toLowerCase() + "\\"));
+}
+async function resolveUserPath(p, mustExist = true) {
+  let x = expand(p);
+  const kf = await knownFolder(x);
+  if (kf) x = kf;
+  x = path.resolve(x);
+  if (WIN && protectedPath(x)) throw new Error("Tizim papkalariga (Windows, Program Files…) tegib bo'lmaydi");
+  if (mustExist && !fs.existsSync(x)) throw new Error(`Topilmadi: ${x}`);
+  return x;
+}
+const RECYCLE_PS = String.raw`
+Add-Type -AssemblyName Microsoft.VisualBasic
+$p = [Environment]::GetEnvironmentVariable('ARES_PATH')
+if (Test-Path -LiteralPath $p -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }
+Write-Output OK`;
+
+const fileActions = {
+  // Ekranni qulflash (parol so'raladigan holatga qaytaradi — hech kimni «qulflab qo'ymaydi»)
+  async lock() {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (DRY) return { locked: true, dry: true };
+    await run("rundll32.exe", ["user32.dll,LockWorkStation"], false, false);
+    log("🔒 Ekran qulflandi");
+    return { locked: true };
+  },
+  // Brauzerning O'ZINING parol menejerini ochadi (parollarni o'qimaydi/uzatmaydi — Windows o'zi himoyalaydi)
+  async open_passwords({ browser }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const b = String(browser || "chrome").toLowerCase();
+    const map = {
+      chrome: ["chrome", "chrome://password-manager/passwords"],
+      edge: ["msedge", "edge://wallet/passwords"],
+      yandex: ["browser", "browser://passwords"],
+      opera: ["opera", "opera://settings/passwords"],
+    };
+    const m = map[b] || map.chrome;
+    if (DRY) return { opened: m[0], dry: true };
+    await psRun(`Start-Process '${m[0]}' -ArgumentList '${m[1]}'`, {}, 20_000).catch(async () => {
+      await run("cmd.exe", ["/d", "/c", `start "" ${m[0]} "${m[1]}"`], true, false);
+    });
+    log(`🔑 ${b} parol menejeri ochildi`);
+    return { browser: b, opened: m[1], note: "Parollarni ko'rish uchun Windows hisob parolingizni so'rashi mumkin" };
+  },
+  // Papka ichida yangi papka
+  async folder_new({ path: p, name }) {
+    const base = await resolveUserPath(p || "desktop", true);
+    const nm = String(name || "Yangi papka").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").slice(0, 100).trim() || "Yangi papka";
+    let dst = path.join(base, nm);
+    for (let i = 2; fs.existsSync(dst) && i < 100; i++) dst = path.join(base, `${nm} (${i})`);
+    if (DRY) return { created: dst, dry: true };
+    fs.mkdirSync(dst, { recursive: true });
+    log(`📁 Papka yaratildi: ${dst}`);
+    return { created: dst };
+  },
+  // Nusxa / ko'chirish / nom o'zgartirish
+  async file_op({ op, src, dst, name }) {
+    const o = String(op || "");
+    const from = await resolveUserPath(src, true);
+    let to;
+    if (o === "rename") {
+      const nm = String(name || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim();
+      if (!nm) throw new Error("Yangi nom kerak");
+      to = path.join(path.dirname(from), nm);
+    } else if (o === "copy" || o === "move") {
+      to = await resolveUserPath(dst, false);
+      if (fs.existsSync(to) && fs.statSync(to).isDirectory()) to = path.join(to, path.basename(from));
+    } else throw new Error("op: copy | move | rename");
+    if (path.resolve(to) === from && o !== "rename") throw new Error("Manba va manzil bir xil");
+    if (fs.existsSync(to)) {
+      const ext = path.extname(to), bn = path.basename(to, ext), d = path.dirname(to);
+      let i = 2, t2 = to;
+      while (fs.existsSync(t2) && i < 100) t2 = path.join(d, `${bn} (${i})${ext}`), i++;
+      to = t2;
+    }
+    if (DRY) return { op: o, from, to, dry: true };
+    if (o === "copy") fs.cpSync(from, to, { recursive: true });
+    else fs.renameSync(from, to);
+    log(`📦 ${o}: ${from} → ${to}`);
+    return { op: o, from, to };
+  },
+  // Savatga tashlash (qaytarib olsa bo'ladi — butunlay o'chirmaydi)
+  async file_delete({ path: p }) {
+    const from = await resolveUserPath(p, true);
+    if (blocked(from) && /\.(sys|dll|exe)$/i.test(from) && protectedPath(path.dirname(from))) throw new Error("Tizim fayli o'chirilmaydi");
+    if (DRY) return { deleted: from, dry: true };
+    if (WIN) await psRun(RECYCLE_PS, { ARES_PATH: from }, 30_000);
+    else fs.rmSync(from, { recursive: true, force: true });
+    log(`🗑 Savatga tashlandi: ${from}`);
+    return { deleted: from, recycled: WIN };
+  },
+};
+
 let conf = null;
 const actions = {
   async info() {
@@ -1268,7 +1371,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions);
+Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";

@@ -125,3 +125,36 @@ export async function pcWordWrite(o: { title?: string; paragraphs: string[]; nam
   void emitEvent("task_done", "pc", "core", `📝 ${r.app}: ${o.title ?? o.name ?? "hujjat"} yozildi`, undefined, "agent:pc", { status: "ok" });
   return { ...r, device: pcTargetName(device) ?? "" };
 }
+
+// ---------------------------------------------------------------- fayl boshqaruvi + tizim (agent 1.5.2+)
+const FILE_MIN_AGENT = "1.5.2";
+export type FileOp = "copy" | "move" | "rename";
+
+export async function pcLock(device?: string | null) {
+  needAgent(FILE_MIN_AGENT, "ekranni qulflash", device);
+  const r = await pcCommand<{ locked: boolean }>("lock", {}, 20_000, device);
+  void emitEvent("task_done", "pc", "core", `🔒 «${pcTargetName(device) ?? ""}» ekrani qulflandi`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcOpenPasswords(browser: string, device?: string | null) {
+  needAgent(FILE_MIN_AGENT, "brauzer parol menejeri", device);
+  const r = await pcCommand<{ browser: string; opened: string; note: string }>("open_passwords", { browser }, 30_000, device);
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcFolderNew(path: string, name: string, device?: string | null) {
+  needAgent(FILE_MIN_AGENT, "papka yaratish", device);
+  const r = await pcCommand<{ created: string }>("folder_new", { path, name }, 30_000, device);
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcFileOp(op: FileOp, src: string, opts: { dst?: string; name?: string }, device?: string | null) {
+  needAgent(FILE_MIN_AGENT, "fayl boshqaruvi", device);
+  const r = await pcCommand<{ op: string; from: string; to: string }>("file_op", { op, src, ...opts }, 2 * 60_000, device);
+  void emitEvent("task_done", "pc", "core", `📦 ${op}: ${r.to}`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcFileDelete(path: string, device?: string | null) {
+  needAgent(FILE_MIN_AGENT, "faylni savatga tashlash", device);
+  const r = await pcCommand<{ deleted: string; recycled: boolean }>("file_delete", { path }, 60_000, device);
+  void emitEvent("task_done", "pc", "core", `🗑 Savatga: ${r.deleted}`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
