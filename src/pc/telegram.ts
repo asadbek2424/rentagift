@@ -12,7 +12,7 @@ import { publicBase } from "../server.js";
 import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
 import { kvGet, kvSet } from "../db.js";
 import { audit } from "../security/audit.js";
-import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
+import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice, AGENT_LATEST } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
 import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock, pcPower, pcAdminStatus, pcAdminEnable, pcAdminDisable, type PowerAction } from "./actions.js";
 import { FIX_KINDS, pcAnalyze, pcFix, pcFixAll, summaryText, type FixKind } from "./diag.js";
@@ -460,7 +460,11 @@ export function registerPcOwner(bot: Bot) {
       on.map(async (d) => {
         try {
           const r = await pcCommand<{ current: string; latest?: string; status: string }>("update", {}, 10 * 60_000, d.name);
-          return `💻 <b>${esc(d.name)}</b>: ${esc(r.status)}${r.latest && r.latest !== r.current ? ` (${esc(r.current)} → ${esc(r.latest)})` : ` (${esc(r.current)})`}`;
+          const target = r.latest || AGENT_LATEST;
+          if (/yangilanmoqda|yuklan/i.test(r.status))
+            return `💻 <b>${esc(d.name)}</b>: ${esc(r.current)} → ${esc(target)} yuklanmoqda (~87 MB) — tugashini kuting, oʻzi qayta ishga tushadi.`;
+          if (/eng yangi/i.test(r.status)) return `💻 <b>${esc(d.name)}</b>: ✅ eng yangi versiya (${esc(r.current)})`;
+          return `💻 <b>${esc(d.name)}</b>: ${esc(r.status)}${target && target !== r.current ? ` (${esc(r.current)} → ${esc(target)})` : ` (${esc(r.current)})`}`;
         } catch (e: any) {
           const msg = String(e?.message ?? e);
           return /Noma'lum buyruq/.test(msg)
