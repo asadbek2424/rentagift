@@ -39,8 +39,8 @@ jobs:
           .\ares-agent.exe --selftest-analyze
           if ($LASTEXITCODE -ne 0) { throw "tahlil skripti ishlamadi" }
           # VERSION (agent) va AGENT_LATEST (server) bir xil bo'lsin — aks holda server yangilanishni so'ramaydi
-          $agentVer  = (Select-String -Path pc-agent/agent.cjs -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
-          $serverVer = (Select-String -Path src/pc/hub.ts    -Pattern 'AGENT_LATEST = "([^"]+)"').Matches[0].Groups[1].Value
+          $agentVer  = (Select-String -Path agent.cjs        -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          $serverVer = (Select-String -Path ../src/pc/hub.ts -Pattern 'AGENT_LATEST = "([^"]+)"').Matches[0].Groups[1].Value
           if ($agentVer -ne $serverVer) { throw "VERSION=$agentVer != AGENT_LATEST=$serverVer (src/pc/hub.ts yangilang)" }
           Write-Host "version sync ok: $agentVer"
 
