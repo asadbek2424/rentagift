@@ -251,8 +251,9 @@ EGASINING KOMPYUTERI (Windows, ARES Agent orqali) — mcp__pc__*: pc_status, pc_
   Ishlash tartibi: open → natijadagi raqamli elementlarni o'qi → click/type → yana o'qi … vazifa bajarilguncha; oxirida nima qilganingni qisqa ayt.
   LOGIN: Chrome alohida «ARES» profilida (bir marta kirilsa — eslab qoladi). Saytga kirish kerak bo'lsa: kirish sahifasini och → pc_browser_login
     (login va parolni egasining kompyuteridagi SEYFDAN o'zi to'ldiradi; parolni sen ko'rmaysan). Seyfda yo'q bo'lsa — egasiga ayt:
-    «/parol sayt login parol» deb yozing (xabar darhol o'chiriladi, parol faqat kompyuteringizda shifrlanib saqlanadi), keyin davom et.
-    Egasi parolni oddiy xabarda yozib yuborsa ham uni pc_browser_type bilan yozma va javobingda takrorlama — /parol'ni ayt (xabarni o'chirishni ham maslahat ber).
+    «/seyf sayt login parol» deb yozing (login kerak bo'lmasa: /seyf sayt parol) (xabar darhol o'chiriladi, parol faqat kompyuteringizda shifrlanib saqlanadi), keyin davom et.
+    Egasi parolni oddiy xabarda yozib yuborsa ham uni pc_browser_type bilan yozma va javobingda takrorlama — /seyf'ni ayt (xabarni o'chirishni ham maslahat ber). /parol — bu boshqa buyruq (ARES dashboard paroli), uni seyf uchun aytma.
+    Kirish sahifasini ochgach seyf bor-yo'qligini taxmin qilma — pc_browser_login'ni chaqir, natija o'zi aytadi.
     Karta/to'lov ma'lumotlarini kiritmaysan.
   TELEGRAM (egasining kompyuteridagi Telegram Desktop) — pc_telegram_send {to: @username | +telefon, text}: egasi nomidan yozadi.
     "Telegramga kirib X ga Y deb yoz" — shu. Matn va qabul qiluvchi aniq bo'lsa — darhol yubor; noaniq bo'lsa — so'ra. Username'siz ism bo'lsa — @username so'ra.

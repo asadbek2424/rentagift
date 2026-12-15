@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.4.1";
+const VERSION = "1.4.3";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -355,6 +355,44 @@ async function cdpJson(p, method = "GET") {
   return r.json();
 }
 
+// Windows orqa fondagi dasturga oynani oldinga chiqarishga ruxsat bermaydi (vazifalar panelida faqat sariq yonadi).
+// ARES Chrome oynasini topib (bizning profil bilan ishlayotgan asosiy jarayon), yoyib, oldinga chiqaramiz.
+const FRONT_PS = `
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public class AresWin {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+}
+'@
+$h = [IntPtr]::Zero
+$prof = $env:ARES_PROFILE
+$ids = Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($prof) -and -not $_.CommandLine.Contains('--type=') } | ForEach-Object { $_.ProcessId }
+foreach ($id in $ids) { $pr = Get-Process -Id $id -ErrorAction SilentlyContinue; if ($pr -and $pr.MainWindowHandle -ne 0) { $h = $pr.MainWindowHandle; break } }
+if ($h -eq [IntPtr]::Zero -and $env:ARES_TITLE) {
+  $pr = Get-Process chrome,msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle.Contains($env:ARES_TITLE) } | Select-Object -First 1
+  if ($pr) { $h = $pr.MainWindowHandle }
+}
+if ($h -eq [IntPtr]::Zero) { Write-Output 'NOWIN'; exit }
+if ([AresWin]::IsIconic($h)) { [AresWin]::ShowWindow($h, 9) | Out-Null } else { [AresWin]::ShowWindow($h, 5) | Out-Null }
+[AresWin]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+[AresWin]::SetForegroundWindow($h) | Out-Null
+[AresWin]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+[AresWin]::BringWindowToTop($h) | Out-Null
+Write-Output 'OK'`;
+let fronting = null;
+/** ARES Chrome oynasini ekranda oldinga chiqarish (kutmasdan — amallarni sekinlashtirmaydi) */
+function bringBrowserToFront(title) {
+  if (!WIN || DRY || process.env.ARES_AGENT_HEADLESS || fronting) return;
+  fronting = psRun(FRONT_PS, { ARES_PROFILE: CHROME_PROFILE, ARES_TITLE: String(title || "").slice(0, 40) })
+    .then((r) => r.includes("OK") || log("Chrome oynasini oldinga chiqarib bo'lmadi"))
+    .catch((e) => log("Chrome oynasi:", e.message))
+    .finally(() => (fronting = null));
+}
+
 async function ensureBrowser() {
   try {
     return await cdpJson("/json/version");
@@ -472,7 +510,7 @@ async function settle(p, ms = 8000) {
 // Sahifadagi ko'rinadigan elementlarni raqamlaydi: [12] tugma "Qidirish"
 const SNAPSHOT_JS = `(() => {
   const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
-    return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && +s.opacity > 0.05 &&
+    return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && (+s.opacity > 0.05 || e.tagName === 'INPUT') &&
       r.bottom > -50 && r.top < innerHeight * 2.5; };
   document.querySelectorAll('[data-ares]').forEach((e) => e.removeAttribute('data-ares'));
   const sel = 'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=option],[role=combobox],[role=searchbox],[contenteditable=true],[onclick],summary,label[for]';
@@ -541,7 +579,9 @@ const browserActions = {
     await p.send("Page.navigate", { url: u });
     await settle(p);
     await cdpJson(`/json/activate/${p.id}`).catch(() => {});
-    return snapshot(p);
+    const snap = await snapshot(p);
+    bringBrowserToFront(snap && snap.title);
+    return snap;
   },
   async browser_read() {
     const p = await current();
@@ -599,6 +639,7 @@ const browserActions = {
       if (!t) throw new Error("Bunday tab yo'q");
       await attach(t);
       await sleep(300);
+      bringBrowserToFront();
       return snapshot(page);
     }
     return { tabs: list.map((t, i) => `${i}: ${t.title || "(nomsiz)"} — ${t.url}`).join("\n") };
@@ -606,8 +647,8 @@ const browserActions = {
 };
 
 // ---------------------------------------------------------------- 🔐 Parollar seyfi (faqat SHU kompyuterda)
-// Parollar serverda saqlanmaydi va AI'ga ko'rsatilmaydi: egasi Telegram'da /parol bilan bir marta beradi,
-// agent shifrlab shu yerda saqlaydi (Windows: DPAPI — faqat shu Windows foydalanuvchisi ocha oladi).
+// Parollar serverda saqlanmaydi va AI'ga ko'rsatilmaydi: egasi Telegram'da /seyf bilan bir marta beradi,
+// agent shifrlab shu yerda saqlaydi (/seyf) (Windows: DPAPI — faqat shu Windows foydalanuvchisi ocha oladi).
 // browser_login parolni faqat seyfdagi saytning O'ZIDA (https) to'ldiradi — boshqa saytga hech qachon.
 const VAULT = path.join(DIR, "vault.dat");
 const normSite = (s) => String(s || "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[\/?#:].*$/, "").replace(/^www\./, "");
@@ -709,7 +750,7 @@ const vaultActions = {
     const f = await p.eval(FILL_FIND_JS);
     const v = await vaultRead();
     const k = siteOf(v, f.host);
-    if (!k) throw new Error(`«${normSite(f.host)}» uchun saqlangan parol yo'q. Egasi Telegram'da yozsin: /parol ${normSite(f.host)} login parol`);
+    if (!k) throw new Error(`«${normSite(f.host)}» uchun saqlangan parol yo'q. Egasi Telegram'da yozsin: /seyf ${normSite(f.host)} login parol`);
     if (!f.https) throw new Error("Sahifa https emas — parol kiritilmaydi");
     if (!f.u && !f.p) throw new Error("Bu sahifada login maydoni topilmadi — avval «Kirish» tugmasini bosing");
     const e = v[k];
@@ -718,6 +759,7 @@ const vaultActions = {
     if (f.p && (await fillLogin(p, "p", e.pass))) did.push("parol");
     if (submit !== false) await pressKey(p, "Enter");
     log(`🔐 ${k}: ${did.join(" + ")} to'ldirildi`);
+    bringBrowserToFront();
     const snap = await afterAction(p);
     return { ...snap, login: `${k}: ${did.join(" + ")} kiritildi${f.p ? "" : " (parol bosqichi keyingi sahifada bo'lsa — yana browser_login)"}` };
   },

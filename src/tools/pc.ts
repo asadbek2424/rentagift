@@ -206,11 +206,14 @@ export function createPcServer(workspace: string) {
         "pc_browser_login",
         "Kompyuterdagi Chrome'da HOZIR OCHIQ saytning login formasini egasining SEYFIDAN to'ldirib kirish (login + parol, keyin Enter). " +
           "Parolni sen ko'rmaysan va bilishing shart emas. Faqat seyfda shu sayt bo'lsa va sahifa https bo'lsa ishlaydi. " +
-          "Avval pc_browser_open bilan saytning kirish sahifasini och. Parol keyingi bosqichda so'ralsa — yana chaqir. submit=false — Enter bosmaydi.",
+          "Avval pc_browser_open bilan saytning kirish sahifasini och, keyin DARHOL shuni chaqir — sahifa ro'yxatida parol maydoni ko'rinmasa ham (maxsus/yashirin maydonlarni o'zi topadi). " +
+          "Seyfda yo'q bo'lsa xato shuni aytadi. Parol keyingi bosqichda so'ralsa — yana chaqir. submit=false — Enter bosmaydi.",
         { submit: z.boolean().optional(), device: DEV },
         async ({ submit, device }) => {
           try {
-            const r = await pcBrowserLogin(submit !== false, device);
+            const r = await pcBrowserLogin(submit !== false, device).catch((e) => {
+              throw new Error(String(e?.message ?? e).replace("/parol ", "/seyf ")); // agent 1.4.0–1.4.1 eski nomni yozadi
+            });
             const t = snap(r);
             t.content[0].text = `🔐 ${r.login}\n\n` + t.content[0].text;
             return t;
@@ -222,7 +225,7 @@ export function createPcServer(workspace: string) {
       tool("pc_vault_list", "Egasining kompyuteridagi parollar seyfida qaysi saytlar bor (faqat sayt va login; parollar ko'rsatilmaydi).", { device: DEV }, async ({ device }) => {
         try {
           const r = await pcVaultList(device);
-          return ok(r.sites.length ? r.sites.map((x) => `${x.site} — ${x.user || "(login yo'q)"}`).join("\n") : "Seyf bo'sh. Egasi Telegram'da: /parol sayt login parol");
+          return ok(r.sites.length ? r.sites.map((x) => `${x.site} — ${x.user || "(login yo'q)"}`).join("\n") : "Seyf bo'sh. Egasi Telegram'da: /seyf sayt login parol");
         } catch (e) {
           return fail(e);
         }
