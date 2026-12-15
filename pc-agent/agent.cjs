@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.4.6";
+const VERSION = "1.4.7";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -278,16 +278,18 @@ function expand(p) {
   return s;
 }
 
-function run(cmd, args, verbatim = false) {
+// hide=true faqat konsol dasturlar uchun (cmd oynasi ko'rinmasin). Oynali dasturlarni hide bilan ochma:
+// Windows "yashir" belgisini ochilgan dasturga o'tkazadi — Telegram kabi ilovalar ko'rinmas holda ochilib qoladi.
+function run(cmd, args, verbatim = false, hide = true) {
   if (DRY) return log("DRY:", cmd, JSON.stringify(args)), Promise.resolve();
   return new Promise((resolve, reject) => {
-    const p = spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: true, windowsVerbatimArguments: verbatim });
+    const p = spawn(cmd, args, { detached: true, stdio: "ignore", windowsHide: hide, windowsVerbatimArguments: verbatim });
     p.on("error", reject);
     p.unref();
     setTimeout(resolve, 300);
   });
 }
-const openWithDefault = (target) => (WIN ? run("rundll32.exe", ["url.dll,FileProtocolHandler", target]) : run("xdg-open", [target]));
+const openWithDefault = (target) => (WIN ? run("rundll32.exe", ["url.dll,FileProtocolHandler", target], false, false) : run("xdg-open", [target]));
 
 let folderCache = null;
 function psRun(script, env = {}, timeout = 25000) {
@@ -772,63 +774,71 @@ const tgTarget = (to) => {
   if (/^[a-zA-Z][\w]{3,31}$/.test(t)) return `tg://resolve?domain=${t}`;
   return null;
 };
-const TG_SEND_PS = `
+const TG_WIN_CS = `
 Add-Type @'
-using System; using System.Runtime.InteropServices;
-public class AresTg {
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public class AresTgW {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  // Telegram'ning asosiy oynasi — yashirin (ko'rinmas) bo'lsa ham topiladi
+  public static IntPtr Find() {
+    var ids = new List<uint>();
+    foreach (var p in System.Diagnostics.Process.GetProcessesByName("Telegram")) ids.Add((uint)p.Id);
+    if (ids.Count == 0) return IntPtr.Zero;
+    IntPtr best = IntPtr.Zero, any = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (!ids.Contains(pid) || GetWindow(h, 4) != IntPtr.Zero) return true;
+      var sb = new StringBuilder(256); GetWindowText(h, sb, 256); var t = sb.ToString();
+      if (t.StartsWith("Telegram")) { best = h; return false; }
+      if (t.Length > 0 && any == IntPtr.Zero) any = h;
+      return true;
+    }, IntPtr.Zero);
+    return best != IntPtr.Zero ? best : any;
+  }
+  public static bool Front(IntPtr h) {
+    if (IsIconic(h)) ShowWindow(h, 9); else ShowWindow(h, 5); // 5 = SW_SHOW: yashirin oynani ham ko'rsatadi
+    for (int i = 0; i < 8; i++) {
+      keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+      System.Threading.Thread.Sleep(300);
+      if (GetForegroundWindow() == h) return true;
+    }
+    return false;
+  }
 }
 '@
+`;
+const TG_SEND_PS = TG_WIN_CS + `
 $t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ARES_TEXT))
-$pr = Get-Process Telegram -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-if (-not $pr) { Write-Output 'NOWIN'; exit }
-$h = $pr.MainWindowHandle
-$ok = $false
-foreach ($i in 1..8) {
-  if ([AresTg]::IsIconic($h)) { [AresTg]::ShowWindow($h, 9) | Out-Null }
-  [AresTg]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [AresTg]::SetForegroundWindow($h) | Out-Null; [AresTg]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-  Start-Sleep -Milliseconds 300
-  if ([AresTg]::GetForegroundWindow() -eq $h) { $ok = $true; break }
-}
-if (-not $ok) { Write-Output 'NOFOCUS'; exit }
+$h = [AresTgW]::Find()
+if ($h -eq [IntPtr]::Zero) { Write-Output 'NOWIN'; exit }
+if (-not [AresTgW]::Front($h)) { Write-Output 'NOFOCUS'; exit }
 $old = $null; try { $old = Get-Clipboard -Raw } catch {}
 Set-Clipboard -Value $t
 Start-Sleep -Milliseconds 300
 # yozish oldidan yana tekshiramiz: oldinda aynan Telegram (boshqa oynaga yozib yubormaslik)
-if ([AresTg]::GetForegroundWindow() -ne $h) { if ($old) { Set-Clipboard -Value $old }; Write-Output 'NOFOCUS'; exit }
+if ([AresTgW]::GetForegroundWindow() -ne $h) { if ($old) { Set-Clipboard -Value $old }; Write-Output 'NOFOCUS'; exit }
 $w = New-Object -ComObject WScript.Shell
 $w.SendKeys('^v'); Start-Sleep -Milliseconds 400
-if ([AresTg]::GetForegroundWindow() -ne $h) { if ($old) { Set-Clipboard -Value $old }; Write-Output 'NOFOCUS'; exit }
+if ([AresTgW]::GetForegroundWindow() -ne $h) { if ($old) { Set-Clipboard -Value $old }; Write-Output 'NOFOCUS'; exit }
 $w.SendKeys('{ENTER}'); Start-Sleep -Milliseconds 400
 if ($old) { Set-Clipboard -Value $old }
 Write-Output 'OK'`;
 // Telegram Desktop oynasini (chat ochilgan holda) ekranda oldinga chiqarish — hech narsa yozmaydi
-const TG_FRONT_PS = `
-Add-Type @'
-using System; using System.Runtime.InteropServices;
-public class AresTgF {
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
-}
-'@
-$pr = $null
-foreach ($i in 1..10) { $pr = Get-Process Telegram -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($pr) { break }; Start-Sleep -Milliseconds 500 }
-if (-not $pr) { Write-Output 'NOWIN'; exit }
-$h = $pr.MainWindowHandle
-foreach ($i in 1..6) {
-  if ([AresTgF]::IsIconic($h)) { [AresTgF]::ShowWindow($h, 9) | Out-Null } else { [AresTgF]::ShowWindow($h, 5) | Out-Null }
-  [AresTgF]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [AresTgF]::SetForegroundWindow($h) | Out-Null; [AresTgF]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
-  Start-Sleep -Milliseconds 300
-  if ([AresTgF]::GetForegroundWindow() -eq $h) { Write-Output 'OK'; exit }
-}
-Write-Output 'NOFOCUS'`;
+const TG_FRONT_PS = TG_WIN_CS + `
+$h = [IntPtr]::Zero
+foreach ($i in 1..10) { $h = [AresTgW]::Find(); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 500 }
+if ($h -eq [IntPtr]::Zero) { Write-Output 'NOWIN'; exit }
+if ([AresTgW]::Front($h)) { Write-Output 'OK' } else { Write-Output 'NOFOCUS' }`;
 // ---------------------------------------------------------------- Microsoft Word: ochib, ko'z oldida yozish
 const WORD_PS = `
 $ErrorActionPreference = 'Stop'
@@ -966,7 +976,7 @@ const actions = {
       if (kf) p = kf;
       if (blocked(p)) throw new Error("Dastur/skript fayllari ochilmaydi");
       if (!fs.existsSync(p)) throw new Error(`Topilmadi: ${p}`);
-      if (fs.statSync(p).isDirectory()) await (WIN ? run("explorer.exe", [p]) : openWithDefault(p));
+      if (fs.statSync(p).isDirectory()) await (WIN ? run("explorer.exe", [p], false, false) : openWithDefault(p));
       else await openWithDefault(p);
       return { opened: p };
     }
