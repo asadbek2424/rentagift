@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.5.2";
+const VERSION = "1.5.3";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1290,6 +1290,28 @@ const fileActions = {
   },
 };
 
+
+// ---------------------------------------------------------------- quvvat (o'chirish/qayta yoqish/uyqu) 1.5.3
+const powerActions = {
+  async power({ action, delay }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const a = String(action || "shutdown").toLowerCase();
+    const sec = Math.max(0, Math.min(3600, Number(delay) || 0));
+    const titles = { shutdown: "o'chirilmoqda", restart: "qayta yoqilmoqda", sleep: "uyqu rejimiga o'tmoqda", logoff: "hisobdan chiqmoqda", cancel: "bekor qilindi" };
+    if (!titles[a]) throw new Error("action: shutdown | restart | sleep | logoff | cancel");
+    if (DRY) return { action: a, delay: sec, dry: true };
+    log(`⏻ Kompyuter ${titles[a]}${sec ? ` (${sec} s dan keyin)` : ""}…`);
+    if (a === "cancel") await run("shutdown.exe", ["/a"], false, true).catch(() => {});
+    else if (a === "logoff") await run("shutdown.exe", ["/l"], false, true);
+    else if (a === "sleep") {
+      // uyquga: avval kutilayotgan o'chirishni bekor qilib, so'ng uxlatamiz (hibernate emas)
+      await run("shutdown.exe", ["/a"], false, true).catch(() => {});
+      await run("rundll32.exe", ["powrprof.dll,SetSuspendState", "0,1,0"], false, true);
+    } else await run("shutdown.exe", [a === "restart" ? "/r" : "/s", "/t", String(sec), "/c", "ARES"], false, true);
+    return { action: a, delay: sec, note: a === "shutdown" && !sec ? "Kompyuter hoziroq o'chadi" : titles[a] };
+  },
+};
+
 let conf = null;
 const actions = {
   async info() {
@@ -1371,7 +1393,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions);
+Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";

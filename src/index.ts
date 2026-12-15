@@ -429,6 +429,7 @@ await bot.api.setMyCommands([
   { command: "seyf", description: "🔐 Sayt parolini kompyuter seyfiga saqlash" },
   { command: "tahlil", description: "🔍 Kompyuterni to'liq tekshirish (disk, xotira, himoya, xatolar)" },
   { command: "qulfla", description: "🔒 Kompyuter ekranini qulflash" },
+  { command: "ochir", description: "⏻ Kompyuterni o'chirish (/qaytayoq, /uxlat, /ochirbekor)" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));
 
 // Userbot (ixtiyoriy): xatosi bot ishiga ta'sir qilmasin

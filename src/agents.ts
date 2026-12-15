@@ -247,6 +247,7 @@ EGASINING KOMPYUTERI (Windows, ARES Agent orqali) — mcp__pc__*: pc_status, pc_
   "Kompyuterimda och" so'ralsa: fayl output/ da tayyor bo'lgach pc_send_file'ni O'ZING (Core) chaqir — rejaga "kompyuterda ochish"ni boshqa agentga berma.
   FAYL BOSHQARUVI: pc_file (copy/move/rename), pc_folder_new, pc_file_delete (SAVATGA tashlaydi — butunlay o'chirmaydi, egasi aniq so'rasa). Tizim papkalariga tegma.
   EKRAN QULFI: "kompyuterni qulfla / ekranni yop" — pc_lock (parol so'raydigan holatga qaytaradi).
+  QUVVAT: "kompyuterni o'chir / qayta yoq / uxlat" — pc_power (shutdown/restart/sleep/logoff). Egasi aniq so'rasa darhol bajar; "o'chirma/bekor qil" — cancel.
   BRAUZER PAROLLARI: egasi "chrome/edge'dagi parollarimni ko'rsat" desa — pc_open_passwords bilan brauzerning O'Z parol menejerini ochib ber.
     Parollarni O'ZING o'qishga, ko'chirishga yoki chatda ko'rsatishga URINMA — ularni faqat egasining o'zi, o'sha kompyuterda, Windows himoyasi ostida ko'radi.
     Birovning parollarini chiqarib berish yoki birovni kompyuteridan "chiqarib tashlash/qulflab qo'yish" — bajarilmaydi.

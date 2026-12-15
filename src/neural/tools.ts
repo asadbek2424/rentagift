@@ -183,6 +183,7 @@ const PC: [string, string, string, string][] = [
   ["pc_folder_new", "Papka", "Yangi papka yaratish", "foydalanuvchi papkalarida"],
   ["pc_lock", "Qulflash", "Ekranni qulflash (parol so'raydigan holatga)", "hech kimni tashqarida qoldirmaydi"],
   ["pc_open_passwords", "Parollar", "Brauzer parol menejerini ochish", "parollar o'qilmaydi/uzatilmaydi; Windows himoyasi"],
+  ["pc_power", "Quvvat", "O'chirish / qayta yoqish / uyqu / chiqish", "egasi aniq so'raganida"],
 ];
 const STICKERS: [string, string, string][] = [
   ["sticker_overview", "Holat", "Stikerlar, paketlar va havolalar"],

@@ -158,3 +158,12 @@ export async function pcFileDelete(path: string, device?: string | null) {
   void emitEvent("task_done", "pc", "core", `🗑 Savatga: ${r.deleted}`, undefined, "agent:pc", { status: "ok" });
   return { ...r, device: pcTargetName(device) ?? "" };
 }
+
+// ---------------------------------------------------------------- quvvat (agent 1.5.3+)
+export type PowerAction = "shutdown" | "restart" | "sleep" | "logoff" | "cancel";
+export async function pcPower(action: PowerAction, delay: number, device?: string | null) {
+  needAgent("1.5.3", "kompyuterni o'chirish/qayta yoqish", device);
+  const r = await pcCommand<{ action: string; delay: number; note: string }>("power", { action, delay }, 20_000, device);
+  void emitEvent("task_done", "pc", "core", `⏻ «${pcTargetName(device) ?? ""}» ${action}`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}

@@ -13,7 +13,7 @@ import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
 import { audit } from "../security/audit.js";
 import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice } from "./hub.js";
 import { newPairCode, renameDevice, revokeDevice } from "./store.js";
-import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock } from "./actions.js";
+import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock, pcPower, type PowerAction } from "./actions.js";
 import { FIX_KINDS, pcAnalyze, pcFix, summaryText, type FixKind } from "./diag.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
@@ -221,6 +221,23 @@ export function registerPcOwner(bot: Bot) {
       await ctx.reply(`🛠 ${FIX_KINDS[kind].split(" (")[0]}: ${e?.message ?? e}`);
     }
   });
+
+  // /ochir [kompyuter] — o'chirish; /qaytayoq — qayta yoqish; /uxlat — uyqu; /ochirbekor — bekor
+  const powerCmd = (names: string[], action: PowerAction, verb: string) =>
+    bot.command(names, async (ctx) => {
+      const { device } = splitDevice(String(ctx.match ?? ""));
+      try {
+        const r = await pcPower(action, 0, device);
+        audit("pc", `Kompyuter: ${verb}`, { target: r.device, decision: "telegram" });
+        await ctx.reply(`⏻ ${esc(r.device || "Kompyuter")}: ${verb}.`);
+      } catch (e: any) {
+        await ctx.reply(`⏻ ${esc(String(e?.message ?? e))}`);
+      }
+    });
+  powerCmd(["ochir", "shutdown"], "shutdown", "o'chirilmoqda");
+  powerCmd(["qaytayoq", "restart"], "restart", "qayta yoqilmoqda");
+  powerCmd(["uxlat", "sleep"], "sleep", "uyqu rejimiga o'tmoqda");
+  powerCmd(["ochirbekor", "cancel"], "cancel", "o'chirish bekor qilindi");
 
   bot.command(["qulfla", "lock"], async (ctx) => {
     const { device } = splitDevice(String(ctx.match ?? ""));

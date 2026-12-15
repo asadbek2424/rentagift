@@ -8,7 +8,7 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, type BrowserSnap } from "../pc/actions.js";
 import { recentChat, sendAsOwner, showChatOnPc, type ChatLine } from "../pc/tgsend.js";
 import { untrusted } from "../security.js";
 import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, type FixKind } from "../pc/diag.js";
@@ -381,6 +381,21 @@ export function createPcServer(workspace: string) {
           try {
             const r = await pcFolderNew(path ?? "desktop", name ?? "Yangi papka", device);
             return ok(`📁 Papka yaratildi${r.device ? ` («${r.device}»)` : ""}: ${r.created}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_power",
+        "Egasining kompyuterini boshqarish: shutdown — o'chirish, restart — qayta yoqish, sleep — uyqu, logoff — hisobdan chiqish, cancel — kutilayotgan o'chirishni bekor qilish. " +
+          "\"kompyuterni o'chir\", \"o'chir\", \"qayta yoq\", \"uxlat\" — shu. Egasi aniq so'raganidagina bajar. delay — necha soniyadan keyin (standart 0 — hoziroq).",
+        { action: z.enum(["shutdown", "restart", "sleep", "logoff", "cancel"]), delay: z.number().int().min(0).max(3600).optional(), device: DEV },
+        async ({ action, delay, device }) => {
+          try {
+            const r = await pcPower(action, delay ?? 0, device);
+            const uz = { shutdown: "⏻ O'chirilmoqda", restart: "🔄 Qayta yoqilmoqda", sleep: "🌙 Uyqu rejimiga o'tmoqda", logoff: "🚪 Hisobdan chiqilmoqda", cancel: "✖️ O'chirish bekor qilindi" };
+            return ok(`${uz[action]}${r.device ? ` («${r.device}»)` : ""}${r.delay ? ` — ${r.delay} s dan keyin` : ""}.`);
           } catch (e) {
             return fail(e);
           }
