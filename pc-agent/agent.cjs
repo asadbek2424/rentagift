@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.3";
+const VERSION = "1.6.4";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -406,11 +406,25 @@ function run(cmd, args, verbatim = false, hide = true) {
 const openWithDefault = (target) => (WIN ? run("rundll32.exe", ["url.dll,FileProtocolHandler", target], false, false) : run("xdg-open", [target]));
 
 let folderCache = null;
+// PowerShell xatosi ba'zan CLIXML (XML) ko'rinishida keladi — undan o'qiladigan matnni ajratamiz
+function cleanPsErr(s) {
+  s = String(s || "");
+  if (/CLIXML|<Objs/.test(s)) {
+    const parts = [...s.matchAll(/<S\s+S="Error">([\s\S]*?)<\/S>/g)].map((m) => m[1]);
+    s = (parts.join(" ") || s)
+      .replace(/_x000D_|_x000A_/g, " ")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  return s.slice(0, 300) || "PowerShell xatosi";
+}
 function psRun(script, env = {}, timeout = 25000) {
   return new Promise((resolve, reject) => {
     const enc = Buffer.from(script, "utf16le").toString("base64");
-    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], { windowsHide: true, timeout, env: { ...process.env, ...env } }, (err, out, errOut) =>
-      err ? reject(new Error((errOut || err.message).toString().slice(0, 300))) : resolve(String(out).trim())
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text", "-EncodedCommand", enc], { windowsHide: true, timeout, env: { ...process.env, ...env } }, (err, out, errOut) =>
+      err ? reject(new Error(cleanPsErr(errOut || err.message))) : resolve(String(out).trim())
     );
   });
 }
