@@ -38,6 +38,9 @@ jobs:
           # kompyuter tahlili haqiqiy Windows'da ishlashini tekshirish (buzilgan skript chiqarilmaydi)
           .\ares-agent.exe --selftest-analyze
           if ($LASTEXITCODE -ne 0) { throw "tahlil skripti ishlamadi" }
+          # VERSION (agent) va AGENT_LATEST (server) bir xil bo'lsin — aks holda server yangilanishni so'ramaydi
+          node -e "const fs=require('fs');const v=fs.readFileSync('pc-agent/agent.cjs','utf8').match(/VERSION = \"([^\"]+)\"/)[1];const l=fs.readFileSync('src/pc/hub.ts','utf8').match(/AGENT_LATEST = \"([^\"]+)\"/)[1];if(v!==l){console.error('VERSION='+v+' != AGENT_LATEST='+l);process.exit(1)}console.log('version sync ok: '+v)"
+          if ($LASTEXITCODE -ne 0) { throw "VERSION va AGENT_LATEST mos emas" }
 
       - uses: actions/upload-artifact@v4
         with:

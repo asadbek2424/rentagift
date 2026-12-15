@@ -118,8 +118,25 @@ export function pcDevices() {
 
 /** Kompyuterga buyruq yuborib natijani kutish */
 /** Eng yangi agent versiyasi (pc-agent/agent.cjs VERSION bilan bir xil bo'lsin) */
-export const AGENT_LATEST = "1.5.1";
+export const AGENT_LATEST = "1.5.3";
 const verNum = (v: string) => v.split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+
+const lastUpdateAsk = new Map<number, number>();
+/** Eski agentni darhol yangilashga undaydi (foydalanuvchi yangi funksiyani chaqirganda). Online va AGENT_LATEST'dan past bo'lsa — true. */
+export function requestAgentUpdate(device?: string | null): { updating: boolean; from?: string } {
+  let c: Conn;
+  try {
+    c = pick(device);
+  } catch {
+    return { updating: false };
+  }
+  const v = String(c.info?.agent ?? "0");
+  if (verNum(v) < verNum("1.3.0") || verNum(v) >= verNum(AGENT_LATEST)) return { updating: false };
+  if (Date.now() - (lastUpdateAsk.get(c.device.id) ?? 0) < 60_000) return { updating: true, from: v };
+  lastUpdateAsk.set(c.device.id, Date.now());
+  if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ type: "cmd", id: `up${Date.now().toString(36)}`, action: "update", args: {} }));
+  return { updating: true, from: v };
+}
 
 export function pcCommand<T = any>(action: string, args: Record<string, unknown> = {}, timeoutMs = 30_000, device?: string | null): Promise<T> {
   let c: Conn;

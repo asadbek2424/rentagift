@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { emitEvent } from "../events.js";
 import { isBlockedFile, isSafeUrl, resolveApp } from "./apps.js";
-import { offerFile, pcCommand, pcInfo, pcTargetName } from "./hub.js";
+import { offerFile, pcCommand, pcInfo, pcTargetName, requestAgentUpdate, AGENT_LATEST } from "./hub.js";
 
 export type Opened = { kind: "app" | "url" | "file"; target: string; label: string; device?: string };
 
@@ -84,8 +84,15 @@ export async function pcBrowser<T = BrowserSnap>(action: string, args: Record<st
 export const VAULT_MIN_AGENT = "1.4.0";
 function needAgent(min: string, what: string, device?: string | null) {
   const info = pcInfo(device);
-  if (info && verNum(info.agent) < verNum(min))
-    throw new Error(`Kompyuterdagi ARES Agent eski (${String(info.agent ?? "?")}) — ${what} uchun ${min}+ kerak. /kompyuter → ⚙️ Kompyuterlar → «⬆️ Agentni yangilash».`);
+  if (info && verNum(info.agent) < verNum(min)) {
+    // Online agent eski bo'lsa — o'sha zahoti yangilanishni boshlaymiz
+    const up = verNum(info.agent) < verNum(AGENT_LATEST) ? requestAgentUpdate(device) : { updating: false };
+    throw new Error(
+      up.updating
+        ? `Kompyuterdagi ARES Agent eski (${String(info.agent ?? "?")}) — «${what}» uchun ${min}+ kerak. Hoziroq avtomatik yangilanmoqda — ~1 daqiqadan keyin qayta urinib ko'ring.`
+        : `Kompyuterdagi ARES Agent eski (${String(info.agent ?? "?")}) — «${what}» uchun ${min}+ kerak. /kompyuter → ⚙️ Kompyuterlar → «⬆️ Agentni yangilash».`
+    );
+  }
 }
 /** Parolni faqat kompyuterdagi seyfga uzatadi (serverda saqlanmaydi, log qilinmaydi) */
 export async function pcVaultSet(site: string, user: string, pass: string, device?: string | null) {
