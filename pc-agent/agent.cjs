@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.4.0";
+const VERSION = "1.4.1";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -73,7 +73,7 @@ function singleInstance() {
       } catch {}
     }
   } catch {}
-  fs.writeFileSync(LOCK, JSON.stringify({ pid: process.pid, boot: BOOT }));
+  fs.writeFileSync(LOCK, JSON.stringify({ pid: process.pid, boot: BOOT, version: VERSION }));
   process.on("exit", () => {
     try {
       if (JSON.parse(fs.readFileSync(LOCK, "utf8")).pid === process.pid) fs.unlinkSync(LOCK);
@@ -187,10 +187,24 @@ function regDel() {
     execFileSync("reg.exe", ["delete", RUN_KEY, "/v", RUN_NAME, "/f"], { stdio: "ignore", windowsHide: true });
   } catch {}
 }
+/** Boshqa exe'ning versiyasi (o'qib bo'lmasa — "0") */
+function exeVersion(file) {
+  try {
+    const m = execFileSync(file, ["--version"], { timeout: 20000, windowsHide: true }).toString().match(/(\d+\.\d+\.\d+)/);
+    return m ? m[1] : "0";
+  } catch {
+    return "0";
+  }
+}
+const verN = (v) => String(v || "0").split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
 function installCopy() {
   const dst = autoExe();
   fs.mkdirSync(path.dirname(dst), { recursive: true });
-  if (path.resolve(dst).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) fs.copyFileSync(process.execPath, dst);
+  if (path.resolve(dst).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) {
+    // eski yuklab olingan faylni ochganda — yangiroq (o'zi yangilangan) nusxani eskisi bilan almashtirmaymiz
+    if (fs.existsSync(dst) && verN(exeVersion(dst)) >= verN(VERSION)) return dst;
+    fs.copyFileSync(process.execPath, dst);
+  }
   return dst;
 }
 
@@ -224,8 +238,9 @@ async function offerAutostart() {
     // yangi versiya Yuklanmalar'dan ochilsa — avtomatik nusxani ham yangilaymiz
     try {
       if (path.resolve(autoExe()).toLowerCase() !== path.resolve(process.execPath).toLowerCase()) {
+        const before = exeVersion(autoExe());
         installCopy();
-        log(`Avtomatik ishga tushadigan nusxa yangilandi (${VERSION}).`);
+        if (verN(before) < verN(VERSION)) log(`Avtomatik ishga tushadigan nusxa yangilandi (${VERSION}).`);
       }
     } catch (e) {
       log("Nusxani yangilab bo'lmadi:", e.message);
@@ -1026,6 +1041,16 @@ async function main() {
   }
   const other = singleInstance();
   if (other) {
+    // orqa fondagi agent shu yoki yangiroq versiyada — uni to'xtatmaymiz (aks holda ARES bir zum uziladi)
+    let lv = "0";
+    try {
+      lv = JSON.parse(fs.readFileSync(LOCK, "utf8")).version || "0";
+    } catch {}
+    if (verN(lv) >= verN(VERSION) && !ARGS.includes("--restart")) {
+      console.log(`\n  ✓ ARES Agent ${lv} allaqachon orqa fonda ishlayapti — hech narsa qilish shart emas.\n    Bu oynani yopishingiz mumkin. (Majburan qayta ishga tushirish: ares-agent.exe --restart)\n`);
+      await sleep(8000);
+      process.exit(0);
+    }
     const a = (await ask("  ARES Agent allaqachon ishlayapti (orqa fonda). Uni to'xtatib, shu versiyani ishga tushiraymi? [H/y]: ")).toLowerCase();
     if (a && !["h", "ha", "y", "yes", "д", "да"].includes(a)) process.exit(0);
     try {
