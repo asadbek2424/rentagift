@@ -49,6 +49,10 @@ export function Header() {
             <Icon path={IC.clapper} size={18} />
             Studio{(tgStudio?.awaiting ?? 0) > 0 ? <b className="count">{tgStudio!.awaiting}</b> : null}
           </button>
+          <button className="tab studio-tab stickers-tab" onClick={() => (location.hash = "#stickers")} title="Sticker Studio — animatsiyali stikerlar">
+            <Icon path={IC.smile} size={18} />
+            Stiker
+          </button>
         </ControlBar>
       </div>
       <div className="stats">

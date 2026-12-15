@@ -1,0 +1,107 @@
+/**
+ * STICKER STUDIO ma'lumotlari (PostgreSQL). Stiker fayli kichik (TGS ≤ 64 KB, WEBM ≤ 256 KB) — shuning uchun
+ * to'g'ridan-to'g'ri bazada (bytea) saqlanadi: Railway qayta ishga tushsa ham hech narsa yo'qolmaydi.
+ */
+import { sql } from "../db.js";
+
+export type StickerKind = "tgs" | "webm";
+export type StickerStatus = "queued" | "working" | "ready" | "failed";
+
+export type StickerRow = {
+  id: number;
+  kind: StickerKind;
+  prompt: string;
+  preset: string | null;
+  emoji: string;
+  title: string;
+  status: StickerStatus;
+  error: string | null;
+  size: number | null;
+  in_pack: boolean;
+  file_id: string | null;
+  source: string;
+  created_at: Date;
+  updated_at: Date;
+};
+
+export const LITE = `id, kind, prompt, preset, emoji, title, status, error, size, in_pack, file_id, source, created_at, updated_at`;
+
+export async function migrateStickers() {
+  await sql(`
+    CREATE TABLE IF NOT EXISTS stickers (
+      id          SERIAL PRIMARY KEY,
+      kind        TEXT NOT NULL,
+      prompt      TEXT NOT NULL DEFAULT '',
+      preset      TEXT,
+      emoji       TEXT NOT NULL DEFAULT '✨',
+      title       TEXT NOT NULL DEFAULT '',
+      status      TEXT NOT NULL DEFAULT 'queued',
+      error       TEXT,
+      data        BYTEA,
+      src         BYTEA,
+      size        INT,
+      in_pack     BOOLEAN NOT NULL DEFAULT false,
+      file_id     TEXT,
+      source      TEXT NOT NULL DEFAULT 'site',
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS stickers_created ON stickers (created_at DESC);
+  `);
+}
+
+export async function createSticker(o: { kind: StickerKind; prompt: string; preset?: string | null; emoji?: string; src?: Buffer | null; source: string }) {
+  const [r] = await sql<StickerRow>(
+    `INSERT INTO stickers (kind, prompt, preset, emoji, src, source) VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${LITE}`,
+    [o.kind, o.prompt.slice(0, 1000), o.preset ?? null, o.emoji || "✨", o.src ?? null, o.source]
+  );
+  return r;
+}
+
+export async function getSticker(id: number): Promise<StickerRow | null> {
+  const [r] = await sql<StickerRow>(`SELECT ${LITE} FROM stickers WHERE id=$1`, [id]);
+  return r ?? null;
+}
+
+export async function stickerData(id: number, col: "data" | "src" = "data"): Promise<Buffer | null> {
+  const [r] = await sql(`SELECT ${col} AS b FROM stickers WHERE id=$1`, [id]);
+  return r?.b ?? null;
+}
+
+type Patch = Partial<Pick<StickerRow, "status" | "error" | "size" | "in_pack" | "file_id" | "emoji" | "title">> & { data?: Buffer | null };
+
+export async function updateSticker(id: number, v: Patch) {
+  const keys = Object.keys(v).filter((k) => (v as any)[k] !== undefined);
+  if (!keys.length) return;
+  const sets = keys.map((k, i) => `${k}=$${i + 2}`).join(", ");
+  await sql(`UPDATE stickers SET ${sets}, updated_at=now() WHERE id=$1`, [id, ...keys.map((k) => (v as any)[k])]);
+}
+
+export async function deleteSticker(id: number) {
+  await sql(`DELETE FROM stickers WHERE id=$1`, [id]);
+}
+
+export async function listStickers(limit = 60): Promise<StickerRow[]> {
+  return sql<StickerRow>(`SELECT ${LITE} FROM stickers ORDER BY id DESC LIMIT $1`, [limit]);
+}
+
+export type StickerStats = { total: number; working: number; ready: number; failed: number; in_pack: number; today: number };
+
+export async function stickerStats(): Promise<StickerStats> {
+  const [r] = await sql(
+    `SELECT count(*)::int AS total,
+            count(*) FILTER (WHERE status IN ('queued','working'))::int AS working,
+            count(*) FILTER (WHERE status='ready')::int AS ready,
+            count(*) FILTER (WHERE status='failed')::int AS failed,
+            count(*) FILTER (WHERE in_pack)::int AS in_pack,
+            count(*) FILTER (WHERE created_at > now() - interval '24 hours')::int AS today
+       FROM stickers`
+  );
+  return r as StickerStats;
+}
+
+/** Qayta ishga tushganda yarim qolgan ishlar navbatga qaytadi */
+export async function pendingStickers(): Promise<number[]> {
+  await sql(`UPDATE stickers SET status='queued' WHERE status='working'`);
+  return (await sql<{ id: number }>(`SELECT id FROM stickers WHERE status='queued' ORDER BY id`)).map((r) => r.id);
+}

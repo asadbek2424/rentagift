@@ -117,7 +117,13 @@ export type Snapshot = {
   recent: AresEvent[];
   /** STICK WAR VIDEO STUDIO */
   studio?: StudioSnap;
+  /** STICKER STUDIO */
+  stickers?: StickerSnap;
 };
+
+export type StickerSnap = { total: number; working: number; ready: number; failed: number; in_pack: number; today: number };
+/** Sticker jonli bosqichi (WebSocket "stickers") */
+export type StickerLive = { id: number; status: string; step: string | null; at: number };
 
 export type StudioSnap = {
   total: number;
@@ -232,6 +238,10 @@ type State = {
   studio: { tab: string; id: number | null } | null;
   studioLive: Record<number, StudioLive>;
   studioTick: number;
+  /** Sticker Studio sahifasi (#stickers) */
+  stickersOpen: boolean;
+  stickerLive: Record<number, StickerLive>;
+  stickerTick: number;
   /** NEURAL ENERGY NETWORK: agent tool'lari va ularning jonli signali */
   tools: ToolInfo[];
   /** tool kaliti → oxirgi signal (performance.now) */
@@ -282,6 +292,9 @@ let state: State = {
   studio: null,
   studioLive: {},
   studioTick: 0,
+  stickersOpen: false,
+  stickerLive: {},
+  stickerTick: 0,
   tools: [],
   toolFx: {},
   selectedTool: null,

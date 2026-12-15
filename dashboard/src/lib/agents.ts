@@ -1,7 +1,7 @@
 import { spherePoint } from "../scene/layout";
 
 /** Shar sirtidagi agentlar soni (yadrosiz) — Fibonacci tarqatish uchun */
-const AGENT_COUNT = 16;
+const AGENT_COUNT = 17;
 
 export type AgentId =
   | "core"
@@ -14,6 +14,7 @@ export type AgentId =
   | "security"
   | "memory"
   | "studio"
+  | "stickers"
   | "planner"
   | "critic"
   | "ops"
@@ -153,7 +154,21 @@ export const AGENTS: AgentDef[] = [
     size: 1.05,
     functions: ["Tahlil", "Janglar", "Montaj", "Ovoz", "Thumbnail", "YouTube"],
     icon: "M4 6h16v12H4zM4 9h16M4 15h16M8 6v3M12 6v3M16 6v3M8 15v3M12 15v3M16 15v3M10.5 10.8v2.4l2.2-1.2z",
-  },  {
+  },
+  {
+    id: "stickers",
+    name: "Sticker Studio",
+    kicker: "STICKER AGENT",
+    subtitle: "Animatsiyali Telegram stikerlari",
+    color: "#ff6fd8",
+    glow: "#ff5bd0",
+    spawn: true,
+    position: spherePoint(16, AGENT_COUNT),
+    size: 0.95,
+    functions: ["Matndan", "Rasmdan", "Animatsiya", "Paket"],
+    icon: "M5 4h10l4 4v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v4h4M8.5 11.5h.01M13.5 11.5h.01M8 15c1.2 1.3 4.8 1.3 6 0",
+  },
+  {
     id: "planner",
     name: "Planner AI",
     kicker: "PLANNER AGENT",

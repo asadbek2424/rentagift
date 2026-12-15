@@ -1466,3 +1466,44 @@ button.stat:hover { border-color: var(--line-2); }
 @media (max-width: 600px) {
   .hud.cosmos .cosmos-bar { top: 72px; }
 }
+
+/* ===================== STICKER STUDIO (#stickers) ===================== */
+.controls button.studio-tab.stickers-tab { border-color: #ff6fd8; background: linear-gradient(180deg, rgba(70, 10, 58, 0.75), rgba(28, 4, 24, 0.85));
+  box-shadow: 0 0 18px -3px rgba(255, 91, 208, 0.85), inset 0 0 14px -5px rgba(255, 91, 208, 0.9); }
+.controls button.studio-tab.stickers-tab svg { color: #ff8fe0; }
+.controls button.studio-tab.stickers-tab:hover:not(:disabled) { border-color: #ffb3ec; box-shadow: 0 0 24px -2px rgba(255, 91, 208, 1), inset 0 0 16px -4px rgba(255, 140, 225, 1); }
+.studio-open.stickers-open { color: #2a0622; background: linear-gradient(180deg, #ff9be6, #e04bbd); box-shadow: 0 0 18px -2px rgba(255, 91, 208, 0.9); }
+.stk { --gold: #ff6fd8; --gold-2: #ffc2ef; }
+.stk-logo { background: linear-gradient(180deg, rgba(255, 111, 216, 0.35), rgba(120, 20, 100, 0.35)) !important; }
+.stk-note { font-size: 12px; line-height: 1.5; margin: 10px 6px 0; }
+.stk-pack { margin: 6px 0 0; text-decoration: none; }
+.stk-stats { grid-template-columns: repeat(6, 1fr); }
+.stk-forms { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.stk-input { width: 100%; box-sizing: border-box; padding: 9px 11px; border-radius: 10px; background: rgba(10, 16, 34, 0.9); color: var(--text);
+  border: 1px solid var(--line-2); font: 13px var(--sans); resize: vertical; }
+.stk-emoji { width: 150px; flex: none; }
+.stk-tip { font-size: 12px; margin: 0; }
+.stk-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.stk-chip { padding: 6px 10px; border-radius: 99px; cursor: pointer; font: 600 12px var(--sans); color: var(--muted);
+  background: rgba(150, 190, 255, 0.06); border: 1px solid var(--line); }
+.stk-chip.on { color: #fff; border-color: #ff6fd8; background: rgba(255, 111, 216, 0.18); box-shadow: 0 0 12px -4px rgba(255, 91, 208, 0.9); }
+.stk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.stk-item { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px; background: rgba(8, 12, 26, 0.7); border: 1px solid var(--line); }
+.stk-item.failed { border-color: rgba(255, 90, 90, 0.35); }
+.stk-anim, .stk-ph { width: 100%; aspect-ratio: 1; border-radius: 10px; display: grid; place-items: center; font-size: 34px; object-fit: contain;
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.04) 0 25%, transparent 0 50%) 0 0 / 22px 22px; }
+.stk-anim svg { width: 100% !important; height: 100% !important; }
+.stk-spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 111, 216, 0.25); border-top-color: #ff6fd8; animation: stk-rot 0.9s linear infinite; }
+@keyframes stk-rot { to { transform: rotate(360deg); } }
+.stk-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.stk-meta b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stk-meta small { color: var(--muted); font-size: 11.5px; }
+.stk-meta .sw-pill { align-self: flex-start; }
+.stk-step { color: #ffb3ec !important; }
+.stk-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.stk-btns .sw-btn { padding: 6px 9px; font-size: 12px; }
+@media (max-width: 900px) {
+  .stk-forms { grid-template-columns: 1fr; }
+  .stk-stats { grid-template-columns: repeat(3, 1fr); }
+  .stk.sw { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+}

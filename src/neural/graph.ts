@@ -14,7 +14,7 @@ import { sql, kvGet, kvSet } from "../db.js";
 import { bus } from "../events.js";
 
 export const TAU_SEC = 7 * 24 * 3600;
-export type GNodeType = "core" | "agent" | "tool" | "contact" | "group" | "memory" | "project" | "task" | "video" | "file" | "domain" | "service";
+export type GNodeType = "core" | "agent" | "tool" | "contact" | "group" | "memory" | "project" | "task" | "video" | "sticker" | "file" | "domain" | "service";
 export type GNode = { id: string; type: GNodeType; label: string; parent: string | null; born_at: string; last_at: string; hits: number };
 export type GEdge = { src: string; dst: string; kind: string; weight: number; hits: number; born_at: string; last_at: string };
 export type NodeDef = { id: string; type: GNodeType; label: string; parent: string | null };
@@ -64,6 +64,7 @@ const DEFAULT_PARENT: Partial<Record<GNodeType, string>> = {
   project: "core",
   task: "agent:secretary",
   video: "agent:studio",
+  sticker: "agent:stickers",
   file: "core",
   domain: "agent:research",
 };
@@ -86,6 +87,7 @@ const AGENT_LABEL: Record<string, string> = {
   security: "Security AI",
   memory: "Memory AI",
   studio: "Stick War Video Studio",
+  stickers: "Sticker Studio",
 };
 export const agentNode = (a: string) => (a === "core" ? "core" : `agent:${a}`);
 export const agentDef = (a: string): NodeDef => ({ id: agentNode(a), type: a === "core" ? "core" : "agent", label: AGENT_LABEL[a] ?? a, parent: a === "core" ? null : "core" });
@@ -316,7 +318,7 @@ export async function graphDigest(todaySql: string): Promise<string> {
     `SELECT a.label AS a, b.label AS b, e.hits FROM graph_edges e JOIN graph_nodes a ON a.id=e.src JOIN graph_nodes b ON b.id=e.dst
       WHERE e.last_at > ${todaySql} ORDER BY e.weight DESC LIMIT 3`
   );
-  const TYPE_UZ: Record<string, string> = { contact: "kontakt", group: "guruh", memory: "xotira", project: "loyiha", task: "vazifa", video: "video", file: "fayl", domain: "sayt", tool: "tool", service: "xizmat", agent: "agent" };
+  const TYPE_UZ: Record<string, string> = { contact: "kontakt", group: "guruh", memory: "xotira", project: "loyiha", task: "vazifa", video: "video", sticker: "stiker", file: "fayl", domain: "sayt", tool: "tool", service: "xizmat", agent: "agent" };
   const esc = (s: string) => s.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]!);
   return (
     `\n\n🌌 <b>Neural tarmoq</b>: ${t.nodes} tugun · ${t.edges} bog'lanish\n` +

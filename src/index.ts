@@ -45,6 +45,7 @@ import { migrateMail, startMail, registerMailCommands } from "./mail/mail.js";
 import { migrateVoice, voiceEnabled, voiceText } from "./jarvis/voice.js";
 import { migrateAbuse, registerAbuseCommands } from "./jarvis/abuse.js";
 import { migrateStudioModule, registerStudioEarly, registerStudioOwner, startStudio } from "./studio/index.js";
+import { migrateStickersModule, registerStickersOwner, startStickers } from "./stickers/index.js";
 import { migrateNeural } from "./neural/model.js";
 import { registerNeuralApi } from "./neural/api.js";
 import { startNeuralCleanup } from "./neural/runtime.js";
@@ -78,6 +79,7 @@ await migrateMail();
 await migrateVoice();
 await migrateAbuse();
 await migrateStudioModule();
+await migrateStickersModule();
 await migrateNeural();
 await migrateTools();
 await migrateChat();
@@ -176,6 +178,8 @@ registerMailCommands(bot);
 registerAbuseCommands(bot);
 registerStudioOwner(bot); // /studio, tasdiq tugmalari, botga yuborilgan gameplay
 startStudio();
+registerStickersOwner(bot); // /stiker: matndan animatsiya, rasmdan video stiker, paket
+startStickers();
 
 bot.command("start", (ctx) =>
   ctx.reply(
@@ -404,6 +408,7 @@ await bot.api.setMyCommands([
   { command: "new", description: "Yangi suhbat" },
   { command: "stop", description: "To'xtatish" },
   { command: "studio", description: "🎬 Stick War Video Studio" },
+  { command: "stiker", description: "🎨 Animatsiyali stiker yasash" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));
 
 // Userbot (ixtiyoriy): xatosi bot ishiga ta'sir qilmasin

@@ -363,6 +363,10 @@ export function startServer() {
   });
 
   // STICK WAR STUDIO: jonli progress (bazaga yozilmaydi)
+  bus.on("stickers", (ev: unknown) => {
+    const msg = JSON.stringify({ type: "stickers", event: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
   bus.on("studio", (ev: unknown) => {
     const msg = JSON.stringify({ type: "studio", event: ev });
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);

@@ -118,6 +118,10 @@ export function useAres() {
           const ev = data.event as Omit<StudioLive, "at">;
           setState((s) => ({ studioLive: { ...s.studioLive, [ev.id]: { ...ev, at: Date.now() } } }));
         }
+        if (data.type === "stickers") {
+          const ev = data.event as { id: number; status: string; step: string | null };
+          setState((s) => ({ stickerLive: { ...s.stickerLive, [ev.id]: { ...ev, at: Date.now() } }, stickerTick: ev.status === "working" ? s.stickerTick : s.stickerTick + 1 }));
+        }
         if (data.type === "event") {
           const ev = data.event as AresEvent;
           pushEvent(ev);
@@ -190,7 +194,7 @@ function startDemo() {
     telegram: { connected: true, canReply: true, mode: "on", aiKey: false, replyMode: "draft", queue: { drafts: 2, waiting: 1, total: 3 }, ...counts },
     core: { subscription: true, subagents: ["developer", "research", "computer", "business", "secretary", "security"], processed_24h: 41 },
     status: Object.fromEntries(
-      ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio"].map((id) => [
+      ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers"].map((id) => [
         id,
         id === "computer" ? { state: "not_configured", reason: "Demo: misol uchun ulanmagan" } : { state: "idle" },
       ])
@@ -203,6 +207,7 @@ function startDemo() {
     ),
     recent: [],
     studio: { total: 3, working: 1, awaiting: 1, published: 1, failed: 0, today: 1, src_sec: 5400, out_sec: 2100, on_youtube: 2, youtube: "Demo kanal", channel: "Demo studio", ffmpeg: true },
+    stickers: { total: 4, working: 0, ready: 4, failed: 0, in_pack: 3, today: 1 },
   });
 
   setState({ link: "demo", snapshot: snap() });

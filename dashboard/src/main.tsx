@@ -12,6 +12,7 @@ import { ConversationModal, Drawer } from "./ui/Control";
 import { NodeCard } from "./ui/NodeCard";
 import { DevPanel } from "./ui/DevPanel";
 import { Studio, useStudioRoute } from "./ui/studio/Studio";
+import { Stickers, useStickersRoute } from "./ui/stickers/Stickers";
 import { EventCard, LinkCard } from "./ui/Neural";
 import { useStore } from "./lib/store";
 import { useAres } from "./lib/useAres";
@@ -21,6 +22,8 @@ import "./styles.css";
 function App() {
   useAres();
   useStudioRoute();
+  useStickersRoute();
+  const stickersOpen = useStore((s) => s.stickersOpen);
   const studio = useStore((s) => s.studio);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setState({ selected: null, drawer: null, selectedNode: null, selectedEvent: null, selectedLink: null });
@@ -57,6 +60,7 @@ function App() {
         </div>
       )}
       {!locked && studio && <Studio />}
+      {!locked && stickersOpen && <Stickers />}
     </>
   );
 }

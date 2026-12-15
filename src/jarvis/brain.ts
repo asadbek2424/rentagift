@@ -4,7 +4,7 @@ import { recordUsage, type UsageSource } from "../usage.js";
 import { ARES_STYLE, NO_INTRO_RULE } from "./style.js";
 import { attachmentsPrompt, type Attachment } from "./files.js";
 
-type ImageBlock = { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+export type ImageBlock = { type: "image"; source: { type: "base64"; media_type: string; data: string } };
 
 /**
  * Telegram AI miyasi: kelgan xabarni tahlil qilib qaror qaytaradi.
@@ -193,16 +193,16 @@ export async function decide(o: DecideOpts): Promise<Decision> {
   return { ...d, tasks: Array.isArray(d.tasks) ? d.tasks : [], translation: d.translation ?? null, contact_note: d.contact_note ?? "" };
 }
 
-async function viaApi<T>(system: string, user: string, schema: object, source: UsageSource, images: ImageBlock[] = []): Promise<T> {
+async function viaApi<T>(system: string, user: string, schema: object, source: UsageSource, images: ImageBlock[] = [], model = API_MODEL, maxTokens = 1200): Promise<T> {
   const res = await client!.messages.create({
-    model: API_MODEL,
-    max_tokens: 1200,
+    model,
+    max_tokens: maxTokens,
     system: system + "\n\nHar doim decide tool'ini chaqir.",
     tools: [{ name: "decide", description: "Natijani qaytarish.", input_schema: schema as any }],
     tool_choice: { type: "tool", name: "decide" },
     messages: [{ role: "user", content: images.length ? [...(images as any[]), { type: "text", text: user }] : user }],
   });
-  void recordUsage({ source, via: "api", model: API_MODEL, input: res.usage?.input_tokens, output: res.usage?.output_tokens });
+  void recordUsage({ source, via: "api", model, input: res.usage?.input_tokens, output: res.usage?.output_tokens });
   const block = res.content.find((b) => b.type === "tool_use");
   if (!block || block.type !== "tool_use") throw new Error("AI natija qaytarmadi");
   return block.input as T;
@@ -274,6 +274,13 @@ export const MIND_MODEL = process.env.MIND_MODEL ?? "claude-sonnet-5-5";
 export async function askMind<T>(system: string, user: string, schema: object): Promise<T> {
   if (hasSubscription) return viaSubscription<T>(system, user, schema, "mind", [], MIND_MODEL);
   if (client) return viaApi<T>(system, user, schema, "mind");
+  throw new Error("CLAUDE_CODE_OAUTH_TOKEN ham, API key ham yo'q");
+}
+
+/** Uzun ijodiy natija (masalan, stiker animatsiyasi — Lottie JSON): kuchliroq model va katta javob limiti */
+export async function askCreative<T>(system: string, user: string, schema: object, source: UsageSource, images: ImageBlock[] = []): Promise<T> {
+  if (hasSubscription) return viaSubscription<T>(system, user, schema, source, images, MIND_MODEL);
+  if (client) return viaApi<T>(system, user, schema, source, images, process.env.CREATIVE_API_MODEL ?? API_MODEL, 16000);
   throw new Error("CLAUDE_CODE_OAUTH_TOKEN ham, API key ham yo'q");
 }
 

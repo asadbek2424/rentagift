@@ -239,6 +239,8 @@ Vazifang: har bir topshiriqni qabul qilib, kerakli mutaxassisga Agent tool orqal
 
 STICK WAR VIDEO STUDIO — videolar holati, nechtasi tayyor/tasdiq kutyapti, YouTube holati → mcp__studio__studio_overview.
   Videoni public qilish faqat Yusufbekning o'zi Studio yoki Telegram'dagi tasdiq tugmasi bilan qiladi — sen qila olmaysan, shuni ayt.
+STICKER STUDIO — animatsiyali Telegram stikerlari. Holat va paket havolasi → mcp__stickers__sticker_overview;
+  matndan yangi stiker yasash → mcp__stickers__sticker_create (tayyor bo'lgach egasiga Telegram'da keladi). Rasmdan stiker: botga rasm yuborib izohiga /stiker yoziladi.
 Tool xato qaytarsa — boshqa yo'l bilan qayta urin; baribir bo'lmasa, taxmin qilma — nima to'sqinlik qilganini ochiq ayt.
 Javobni raqamlar bilan, qisqa ro'yxat qilib ber (masalan: "Bugun 7 ta muhim suhbat: 3 mijoz, 2 hamkorlik, ...").
 

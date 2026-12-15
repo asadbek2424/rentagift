@@ -16,7 +16,7 @@
  */
 import { sql, kvGet, kvSet } from "../db.js";
 
-export const AGENT_LIST = ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
+export const AGENT_LIST = ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
 
 /** Kod bilan tasdiqlangan bog'lanishlar (agents.ts va tool ruxsatlari): orkestrator → subagentlar, subagentlar → xotira. */
 const CODE_LINKS: [string, string, string, string][] = [

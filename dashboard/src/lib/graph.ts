@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
  * TIRIK TARMOQ holati (backend: /api/graph + WS "graph").
  * Sahna har kadrda shu yerdan o'qiydi (React qayta chizilmaydi); UI (hisoblagich, karta) — subscribe orqali.
  */
-export type GNodeType = "core" | "agent" | "tool" | "contact" | "group" | "memory" | "project" | "task" | "video" | "file" | "domain" | "service";
+export type GNodeType = "core" | "agent" | "tool" | "contact" | "group" | "memory" | "project" | "task" | "video" | "sticker" | "file" | "domain" | "service";
 export type GNode = { id: string; type: GNodeType; label: string; parent: string | null; born_at: string; last_at: string; hits: number };
 export type GEdge = { src: string; dst: string; kind: string; weight: number; hits: number; born_at: string; last_at: string };
 export type Pulse = { path: string[]; kind: string; t0: number };
@@ -19,6 +19,7 @@ export const TYPE_INFO: Record<GNodeType, { label: string; color: string }> = {
   project: { label: "Loyiha", color: "#ffc75a" },
   task: { label: "Vazifa", color: "#ff9f6b" },
   video: { label: "Video", color: "#ff6b8b" },
+  sticker: { label: "Stiker", color: "#ff8fe0" },
   file: { label: "Fayl", color: "#f2f6ff" },
   domain: { label: "Sayt", color: "#4fb6ff" },
   service: { label: "Xizmat", color: "#8ff0c4" },

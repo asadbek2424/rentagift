@@ -77,6 +77,24 @@ function details(id: AgentId, s: Snapshot | null): { metrics: Metric[]; modules:
         ],
       };
     }
+    case "stickers": {
+      const st = s?.stickers;
+      const ai = Boolean(tg?.aiKey || hasSub);
+      return {
+        metrics: [
+          ["Stikerlar (jami / bugun)", st ? `${st.total} / ${st.today}` : 0],
+          ["Yasalmoqda", st?.working ?? 0],
+          ["Tayyor", st?.ready ?? 0],
+          ["Paketda", st?.in_pack ?? 0],
+          ["Xato", st?.failed ?? 0],
+        ],
+        modules: [
+          ["AI (matn → .tgs animatsiya)", ai ? "ok" : "off", ai ? undefined : "AI token yo'q"],
+          ["ffmpeg (rasm → .webm video stiker)", s?.studio?.ffmpeg ? "ok" : "off", s?.studio?.ffmpeg ? undefined : "Serverda ffmpeg yo'q"],
+          ["PostgreSQL", dbOk],
+        ],
+      };
+    }
     case "memory":
       return {
         metrics: [
@@ -189,6 +207,11 @@ function PanelBody({
       {id === "studio" && (
         <button className="studio-open" onClick={() => (location.hash = "#studio/dashboard")}>
           🎬 Studio'ni ochish
+        </button>
+      )}
+      {id === "stickers" && (
+        <button className="studio-open stickers-open" onClick={() => (location.hash = "#stickers")}>
+          🎨 Sticker Studio'ni ochish
         </button>
       )}
       {id === "core" && snapshot && (

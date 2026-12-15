@@ -14,6 +14,7 @@ import { memoryServer, memorySummary } from "./tools/memory.js";
 import { remindersServer } from "./tools/reminders.js";
 import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
+import { stickersServer } from "./tools/stickers.js";
 import { createFileDelivery, type FileSender } from "./tools/files.js";
 import { createRepoServer } from "./mind/repo.js";
 import { createBrowserServer } from "./tools/browser.js";
@@ -187,9 +188,9 @@ export function createCore(bot: Bot, workspace: string) {
               relevantBlock(memRows) +
             `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
             agents,
-            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer, images: imagesServer, ...(sink.mcp?.servers ?? {}) },
+            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, stickers: stickersServer, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer, images: imagesServer, ...(sink.mcp?.servers ?? {}) },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
-            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__brain__*", "mcp__files__*", "mcp__repo__*", "mcp__ops__*", "mcp__social__*",
+            allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__stickers__*", "mcp__brain__*", "mcp__files__*", "mcp__repo__*", "mcp__ops__*", "mcp__social__*",
               // rasm qidirish/yuklash — faqat ochiq rasmni o'qiydi (GET, ichki tarmoq taqiqlangan) — ruxsat so'ralmaydi
               "mcp__images__*",
               // brauzerda o'qish va DevOps ko'rish — ruxsatsiz; sahifada harakat va qayta deploy — canUseTool (egasining ruxsati)

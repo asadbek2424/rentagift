@@ -7,7 +7,7 @@
 import { sql, kvGet } from "./db.js";
 import { AGENT_IDS, type AgentId } from "./events.js";
 
-export type NodeType = "core" | "agent" | "project" | "memory" | "task" | "integration" | "video";
+export type NodeType = "core" | "agent" | "project" | "memory" | "task" | "integration" | "video" | "sticker";
 export type NodeStatus = "ok" | "active" | "error" | "done" | "off";
 export type UNode = {
   id: string;
@@ -52,6 +52,7 @@ export function errorNode(source: string): string {
   if (s.includes("hq")) return "int:hq";
   if (s.includes("mail")) return "int:mail";
   if (s.includes("studio") || s.includes("youtube")) return "agent:studio";
+  if (s.includes("sticker") || s.includes("stiker")) return "agent:stickers";
   const a = AGENT_IDS.find((id) => s.includes(id));
   return a ? (a === "core" ? "core" : `agent:${a}`) : "core";
 }
@@ -78,6 +79,7 @@ const AGENT_NAMES: Record<string, string> = {
   security: "Security AI",
   memory: "Memory AI",
   studio: "Stick War Video Studio",
+  stickers: "Sticker Studio",
 };
 
 const clip = (s: string, n = 60) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
@@ -195,6 +197,22 @@ export async function buildUniverse(): Promise<{ nodes: UNode[]; ts: string }> {
     });
   }
 
+  // ---- STICKER STUDIO: har bir stiker — kichik yulduz ----
+  const stks = await sql(`SELECT id, kind, title, prompt, status, in_pack, created_at FROM stickers ORDER BY id DESC LIMIT 40`).catch(() => []);
+  const SST: Record<string, NodeStatus> = { ready: "ok", failed: "error" };
+  for (const k of stks) {
+    nodes.push({
+      id: `sticker:${k.id}`,
+      type: "sticker",
+      name: clip(`#${k.id} ${k.title || k.prompt || "Stiker"}`),
+      status: k.in_pack ? "done" : SST[k.status] ?? "active",
+      parent: "agent:stickers",
+      links: [],
+      detail: [`${k.kind === "tgs" ? "Animatsiya (.tgs)" : "Video stiker (.webm)"} · ${k.status}`, k.in_pack ? "Paketda" : null].filter(Boolean).join("\n"),
+      created_at: k.created_at.toISOString(),
+    });
+  }
+
   const groups = await sql(`SELECT chat_id, title FROM groups ORDER BY added_at LIMIT 20`);
   for (const g of groups) {
     nodes.push({ id: `int:group:${g.chat_id}`, type: "integration", name: g.title ?? "Guruh", status: "ok", parent: "agent:telegram", links: [], detail: "Bot qo'shilgan guruh" });
@@ -207,7 +225,7 @@ export async function buildUniverse(): Promise<{ nodes: UNode[]; ts: string }> {
 
 // ---------------- NEURAL ENGINE: tugun va bog'lanishlarni bazada saqlash ----------------
 
-const REF: Record<string, string> = { project: "projects", memory: "memory", task: "tasks", video: "studio_videos", integration: "kv", agent: "agents", core: "agents" };
+const REF: Record<string, string> = { project: "projects", memory: "memory", task: "tasks", video: "studio_videos", sticker: "stickers", integration: "kv", agent: "agents", core: "agents" };
 const DIST: Record<string, number> = { project: 2.7, integration: 1.8, memory: 1.35, task: 1.35, video: 1.5 };
 
 /** Deterministik [0,1) — node_id'dan (joylashuv har safar bir xil) */

@@ -4,6 +4,7 @@ import { agents } from "./agents.js";
 import { errorAgent } from "./universe.js";
 import { pendingApprovals } from "./permissions.js";
 import { studioStats } from "./studio/store.js";
+import { stickerStats } from "./stickers/store.js";
 import { ffmpegAvailable } from "./studio/ffmpeg.js";
 import { linkEvent, touchConnection } from "./neural/connections.js";
 import { nodeOf } from "./neural/model.js";
@@ -29,6 +30,7 @@ export const AGENT_IDS = [
   "security",
   "memory",
   "studio",
+  "stickers",
   "planner",
   "critic",
   "ops",
@@ -242,6 +244,7 @@ export async function snapshot() {
   );
   const status: Record<string, { state: "active" | "idle" | "not_configured" | "error"; reason?: string }> = {};
   const studio = await studioStats().catch(() => null) ?? { total: 0, working: 0, awaiting: 0, published: 0, failed: 0, today: 0, src_sec: 0, out_sec: 0, on_youtube: 0 };
+  const stickers = await stickerStats().catch(() => null) ?? { total: 0, working: 0, ready: 0, failed: 0, in_pack: 0, today: 0 };
   const [ytCh, stCh] = await Promise.all([kvGet<{ title: string } | null>("yt_channel", null), kvGet<{ title: string } | null>("studio_channel", null)]);
   // So'nggi 10 daqiqadagi xatolar → tegishli agent "error" (qizil)
   const errRows = await sql(`SELECT source, max(message) AS message FROM error_log WHERE created_at > now() - interval '10 minutes' GROUP BY source`);
@@ -260,6 +263,15 @@ export async function snapshot() {
         : erroring.has(id)
           ? { state: "error", reason: erroring.get(id) }
           : { state: studio.working > 0 || recentlyActive.has(id) ? "active" : "idle" };
+      continue;
+    }
+    if (id === "stickers") {
+      if (!hasAi && !ffmpegAvailable()) reason = "AI token ham, ffmpeg ham yo'q";
+      status[id] = reason
+        ? { state: "not_configured", reason }
+        : erroring.has(id)
+          ? { state: "error", reason: erroring.get(id) }
+          : { state: stickers.working > 0 || recentlyActive.has(id) ? "active" : "idle" };
       continue;
     }
     if (id === "telegram") {
@@ -308,5 +320,6 @@ export async function snapshot() {
     agents,
     recent,
     studio: { ...studio, youtube: ytCh?.title ?? null, channel: stCh?.title ?? null, ffmpeg: ffmpegAvailable() },
+    stickers,
   };
 }
