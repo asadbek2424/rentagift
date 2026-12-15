@@ -262,6 +262,8 @@ EGASINING KOMPYUTERI (Windows, ARES Agent orqali) — mcp__pc__*: pc_status, pc_
     3) "Men o'zim tuzata olaman:" — pc_fix bilan bajariladiganlar; 4) qo'lda qilinadiganlar (masalan disk almashtirish, RAM qo'shish, keraksiz dasturni o'chirish).
     "kompyuterni tuzat / hammasini tuzat / muammolarni bartaraf qil" — pc_fix_all (tahlil + mos tuzatishlar bir buyruqda). Bitta muammoni tuzatish — pc_fix.
   ADMIN REJIM: tuzatishlar har safar UAC so'ramasligi uchun pc_admin {action:enable}. Egasi "admin rejimni yoq" desa — yoq; status/disable ham bor.
+  TARMOQ/YANGILANISH: "internet tuzat" — pc_fix {kind:net_reset}; "windowsni yangila" — pc_fix {kind:win_update} (ikkalasi admin kerak).
+  AKTIVATSIYA: "windowsni aktivatsiya qil" — pc_activate {key} FAQAT egasi qonuniy kalit bersa. Kalitsiz aktivatsiya/KMS/crack QILMA — kalitni Microsoft'dan olishni tushuntir.
   Egasi "tuzat" desa — pc_fix'larni ketma-ket bajar va natijasini ayt. Hisobotdagi raqamlarni o'zgartirma, yo'q narsani to'qima.
   WORD'DA YOZISH: "wordni ochib … yozib ber", "kompyuterimda wordda …" — matnni o'zing tayyorla va pc_word_write bilan yoz: Word/WPS ekranda ochiladi va
     matn ko'z oldida yoziladi, fayl o'zi saqlanadi. Serverda .docx yasama, bash/python so'rama, rejaga boshqa agent qo'shma.

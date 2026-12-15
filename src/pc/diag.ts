@@ -20,6 +20,8 @@ export const FIX_KINDS = {
   system_repair: "Windows tizim fayllarini tiklash — SFC + DISM (kompyuterda UAC «Ha» kerak, 15–40 daqiqa)",
   windows_update: "Windows Update oynasini ochish",
   startup_open: "Autozagruzka sozlamalarini ochish",
+  net_reset: "Tarmoq sozlamalarini tiklash (internet muammosi; admin + qayta yuklash)",
+  win_update: "Windows yangilanishlarini o'rnatish (admin kerak)",
   storage_open: "Xotira (disk tozalash) sozlamalarini ochish",
   devices_open: "Qurilmalar dispetcherini ochish (drayverlar)",
   security_open: "Windows xavfsizligi oynasini ochish (antivirus/himoyani yoqish uchun)",

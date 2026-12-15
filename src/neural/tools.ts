@@ -180,6 +180,7 @@ const PC: [string, string, string, string][] = [
   ["pc_fix", "Tuzatish", "Tahlildan keyingi xavfsiz tuzatishlar (tozalash, DNS, antivirus, SFC)", "faqat ro'yxatdagilar; admin kerak bo'lsa kompyuterda UAC"],
   ["pc_fix_all", "To'liq tuzatish", "Tahlil + mos tuzatishlarni ketma-ket bajarish", "faqat xavfsiz amallar"],
   ["pc_admin", "Admin rejim", "Tuzatishlar UAC so'ramasligi uchun admin task", "yoqishda bir marta UAC"],
+  ["pc_activate", "Aktivatsiya", "Windows'ni qonuniy kalit bilan aktivatsiya", "faqat egasi bergan kalit; KMS/crack yo'q"],
   ["pc_file", "Fayl", "Nusxa / ko'chirish / nom o'zgartirish", "tizim papkalariga tegmaydi"],
   ["pc_file_delete", "O'chirish", "Faylni savatga tashlash (qaytarib olsa bo'ladi)", "butunlay o'chirmaydi; egasi so'raganida"],
   ["pc_folder_new", "Papka", "Yangi papka yaratish", "foydalanuvchi papkalarida"],

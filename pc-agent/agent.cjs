@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.1";
+const VERSION = "1.6.2";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1195,7 +1195,7 @@ function findIssues(r) {
   if (arr(s.firewall).some((f) => !f.on)) add("ogohlantirish", `Firewall o'chiq: ${arr(s.firewall).filter((f) => !f.on).map((f) => f.profile).join(", ")}`);
   if (s.uac === false) add("ogohlantirish", "UAC (foydalanuvchi hisobini boshqarish) o'chirilgan");
   const u = r.updates || {};
-  if (u.days_since != null && u.days_since > 45) add("ogohlantirish", `Windows ${u.days_since} kundan beri yangilanmagan`, "windows_update");
+  if (u.days_since != null && u.days_since > 45) add("ogohlantirish", `Windows ${u.days_since} kundan beri yangilanmagan`, "win_update");
   if (u.reboot_pending) add("maslahat", "Yangilanishlar qayta yuklashni kutyapti");
   if (r.system && r.system.uptime_h > 24 * 14) add("maslahat", `Kompyuter ${Math.round(r.system.uptime_h / 24)} kundan beri o'chirilmagan`);
   if (r.system && r.system.activated === false && r.system.license_status != null) add("maslahat", "Windows aktivatsiya qilinmagan");
@@ -1205,9 +1205,9 @@ function findIssues(r) {
   if (e.errors_7d >= 100) add("maslahat", `So'nggi 7 kunda Windows jurnalida ${e.errors_7d} ta xato`);
   for (const d of arr(r.devices)) add("ogohlantirish", `Qurilma ishlamayapti / drayver muammosi: ${d.name || d.cls || "nomsiz qurilma"} (kod ${d.code})`, "devices_open");
   const n = r.network || {};
-  if (n.internet === false) add("jiddiy", "Internet yo'q", "dns_flush");
+  if (n.internet === false) add("jiddiy", "Internet yo'q", "net_reset");
   else if (n.dns_ok === false) add("ogohlantirish", "DNS ishlamayapti", "dns_flush");
-  else if (n.ping_ms > 150) add("maslahat", `Internet sekin: ping ${n.ping_ms} ms`);
+  else if (n.ping_ms > 150) add("maslahat", `Internet sekin: ping ${n.ping_ms} ms`, "net_reset");
   const j = r.junk || {};
   const junk = (j.user_temp_mb || 0) + (j.windows_temp_mb || 0);
   if (junk > 1024) add("maslahat", `Vaqtinchalik fayllar ${(junk / 1024).toFixed(1)} GB joy egallagan`, "temp_clean");
@@ -1231,6 +1231,14 @@ foreach($p in @($env:TEMP, "$env:WINDIR\Temp")){
 Write-Output ([int](($before-$after)/1MB))`,
   recycle_empty: `$ErrorActionPreference='SilentlyContinue'; Clear-RecycleBin -Force; Write-Output OK`,
   dns_flush: `ipconfig /flushdns | Out-Null; Write-Output OK`,
+  net_reset: `$ErrorActionPreference='SilentlyContinue'
+netsh winsock reset | Out-Null
+netsh int ip reset | Out-Null
+netsh int tcp reset | Out-Null
+ipconfig /flushdns | Out-Null
+ipconfig /release | Out-Null
+ipconfig /renew | Out-Null
+Write-Output 'Tarmoq sozlamalari tiklandi'`,
   defender_update: `Update-MpSignature -ErrorAction Stop; $m=Get-MpComputerStatus; Write-Output ("OK " + $m.AntivirusSignatureVersion)`,
   defender_scan: `Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Start-MpScan -ScanType QuickScan'; Write-Output OK`,
 };
@@ -1253,6 +1261,42 @@ const FIX_TITLES = {
   storage_open: "Xotira sozlamalarini ochish",
   devices_open: "Qurilmalar dispetcherini ochish",
   security_open: "Windows xavfsizligi oynasini ochish",
+  net_reset: "Tarmoq sozlamalarini tiklash (internet muammosi)",
+  win_update: "Windows yangilanishlarini o'rnatish",
+};
+
+const WIN_UPDATE_PS = String.raw`
+$ErrorActionPreference='Stop'
+try {
+  $s = New-Object -ComObject Microsoft.Update.Session
+  $searcher = $s.CreateUpdateSearcher()
+  $res = $searcher.Search("IsInstalled=0 and Type='Software' and IsHidden=0")
+  if ($res.Updates.Count -eq 0) { Write-Output 'OK|0|Yangilanish yo-q (hammasi o-rnatilgan)'; exit 0 }
+  $coll = New-Object -ComObject Microsoft.Update.UpdateColl
+  foreach ($u in $res.Updates) { try { if (-not $u.EulaAccepted) { $u.AcceptEula() } } catch {}; [void]$coll.Add($u) }
+  $dl = $s.CreateUpdateDownloader(); $dl.Updates = $coll; [void]$dl.Download()
+  $inst = $s.CreateUpdateInstaller(); $inst.Updates = $coll; $r = $inst.Install()
+  Write-Output ('OK|' + $coll.Count + '|natija=' + $r.ResultCode + ' qayta_yuklash=' + $r.RebootRequired)
+} catch { Write-Output ('ERR|' + $_.Exception.Message) }`;
+
+const activateActions = {
+  // Faqat EGASI bergan qonuniy kalit bilan aktivatsiya (slmgr). Noqonuniy/KMS usullari QO'LLANILMAYDI.
+  async activate({ key }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const k = String(key || "").trim().toUpperCase();
+    if (!/^([A-Z0-9]{5}-){4}[A-Z0-9]{5}$/.test(k)) throw new Error("To'g'ri mahsulot kaliti kerak (XXXXX-XXXXX-XXXXX-XXXXX-XXXXX ko'rinishida). Qonuniy kalitni Microsoft'dan oling.");
+    if (!isAdmin()) throw new Error("Aktivatsiya uchun admin rejim kerak — /admin yoq, keyin qayta ishga tushiring.");
+    if (DRY) return { dry: true };
+    log("🔑 Windows aktivatsiya qilinmoqda…");
+    const ps = `$ErrorActionPreference='SilentlyContinue'
+$k = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ARES_KEY))
+cscript //nologo $env:WINDIR\\System32\\slmgr.vbs /ipk $k | Out-Null
+$r = cscript //nologo $env:WINDIR\\System32\\slmgr.vbs /ato
+Write-Output $r`;
+    const out = await psRun(ps, { ARES_KEY: Buffer.from(k, "utf8").toString("base64") }, 90_000);
+    const okA = /successfully|muvaffaqiyat|activated/i.test(out);
+    return { activated: okA, result: out.split(/\r?\n/).filter((x) => x.trim()).slice(-2).join(" ").slice(0, 200) };
+  },
 };
 
 const diagActions = {
@@ -1278,6 +1322,15 @@ const diagActions = {
     const k = String(kind || "");
     if (!FIX_TITLES[k]) throw new Error(`Noma'lum tuzatish: ${k}. Mumkin: ${Object.keys(FIX_TITLES).join(", ")}`);
     if (DRY) return { kind: k, dry: true };
+    // administrator talab qiladigan tuzatishlar
+    if ((k === "net_reset" || k === "win_update") && !isAdmin())
+      throw new Error("Bu tuzatish uchun admin rejim kerak — Telegram'da /admin yoq (bir marta UAC), keyin qayta ishga tushiring.");
+    if (k === "win_update") {
+      const out = await psRun(WIN_UPDATE_PS, {}, 40 * 60_000);
+      if (out.startsWith("ERR|")) throw new Error("Windows Update: " + out.slice(4, 200));
+      const m = out.match(/OK\|(\d+)\|(.+)/);
+      return { kind: k, title: FIX_TITLES[k], result: m ? `${m[1]} ta yangilanish — ${m[2]}` : out.slice(0, 160) };
+    }
     log(`🛠 ARES: ${FIX_TITLES[k]}…`);
     if (FIX_GUI[k]) {
       if (FIX_GUI[k].endsWith(".msc")) await run("mmc.exe", [FIX_GUI[k]], false, false);
@@ -1872,7 +1925,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions, adminActions);
+Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions, adminActions, activateActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";
@@ -2082,20 +2135,6 @@ async function main() {
       if (fs.existsSync(autoExe())) unblock(autoExe());
     } catch {}
   }
-  // admin task yaratish (o'zini admin huquqi bilan qayta ishga tushirgan nusxa shu yerga tushadi)
-  if (ARGS.includes("--mkadmintask")) {
-    conf = readConf();
-    try {
-      const exe = installCopy();
-      createAdminTask(exe);
-      try { regDel(); } catch {}
-      try { writeConf({ ...(conf || {}), autostart: true, admin: true }); } catch {}
-      log("🛡 Admin task yaratildi.");
-    } catch (e) {
-      log("Admin task xatosi:", e.message);
-    }
-    return process.exit(0);
-  }
   // oynadan orqa fonga o'tkazilgan nusxa: oldingisi chiqib ketishini kutadi
   const wp = ARGS.indexOf("--wait-pid");
   if (wp >= 0) await waitForExit(Number(ARGS[wp + 1]));
@@ -2197,8 +2236,26 @@ if (ARGS.includes("--selftest-analyze")) {
       process.exit(secs.length >= 15 && errs.length <= 3 ? 0 : 1);
     })
     .catch((e) => (console.error("Tahlil xatosi:", e.message), process.exit(1)));
-} else bootDelegate();
+} else if (ARGS.includes("--mkadmintask")) {
+  runMkAdminTask();
+} else {
+  bootDelegate();
+}
 
+// Admin task yaratuvchi (elevated nusxa). bootDelegate/singleInstance/hot-kodga TEGMAYDI — asosiy agentni uzmaydi.
+function runMkAdminTask() {
+  try {
+    conf = readConf();
+    const exe = fs.existsSync(autoExe()) ? autoExe() : process.execPath;
+    createAdminTask(exe);
+    try { regDel(); } catch {}
+    try { writeConf({ ...(conf || {}), autostart: true, admin: true }); } catch {}
+    log("🛡 Admin task yaratildi.");
+  } catch (e) {
+    try { log("Admin task xatosi:", e.message); } catch {}
+  }
+  process.exit(0);
+}
 function bootDelegate() {
   let hot = null;
   try {

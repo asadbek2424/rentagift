@@ -8,7 +8,7 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, pcAdminStatus, pcAdminEnable, pcAdminDisable, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, pcAdminStatus, pcAdminEnable, pcAdminDisable, pcActivate, type BrowserSnap } from "../pc/actions.js";
 import { recentChat, sendAsOwner, showChatOnPc, type ChatLine } from "../pc/tgsend.js";
 import { untrusted } from "../security.js";
 import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, pcFixAll, type FixKind } from "../pc/diag.js";
@@ -599,6 +599,20 @@ export function createPcServer(workspace: string) {
             if (r.manual.length) L.push(`\n🔧 Qo'lda hal qilinadi:\n${r.manual.map((x) => `• ${x}`).join("\n")}`);
             if (!r.done.length && !r.failed.length) L.push("\nAvtomatik tuzatiladigan muammo topilmadi.");
             return ok(L.join("\n"));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_activate",
+        "Windows'ni EGASI bergan qonuniy mahsulot kaliti bilan aktivatsiya qiladi (slmgr orqali, admin kerak). " +
+          "Kalit XXXXX-XXXXX-XXXXX-XXXXX-XXXXX ko'rinishida bo'lishi shart. Noqonuniy/KMS usullar YO'Q — kalit bo'lmasa, egasiga Microsoft'dan sotib olishni ayt.",
+        { key: z.string().min(29).max(40), device: DEV },
+        async ({ key, device }) => {
+          try {
+            const r = await pcActivate(key, device);
+            return ok(r.activated ? `🔑 Windows aktivatsiya qilindi${r.device ? ` («${r.device}»)` : ""}.` : `🔑 Aktivatsiya bo'lmadi: ${r.result}`);
           } catch (e) {
             return fail(e);
           }

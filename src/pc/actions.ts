@@ -252,3 +252,11 @@ export async function pcAdminDisable(device?: string | null) {
   const r = await pcCommand<{ disabled: boolean }>("admin_disable", {}, 30_000, device);
   return { ...r, device: pcTargetName(device) ?? "" };
 }
+
+// ---------------------------------------------------------------- Windows aktivatsiya (faqat qonuniy kalit bilan)
+export async function pcActivate(key: string, device?: string | null) {
+  needAgent("1.6.2", "Windows aktivatsiya", device);
+  const r = await pcCommand<{ activated: boolean; result: string }>("activate", { key }, 100_000, device);
+  if (r.activated) void emitEvent("task_done", "pc", "core", `🔑 Windows aktivatsiya qilindi`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
