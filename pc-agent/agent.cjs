@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.2";
+const VERSION = "1.6.3";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -56,7 +56,7 @@ const LOCK = path.join(DIR, "agent.lock");
 // ---- kod-faqat yangilanish (87 MB o'rniga bir necha KB) ----
 // RUNTIME — exe ichidagi Node+bootstrap versiyasi. Faqat exe qayta qurilganda (Node yangilansa) oshadi.
 // Oddiy o'zgarishlarda exe o'sha qoladi, faqat kichik kod fayli yuklab olinadi.
-const RUNTIME = "2";
+const RUNTIME = "3"; // SEA createRequire tuzatishi — 1.6.0-1.6.2 agentlar to'liq exe yangilanishi orqali shu versiyaga o'tadi
 const CODE_DIR = path.join(process.env.LOCALAPPDATA || DIR, "ARES", "code");
 const CODE_FILE = path.join(CODE_DIR, "agent.cjs");
 const CODE_META = path.join(CODE_DIR, "code.json");
@@ -76,7 +76,10 @@ function maybeHotCode() {
   let meta;
   try { meta = JSON.parse(fs.readFileSync(CODE_META, "utf8")); } catch { return null; }
   if (!meta || !meta.version || !/^[a-f0-9]{64}$/.test(String(meta.sha256))) return null;
-  if (verN(meta.version) <= verN(VERSION)) return null; // baked kod yangiroq yoki teng
+  if (verN(meta.version) <= verN(VERSION)) {
+    delHotCode(); // baked kod yangiroq — eski hot kod keraksiz
+    return null;
+  }
   let buf;
   try { buf = fs.readFileSync(CODE_FILE); } catch { return null; }
   if (crypto.createHash("sha256").update(buf).digest("hex") !== String(meta.sha256)) {
@@ -2265,7 +2268,9 @@ function bootDelegate() {
   }
   if (hot) {
     try {
-      require(hot); // yangi kod o'z main()ini ishga tushiradi
+      // SEA (bir faylli exe) ichida tashqi faylni oddiy require yuklay olmaydi — createRequire kerak
+      const { createRequire } = require("node:module");
+      createRequire(hot)(hot); // yangi kod o'z main()ini ishga tushiradi
       return;
     } catch (e) {
       try { log("Yangi kod yuklanmadi — eski kodga qaytildi:", e.message); } catch {}
