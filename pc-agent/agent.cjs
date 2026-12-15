@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.4.7";
+const VERSION = "1.4.8";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1285,9 +1285,9 @@ async function main() {
   }
   if (!HIDDEN) console.log(`  ARES Agent ${VERSION} · ${conf.name} · ${conf.server}\n  Bu oyna ochiq tursa — ARES kompyuteringizda buyruq bajara oladi.\n`);
   connect();
-  // avtomatik yangilanish: ishga tushgandan 1 daqiqa keyin va har 6 soatda
+  // avtomatik yangilanish: ishga tushgandan 1 daqiqa keyin va har 30 daqiqada
   setTimeout(() => void checkUpdate("ishga tushish"), 60_000);
-  setInterval(() => void checkUpdate("davriy"), 6 * 3600_000);
+  setInterval(() => void checkUpdate("davriy"), 30 * 60_000);
 }
 
 process.on("uncaughtException", (e) => log("Xato:", e && e.stack ? e.stack : e));

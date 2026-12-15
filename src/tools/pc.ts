@@ -23,6 +23,8 @@ const DEV = z.string().max(60).optional().describe("Kompyuter nomi (masalan: Uy,
 const fail = (e: any) => ({ content: [{ type: "text" as const, text: `Xato: ${e?.message ?? e}` }], isError: true });
 
 export function createPcServer(workspace: string) {
+  /** Shu ishdagi Word holati: done — yozildi; failed — Word/WPS ishlamadi (Core zaxira yo'lga o'tishi mumkin) */
+  const word = { done: false, failed: false, error: "" };
   /** Shu ish (run) davomida kompyuterga yuborilgan fayllar — oxirida takror yubormaslik uchun */
   const sentToPc = new Set<string>();
   const server = createSdkMcpServer({
@@ -274,7 +276,12 @@ export function createPcServer(workspace: string) {
         },
         async ({ title, paragraphs, name, typing, device }) => {
           try {
-            const r = await pcWordWrite({ title, paragraphs, name, typing }, device);
+            const r = await pcWordWrite({ title, paragraphs, name, typing }, device).catch((e) => {
+              word.failed = true;
+              word.error = String(e?.message ?? e);
+              throw e;
+            });
+            word.done = true;
             return ok(`📝 ${r.app}da yozildi va saqlandi${r.device ? ` («${r.device}»)` : ""}: ${r.path}\n${r.paragraphs} paragraf, ~${r.words} so'z. Hujjat ekranda ochiq turibdi.`);
           } catch (e) {
             return fail(e);
@@ -291,5 +298,5 @@ export function createPcServer(workspace: string) {
       }),
     ],
   });
-  return { server, sentToPc };
+  return { server, sentToPc, word };
 }

@@ -17,7 +17,7 @@ import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
 import { stickersServer } from "./tools/stickers.js";
 import { createPcServer } from "./tools/pc.js";
-import { deviceFromText, pcDevices, pcOnline, pcTargetName } from "./pc/hub.js";
+import { deviceFromText, pcDevices, pcInfo, pcOnline, pcTargetName } from "./pc/hub.js";
 import { pcSendFile } from "./pc/actions.js";
 import { createFileDelivery, type FileSender } from "./tools/files.js";
 import { createRepoServer } from "./mind/repo.js";
@@ -44,6 +44,11 @@ const PC_WORD = /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|�
 const wantsOpenOnPc = (t: string) => (PC_WORD.test(t) || Boolean(deviceFromText(t))) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
 /** Egasi ishni o'z kompyuterida (Chrome/ilova) ko'rmoqchi: "chrome'ga kirib qidir", "kompyuterimda …", "noutbukda …" */
 const wantsPcWork = (t: string) => PC_WORD.test(t) || /(chrome|xrom|хром|\bedge\b|telegramga kir|telegram desktop|telegramdan yoz|telegramda .{0,40}(yoz|yubor))/i.test(t) || Boolean(deviceFromText(t));
+/** "wordni ochib … yoz", "wpsda yozib ber" — Word/WPS'ni kompyuterda ochib, ko'z oldida yozish */
+const wantsWordOnPc = (t: string) => /(\bword|ворд|\bwps|\bvord)/i.test(t) && /(yoz|och|написа|напиш|откр)/i.test(t);
+const verN = (v: unknown) => String(v ?? "0").split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+/** Word rejimi faqat kompyuter onlayn va agent 1.4.6+ bo'lsa (aks holda eski yo'l: .docx yasab ochish) */
+const wordReady = (device: string | null) => pcOnline(device) && verN(pcInfo(device)?.agent) >= verN("1.4.6");
 /** Buyruqda tilga olingan kompyuter nomi ("noutbukda" → Noutbuk) */
 const pcNamed = (t: string) => deviceFromText(t)?.name ?? null;
 const pcHint = (t: string) => {
@@ -148,6 +153,8 @@ export function createCore(bot: Bot, workspace: string) {
     const socialServer = createSocialServer(workspace);
     const devopsServer = createDevopsServer(workspace);
     const pc = createPcServer(workspace);
+    // WORD REJIMI: egasi "wordni ochib yoz" dedi va kompyuter tayyor — faqat pc_word_write (serverda .docx/python emas)
+    const wordMode = wantsWordOnPc(prompt) && wordReady(pcNamed(prompt));
     const brainServer = createSdkMcpServer({
       name: "brain",
       version: "1.0.0",
@@ -173,11 +180,14 @@ export function createCore(bot: Bot, workspace: string) {
             }
             void emitEvent("plan", "core", "core", `Reja: ${plan.goal} — ${planText(plan)}`, undefined, undefined, { taskId: coreTask, flowId });
             await sink.onPlan?.(plan);
-            if (wantsOpenOnPc(prompt)) {
+            if (wordMode) await sink.onNotice?.(`📝 Word kompyuterda ochilib, matn ko'z oldingizda yoziladi`);
+            else if (wantsOpenOnPc(prompt)) {
               const tn = pcTargetName(pcNamed(prompt));
               await sink.onNotice?.(tn ? `💻 Tayyor bo'lgach fayl «${tn}» kompyuterida ochiladi` : "💻 Kompyuter ulanmagan — fayl Telegram'ga yuboriladi (ulash: /kompyuter)");
             }
-            const pcNote = wantsOpenOnPc(prompt)
+            const pcNote = wordMode
+              ? " MUHIM: matnni o'zing tayyorla va mcp__pc__pc_word_write bilan kompyuterda yoz — boshqa agentga topshirma, serverda fayl yasama."
+              : wantsOpenOnPc(prompt)
               ? " OXIRGI QADAM (sen, Core): tayyor faylni mcp__pc__pc_send_file bilan egasining kompyuteriga yuborib och — 'computer' agenti serverda ishlaydi, kompyuterga ulana olmaydi."
               : "";
             return { content: [{ type: "text" as const, text: "Reja qabul qilindi va ko'rsatildi. Endi uni bajar (group tartibida; bir xil group'dagi agentlarni bitta xabarda parallel chaqir)." + pcNote }] };
@@ -240,6 +250,20 @@ export function createCore(bot: Bot, workspace: string) {
             // Shunda har bir qidiruv koinotda Research AI yo'li bo'ylab real ko'rinadi. Subagentlarning o'z qidiruvi o'zgarmaydi.
             hooks: {
               PreToolUse: [
+                {
+                  // WORD REJIMI: pc_word_write ishlamaguncha serverda fayl yasash / subagentga berish taqiqlanadi
+                  matcher: "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|mcp__files__.*|mcp__brain__plan",
+                  onFailure: "block",
+                  hooks: [
+                    async () =>
+                      wordMode && !pc.word.failed
+                        ? deny(
+                            "ARES qoidasi: egasi Word'ni kompyuterida ochib yozishni so'radi. Matnni o'zing tayyorla va FAQAT mcp__pc__pc_word_write bilan yoz " +
+                              "(Word/WPS ekranda ochiladi, matn ko'z oldida yoziladi, fayl o'zi saqlanadi). Serverda .docx yasama, python/bash ishlatma, reja tuzma."
+                          )
+                        : {},
+                  ],
+                },
                 {
                   matcher: "WebSearch|WebFetch",
                   onFailure: "block",
@@ -458,7 +482,11 @@ export function createCore(bot: Bot, workspace: string) {
         return issues;
       };
 
-      await runPass(wantsPcWork(prompt) ? pcHint(prompt) + prompt : prompt, 1);
+      const wordHint = wordMode
+        ? "[ARES tizim eslatmasi: MAJBURIY — egasi Word'ni o'z kompyuterida ochib, yozilayotganini ko'rmoqchi. Matnni o'zing tayyorla (so'ralgan hajmda, paragraflarga bo'lib) " +
+          "va bitta chaqiruvda mcp__pc__pc_word_write bilan yoz. Reja tuzma, subagent chaqirma, serverda fayl yasama, bash/python ishlatma. Yozilgach qisqa ayt: qayerga saqlandi.]\n\n"
+        : "";
+      await runPass(wordHint + (wantsPcWork(prompt) || wordMode ? pcHint(prompt) + prompt : prompt), 1);
       if (plan && !failedMsg && !abort.signal.aborted) {
         const issues = verify();
         if (issues.length) {

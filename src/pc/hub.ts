@@ -118,7 +118,7 @@ export function pcDevices() {
 
 /** Kompyuterga buyruq yuborib natijani kutish */
 /** Eng yangi agent versiyasi (pc-agent/agent.cjs VERSION bilan bir xil bo'lsin) */
-export const AGENT_LATEST = "1.4.7";
+export const AGENT_LATEST = "1.4.8";
 const verNum = (v: string) => v.split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
 
 export function pcCommand<T = any>(action: string, args: Record<string, unknown> = {}, timeoutMs = 30_000, device?: string | null): Promise<T> {
@@ -275,6 +275,19 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
     });
     ws.on("error", () => {});
   });
+
+  // Eski agentlarni yangilash: yangi exe GitHub'da deploy'dan 2–3 daqiqa keyin paydo bo'ladi —
+  // ulanish paytidagi so'rov "eng yangi" deb qaytishi mumkin. Shuning uchun har 3 daqiqada qayta so'raymiz.
+  const askedAt = new Map<WebSocket, number>();
+  setInterval(() => {
+    for (const c of conns.values()) {
+      const v = String(c.info?.agent ?? "0");
+      if (verNum(v) < verNum("1.3.0") || verNum(v) >= verNum(AGENT_LATEST)) continue;
+      if (Date.now() - (askedAt.get(c.ws) ?? 0) < 6 * 60_000) continue;
+      askedAt.set(c.ws, Date.now());
+      if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ type: "cmd", id: `up${Date.now().toString(36)}`, action: "update", args: {} }));
+    }
+  }, 3 * 60_000).unref();
 
   // jonlilik tekshiruvi
   setInterval(() => {
