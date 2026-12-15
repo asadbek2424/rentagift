@@ -80,9 +80,8 @@ export function createFileDelivery(workspace: string, send: FileSender | undefin
   });
 
   /** Ish oxirida: output/ dagi shu ish davomida yaratilgan, hali yuborilmagan fayllar */
-  const autoDeliver = async (): Promise<{ sent: string[]; failed: string[] }> => {
-    const out = { sent: [] as string[], failed: [] as string[] };
-    if (!send) return out;
+  /** Shu ish davomida output/ da yaratilgan (yoki o'zgargan) yetkaziladigan fayllar */
+  const newFiles = (): OutFile[] => {
     const dir = path.join(workspace, OUTPUT_DIR);
     const found: OutFile[] = [];
     const walk = (d: string, depth: number) => {
@@ -105,6 +104,13 @@ export function createFileDelivery(workspace: string, send: FileSender | undefin
       }
     };
     walk(dir, 0);
+    return found;
+  };
+
+  const autoDeliver = async (): Promise<{ sent: string[]; failed: string[] }> => {
+    const out = { sent: [] as string[], failed: [] as string[] };
+    if (!send) return out;
+    const found = newFiles();
     for (const f of found.filter((x) => !sent.has(x.abs)).slice(0, MAX_AUTO)) {
       const err = await deliver({ ...f, caption: `📎 ${f.name}` });
       (err ? out.failed : out.sent).push(err ? `${f.name}: ${err}` : f.name);
@@ -112,5 +118,5 @@ export function createFileDelivery(workspace: string, send: FileSender | undefin
     return out;
   };
 
-  return { server, autoDeliver, sentCount: () => sent.size };
+  return { server, autoDeliver, newFiles, sentCount: () => sent.size };
 }

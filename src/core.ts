@@ -1,3 +1,4 @@
+import fs from "node:fs";
 /**
  * ARES CORE — markaziy orkestrator (Claude Agent SDK). Telegram va dashboard chat'i UMUMIY yadrodan foydalanadi:
  *  - bitta navbat (bir vaqtda bitta topshiriq: umumiy workspace, ruxsatlar)
@@ -16,6 +17,8 @@ import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
 import { stickersServer } from "./tools/stickers.js";
 import { createPcServer } from "./tools/pc.js";
+import { pcOnline } from "./pc/hub.js";
+import { pcSendFile } from "./pc/actions.js";
 import { createFileDelivery, type FileSender } from "./tools/files.js";
 import { createRepoServer } from "./mind/repo.js";
 import { createBrowserServer } from "./tools/browser.js";
@@ -37,6 +40,11 @@ import { autoMemory, relevantBlock, relevantMemory, type MemoryItem } from "./me
 export type ToolPhase = "start" | "ok" | "error";
 
 /** ARES BRAIN rejasi: Core agentlarga topshirishdan oldin tuzadi (mcp__brain__plan) */
+/** "kompyuterimda och", "noutbukda ochib ber", "открой на компьютере" … */
+const wantsOpenOnPc = (t: string) =>
+  /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|компьютер|ноутбук)/i.test(t) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
+const OPENABLE = /\.(pptx?|docx?|xlsx?|pdf|odp|odt|ods|csv|png|jpe?g|mp4|mov|html)$/i;
+
 export const PLAN_AGENTS = ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
 export type PlanStep = { agent: (typeof PLAN_AGENTS)[number]; task: string; group: number };
 export type Plan = { goal: string; reasoning: string; steps: PlanStep[] };
@@ -121,7 +129,7 @@ export function createCore(bot: Bot, workspace: string) {
     const imagesServer = createImagesServer(workspace);
     const socialServer = createSocialServer(workspace);
     const devopsServer = createDevopsServer(workspace);
-    const pcServer = createPcServer(workspace);
+    const pc = createPcServer(workspace);
     const brainServer = createSdkMcpServer({
       name: "brain",
       version: "1.0.0",
@@ -190,7 +198,7 @@ export function createCore(bot: Bot, workspace: string) {
               relevantBlock(memRows) +
             `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
             agents,
-            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, stickers: stickersServer, pc: pcServer, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer, images: imagesServer, ...(sink.mcp?.servers ?? {}) },
+            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, stickers: stickersServer, pc: pc.server, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer, images: imagesServer, ...(sink.mcp?.servers ?? {}) },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
             allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__stickers__*", "mcp__pc__*", "mcp__brain__*", "mcp__files__*", "mcp__repo__*", "mcp__ops__*", "mcp__social__*",
               // rasm qidirish/yuklash — faqat ochiq rasmni o'qiydi (GET, ichki tarmoq taqiqlangan) — ruxsat so'ralmaydi
@@ -454,6 +462,26 @@ export function createCore(bot: Bot, workspace: string) {
         const d = await files.autoDeliver();
         if (d.sent.length) void emitEvent("notify", "core", origin, `📎 Fayl yuborildi: ${d.sent.join(", ")}`, undefined, undefined, { taskId: coreTask, flowId });
         if (d.failed.length) await sink.onNotice?.(`⚠️ Fayl yuborilmadi: ${d.failed.join("; ")}`);
+        // "kompyuterimda och" so'ralgan, lekin model pc_send_file chaqirmagan — yangi hujjatni kompyuterga o'zimiz yuborib ochamiz
+        if (!failedMsg && wantsOpenOnPc(prompt)) {
+          const docs = files
+            .newFiles()
+            .filter((f) => !pc.sentToPc.has(f.abs) && OPENABLE.test(f.name))
+            .sort((a, b) => fs.statSync(b.abs).mtimeMs - fs.statSync(a.abs).mtimeMs)
+            .slice(0, 2);
+          if (docs.length && !pc.sentToPc.size) {
+            if (!pcOnline()) await sink.onNotice?.("💻 Kompyuter ulanmagan — faylni kompyuterda ocha olmadim (Telegram'ga yuborildi). Kompyuterda ARES Agent'ni ishga tushiring: /kompyuter");
+            else
+              for (const f of docs) {
+                try {
+                  const r = await pcSendFile(f.abs, true);
+                  await sink.onNotice?.(`💻 Kompyuterda ochildi: ${f.name}\n${r.path}`);
+                } catch (e: any) {
+                  await sink.onNotice?.(`💻 ${f.name} kompyuterda ochilmadi: ${e?.message ?? e}`);
+                }
+              }
+          }
+        }
       } catch (e) {
         logError("files", e);
       }

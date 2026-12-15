@@ -13,7 +13,9 @@ const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o 
 const fail = (e: any) => ({ content: [{ type: "text" as const, text: `Xato: ${e?.message ?? e}` }], isError: true });
 
 export function createPcServer(workspace: string) {
-  return createSdkMcpServer({
+  /** Shu ish (run) davomida kompyuterga yuborilgan fayllar — oxirida takror yubormaslik uchun */
+  const sentToPc = new Set<string>();
+  const server = createSdkMcpServer({
     name: "pc",
     version: "1.0.0",
     tools: [
@@ -69,6 +71,7 @@ export function createPcServer(workspace: string) {
           if (typeof f === "string") return fail(f);
           try {
             const r = await pcSendFile(f.abs, open ?? true);
+            sentToPc.add(f.abs);
             return ok(`Kompyuterga yuborildi${open === false ? "" : " va ochildi"}: ${r.path}`);
           } catch (e) {
             return fail(e);
@@ -77,4 +80,5 @@ export function createPcServer(workspace: string) {
       ),
     ],
   });
+  return { server, sentToPc };
 }
