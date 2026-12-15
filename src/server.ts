@@ -223,7 +223,8 @@ export function startServer() {
         if (isRateLimited(ip)) return send(res, 429, JSON.stringify({ error: "Juda ko'p noto'g'ri urinish. 15 daqiqadan keyin qayta urining." }));
         if (!(await passwordSet())) return send(res, 409, JSON.stringify({ error: "Parol hali o'rnatilmagan — Telegram botga /parol yozing." }));
         const body = await readJson(req).catch(() => ({}));
-        const session = await loginWithPassword(String(body?.password ?? ""), ua);
+        const temp = body?.temp === true;
+        const session = await loginWithPassword(String(body?.password ?? ""), ua, temp);
         audit("auth", "Dashboard'ga kirish (parol)", { decision: session ? "muvaffaqiyatli" : "rad etildi — parol noto'g'ri", detail: `${ip} · ${ua.slice(0, 120)}` });
         if (!session) {
           recordFail(ip);
@@ -231,8 +232,8 @@ export function startServer() {
           void authNotifier?.(locked ? "locked" : "fail", { ip, ua });
           return send(res, 401, JSON.stringify({ error: "Parol noto'g'ri" }));
         }
-        void authNotifier?.("login", { ip, ua });
-        return send(res, 200, JSON.stringify({ ok: true }), "application/json", { "set-cookie": sessionCookie(session) });
+        void authNotifier?.("login", { ip, ua: temp ? `🔒 ${ua}` : ua });
+        return send(res, 200, JSON.stringify({ ok: true }), "application/json", { "set-cookie": sessionCookie(session, temp) });
       }
 
       // KIRISH KODI: sahifadan so'rash (kod faqat egasining Telegram'iga boradi) va kiritish

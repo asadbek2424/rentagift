@@ -16,6 +16,13 @@ import { isDemo as isDemoMode } from "../lib/api";
 
 const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO — soxta ma'lumot", locked: "KIRISH KERAK" } as const;
 
+/** Shu qurilmadan chiqish: serverda sessiya o'chiriladi, cookie tozalanadi */
+async function logout() {
+  if (!confirm("Bu qurilmadan chiqasizmi?")) return;
+  await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+  location.reload();
+}
+
 export function Header() {
   const link = useStore((s) => s.link);
   const tg = useStore((s) => s.snapshot?.telegram);
@@ -53,6 +60,12 @@ export function Header() {
             <Icon path={IC.smile} size={18} />
             Stiker
           </button>
+          {link !== "demo" && (
+            <button className="tab logout-tab" onClick={() => void logout()} title="Bu qurilmadan chiqish (begona telefonda ishlagach bosing)">
+              <Icon path={IC.logout} size={18} />
+              Chiqish
+            </button>
+          )}
         </ControlBar>
       </div>
       <div className="stats">

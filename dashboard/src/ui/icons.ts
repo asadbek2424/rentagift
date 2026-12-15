@@ -1,5 +1,6 @@
 /** ARES neon UI — chiziqli ikonkalar (24×24, stroke = currentColor). Emoji o'rniga. */
 export const IC = {
+  logout: "M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l4-4-4-4M14 12H4",
   brain: "M12 2a4 4 0 0 1 4 4v1a3 3 0 0 1 3 3v1a3 3 0 0 1-1 5.2V17a4 4 0 0 1-6 3.46A4 4 0 0 1 6 17v-.8A3 3 0 0 1 5 11v-1a3 3 0 0 1 3-3V6a4 4 0 0 1 4-4zM12 2v18.5",
   inbox: "M4 13h4l2 3h4l2-3h4M4 13l2-7h3M15 6h3l2 7v6H4v-6M12 3v8M9 8l3 3 3-3",
   users: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a6 6 0 0 1 3.5 6",

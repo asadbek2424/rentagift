@@ -1512,3 +1512,22 @@ button.stat:hover { border-color: var(--line-2); }
 .stk-count { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .stk-count .stk-input { width: 76px; }
 .stk-plan { margin: 0; padding-left: 22px; max-height: 180px; overflow-y: auto; font-size: 12.5px; color: var(--muted); columns: 2; }
+
+/* Begona qurilma tugmasi (kirish ekrani) */
+.lg-temp { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; height: auto; min-height: 52px; padding: 10px 16px; }
+.lg-temp small { flex-basis: 100%; font-size: 12px; font-weight: 400; color: #7fa6cf; }
+.lg-temp .lg-check { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; border: 1px solid rgba(127, 208, 255, 0.6); color: #0a1a33; }
+.lg-temp.on { border-color: rgba(127, 208, 255, 0.85); box-shadow: 0 0 18px -4px rgba(80, 180, 255, 0.8); }
+.lg-temp.on .lg-check { background: #7fd0ff; }
+
+/* Telefonda chat — to'liq ekran (klaviatura ochilganda ham) */
+@media (max-width: 760px) {
+  .nchat { top: 0; bottom: 0; height: 100vh; height: 100dvh; border-radius: 0; }
+}
+
+/* Telefonda qidiruv qatori tugmalar ustiga tushmasin — pastga, panellar ustiga */
+@media (max-width: 760px) {
+  .hud:not(.cosmos) .cosmos-bar { top: auto; bottom: 96px; left: 12px; right: 12px; justify-content: center; flex-wrap: wrap; }
+  .hud:not(.cosmos) .cosmos-bar .gsearch, .hud:not(.cosmos) .cosmos-bar .gsearch.open { width: auto; flex: 1 1 100%; }
+  .hud:not(.cosmos) .cosmos-bar .gs-res { top: auto; bottom: calc(100% + 6px); }
+}

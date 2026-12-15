@@ -77,6 +77,8 @@ export function LoginScreen() {
   const [shake, setShake] = useState(0);
   const [done, setDone] = useState(false);
   const [hasPw, setHasPw] = useState<boolean | null>(null);
+  // Begona qurilma (boshqa odamning telefoni): sessiya 3 soat, brauzer yopilsa o'zi chiqadi
+  const [temp, setTemp] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
   const chars = [...pw];
 
@@ -92,7 +94,7 @@ export function LoginScreen() {
     setBusy(true);
     setStatus(null);
     try {
-      const r = await fetch("/auth/password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: value }), credentials: "same-origin" });
+      const r = await fetch("/auth/password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: value, temp }), credentials: "same-origin" });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error ?? `Xato (${r.status})`);
       setDone(true);
@@ -228,6 +230,19 @@ export function LoginScreen() {
         <button type="button" className="lg-btn ghost" onClick={() => (setShow((x) => !x), inp.current?.focus())} disabled={hasPw === false}>
           <Ico d={show ? P.eyeOff : P.eye} s={20} />
           <b>{show ? "Parolni yashirish" : "Parolni ko'rsatish"}</b>
+        </button>
+
+        <button
+          type="button"
+          className={`lg-btn ghost lg-temp ${temp ? "on" : ""}`}
+          role="switch"
+          aria-checked={temp}
+          onClick={() => (setTemp((x) => !x), inp.current?.focus())}
+          disabled={hasPw === false}
+        >
+          <span className="lg-check" aria-hidden>{temp ? "✓" : ""}</span>
+          <b>Begona qurilma</b>
+          <small>3 soatda yoki brauzer yopilganda o'zi chiqadi</small>
         </button>
 
         <div className={`lg-note ${status?.kind ?? "info"}`} role="status" aria-live="polite">

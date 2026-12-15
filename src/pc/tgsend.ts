@@ -120,3 +120,29 @@ export async function showChatOnPc(username: string | null | undefined, device?:
     return `Kompyuterda ochilmadi: ${e?.message ?? e}`;
   }
 }
+
+// ---------------------------------------------------------------- yozishmani ko'rish
+export type ChatLine = { me: boolean; text: string; at: string };
+/** Odam bilan oxirgi xabarlar (eskidan yangiga). Userbot bo'lsa — Telegram'ning o'zidan, aks holda ARES bazasidan. */
+export async function recentChat(to: string, limit = 12): Promise<{ label: string; lines: ChatLine[]; source: string }> {
+  const r = await resolve(to);
+  const n = Math.max(1, Math.min(limit, 50));
+  const fmt = (d: Date) => d.toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const ub = userbotClient();
+  if (ub && (r.username || r.chatId)) {
+    try {
+      const msgs: any[] = await ub.getMessages(r.username ?? r.chatId!, { limit: n });
+      const lines = msgs
+        .reverse()
+        .map((m) => ({ me: Boolean(m.out), text: String(m.message || (m.media ? "[media]" : "")).slice(0, 600), at: fmt(new Date(Number(m.date) * 1000)) }))
+        .filter((l) => l.text);
+      return { label: r.label, lines, source: "Telegram" };
+    } catch {}
+  }
+  if (!r.chatId) return { label: r.label, lines: [], source: "yo'q" };
+  const rows = await sql<{ direction: string; text: string; created_at: Date }>(
+    `SELECT direction, text, created_at FROM messages WHERE chat_id=$1 ORDER BY id DESC LIMIT $2`,
+    [r.chatId, n]
+  );
+  return { label: r.label, lines: rows.reverse().map((x) => ({ me: x.direction !== "in", text: String(x.text).slice(0, 600), at: fmt(new Date(x.created_at)) })), source: "ARES bazasi" };
+}

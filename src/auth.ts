@@ -97,13 +97,13 @@ export async function setPassword(pw: string) {
   await kvSet(PW_KEY, { salt, hash, set_at: new Date().toISOString() });
 }
 /** Parolni tekshirish (vaqtga chidamli taqqoslash). To'g'ri bo'lsa — yangi sessiya tokeni. */
-export async function loginWithPassword(pw: string, userAgent: string | undefined): Promise<string | null> {
+export async function loginWithPassword(pw: string, userAgent: string | undefined, temp = false): Promise<string | null> {
   const rec = await kvGet<PwRecord>(PW_KEY, null);
   if (!rec || typeof pw !== "string" || pw.length > 64) return null;
   const got = await scrypt(pw, rec.salt);
   const want = Buffer.from(rec.hash, "hex");
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-  return newSession(userAgent);
+  return newSession(userAgent, temp);
 }
 
 /** Umumiy himoya: soatiga 20 ta noto'g'ri parol (barcha IP'lardan) — parol bilan kirish 1 soatga yopiladi */
@@ -129,12 +129,14 @@ export function recordPasswordFail(): boolean {
 const CODE_TTL_MIN = 5;
 const CODE_MAX_ATTEMPTS = 5;
 
-async function newSession(userAgent: string | undefined): Promise<string> {
+/** Begona qurilma (boshqa odamning telefoni) — sessiya 3 soat, cookie brauzer yopilganda o'chadi */
+export const TEMP_SESSION_HOURS = 3;
+async function newSession(userAgent: string | undefined, temp = false): Promise<string> {
   const s = newToken();
-  await sql(`INSERT INTO sessions (hash, expires_at, user_agent) VALUES ($1, now() + ($2 || ' days')::interval, $3)`, [
+  await sql(`INSERT INTO sessions (hash, expires_at, user_agent) VALUES ($1, now() + ($2 || ' hours')::interval, $3)`, [
     hash(s),
-    String(SESSION_DAYS),
-    (userAgent ?? "").slice(0, 200),
+    String(temp ? TEMP_SESSION_HOURS : SESSION_DAYS * 24),
+    ((temp ? "[begona] " : "") + (userAgent ?? "")).slice(0, 200),
   ]);
   return s;
 }
@@ -188,8 +190,9 @@ export async function isAuthed(req: http.IncomingMessage): Promise<boolean> {
   return rows.length > 0;
 }
 
-export function sessionCookie(token: string) {
-  return `${COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${SESSION_DAYS * 86400}`;
+export function sessionCookie(token: string, temp = false) {
+  // begona qurilmada Max-Age yo'q — brauzer yopilsa cookie o'chadi (serverda baribir 3 soatda tugaydi)
+  return `${COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/` + (temp ? "" : `; Max-Age=${SESSION_DAYS * 86400}`);
 }
 export const clearCookie = `${COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`;
 

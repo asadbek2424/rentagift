@@ -211,7 +211,8 @@ const devName = (ua: string) =>
   /iPhone|iPad/.test(ua) ? "iPhone/iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "noma'lum qurilma";
 let lastFailNote = 0;
 setAuthNotifier(async (kind, from) => {
-  const who = `${devName(from.ua)} · IP ${from.ip.replace(/[<>&]/g, "")}`;
+  const temp = from.ua.startsWith("🔒");
+  const who = `${devName(from.ua)} · IP ${from.ip.replace(/[<>&]/g, "")}${temp ? "\n🔒 Begona qurilma rejimi: 3 soatda yoki brauzer yopilganda o'zi chiqadi" : ""}`;
   if (kind === "fail" && Date.now() - lastFailNote < 10 * 60_000) return; // 10 daqiqada bir marta
   if (kind === "fail") lastFailNote = Date.now();
   const text =
