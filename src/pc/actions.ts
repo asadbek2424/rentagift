@@ -174,3 +174,53 @@ export async function pcPower(action: PowerAction, delay: number, device?: strin
   void emitEvent("task_done", "pc", "core", `⏻ «${pcTargetName(device) ?? ""}» ${action}`, undefined, "agent:pc", { status: "ok" });
   return { ...r, device: pcTargetName(device) ?? "" };
 }
+
+// ---------------------------------------------------------------- qo'shimcha amallar (agent 1.5.5+)
+const X_MIN = "1.5.5";
+export async function pcAppSearch(query: string, device?: string | null) {
+  needAgent(X_MIN, "dastur qidirish", device);
+  return pcCommand<{ query: string; results: { name: string; id: string }[] }>("app_search", { query }, 70_000, device);
+}
+export async function pcAppInstall(o: { name?: string; id?: string }, device?: string | null) {
+  needAgent(X_MIN, "dastur o'rnatish", device);
+  const r = await pcCommand<{ installed: string; note: string }>("app_install", o, 16 * 60_000, device);
+  void emitEvent("task_done", "pc", "core", `📥 O'rnatildi: ${r.installed}`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcAppUninstall(o: { name?: string; id?: string }, device?: string | null) {
+  needAgent(X_MIN, "dastur o'chirish", device);
+  const r = await pcCommand<{ uninstalled: string }>("app_uninstall", o, 11 * 60_000, device);
+  void emitEvent("task_done", "pc", "core", `🗑 O'chirildi: ${r.uninstalled}`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcProcList(device?: string | null) {
+  needAgent(X_MIN, "jarayonlar ro'yxati", device);
+  return pcCommand<{ windows: { name: string; pid: number; mb: number; title: string }[]; top: { name: string; pid: number; mb: number }[] }>("proc_list", {}, 30_000, device);
+}
+export async function pcProcKill(o: { name?: string; pid?: number }, device?: string | null) {
+  needAgent(X_MIN, "dasturni yopish", device);
+  const r = await pcCommand<{ killed: string }>("proc_kill", o, 20_000, device);
+  void emitEvent("task_done", "pc", "core", `✖️ Yopildi: ${r.killed}`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcFileSearch(query: string, opts: { root?: string; limit?: number }, device?: string | null) {
+  needAgent(X_MIN, "fayl qidirish", device);
+  return pcCommand<{ query: string; count: number; results: { name: string; path: string; dir: boolean; size: number; modified: string }[] }>("file_search", { query, ...opts }, 40_000, device);
+}
+export async function pcMessage(text: string, title: string | undefined, device?: string | null) {
+  needAgent(X_MIN, "ekranga xabar", device);
+  const r = await pcCommand<{ shown: string }>("message", { text, title }, 20_000, device);
+  return { ...r, device: pcTargetName(device) ?? "" };
+}
+export async function pcClipboardGet(device?: string | null) {
+  needAgent(X_MIN, "klipboard", device);
+  return pcCommand<{ text: string }>("clipboard_get", {}, 20_000, device);
+}
+export async function pcClipboardSet(text: string, device?: string | null) {
+  needAgent(X_MIN, "klipboard", device);
+  return pcCommand<{ set: boolean; length: number }>("clipboard_set", { text }, 20_000, device);
+}
+export async function pcMedia(action: string, device?: string | null) {
+  needAgent(X_MIN, "ovoz/media", device);
+  return pcCommand<{ action: string; times: number }>("media", { action }, 20_000, device);
+}

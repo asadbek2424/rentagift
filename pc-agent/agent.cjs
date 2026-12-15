@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.5.4";
+const VERSION = "1.5.5";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1338,6 +1338,190 @@ const powerActions = {
   },
 };
 
+
+// ---------------------------------------------------------------- qo'shimcha: dastur o'rnatish, jarayon, qidiruv, qulaylik (1.5.5)
+function exec(cmd, args, timeout = 60_000) {
+  return new Promise((resolve) => {
+    execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, out, errOut) =>
+      resolve({ code: err && typeof err.code === "number" ? err.code : err ? 1 : 0, out: (String(out || "") + String(errOut || "")).trim(), missing: !!(err && err.code === "ENOENT") })
+    );
+  });
+}
+function psSpawn(script) {
+  // kutmasdan ishga tushirish (MessageBox kabi bloklovchi narsalar uchun)
+  const enc = Buffer.from(script, "utf16le").toString("base64");
+  const p = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], { detached: true, stdio: "ignore", windowsHide: true });
+  p.on("error", () => {});
+  p.unref();
+}
+
+const PROTECTED_PROC = /^(system|idle|csrss|wininit|winlogon|services|lsass|smss|dwm|fontdrvhost|registry|memcompression|memory compression|svchost|ares-agent|node)$/i;
+const PROC_LIST_PS = String.raw`
+$ErrorActionPreference='SilentlyContinue'
+$apps = Get-Process | Where-Object { $_.MainWindowTitle } | Sort-Object WorkingSet64 -Descending | Select-Object -First 25 | ForEach-Object { [ordered]@{ name=$_.ProcessName; pid=$_.Id; mb=[int]($_.WorkingSet64/1MB); title=$_.MainWindowTitle.Substring(0,[math]::Min(70,$_.MainWindowTitle.Length)) } }
+$top  = Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 | ForEach-Object { [ordered]@{ name=$_.ProcessName; pid=$_.Id; mb=[int]($_.WorkingSet64/1MB) } }
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+@{ windows=@($apps); top=@($top) } | ConvertTo-Json -Depth 4 -Compress`;
+
+const MEDIA_VK = { volup: 0xAF, voldown: 0xAE, mute: 0xAD, playpause: 0xB3, play: 0xB3, pause: 0xB3, next: 0xB0, prev: 0xB1, stop: 0xB2 };
+
+const extraActions = {
+  // ---- winget: dastur o'rnatish/o'chirish/qidirish
+  async app_search({ query }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const q = String(query || "").trim();
+    if (!q) throw new Error("Nimani qidiray?");
+    if (DRY) return { query: q, dry: true };
+    const r = await exec("winget", ["search", q, "--accept-source-agreements", "--source", "winget"], 60_000);
+    if (r.missing) throw new Error("winget yo'q (Windows eski bo'lishi mumkin). App Installer'ni Microsoft Store'dan o'rnating.");
+    const lines = r.out.split(/\r?\n/);
+    const sep = lines.findIndex((l) => /^-{3,}/.test(l));
+    const rows = (sep >= 0 ? lines.slice(sep + 1) : lines)
+      .filter((l) => l.trim() && !/^\s*$/.test(l))
+      .slice(0, 12)
+      .map((l) => {
+        const cols = l.trim().split(/\s{2,}/);
+        return { name: cols[0] || l.trim(), id: cols[1] || "" };
+      })
+      .filter((x) => x.id);
+    return { query: q, results: rows };
+  },
+  async app_install({ name, id }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const target = id ? ["--id", String(id), "-e"] : [String(name || "").trim()];
+    if (!target[0]) throw new Error("Qaysi dastur?");
+    if (DRY) return { install: id || name, dry: true };
+    log(`📥 Dastur o'rnatilmoqda: ${id || name}…`);
+    const r = await exec("winget", ["install", ...target, "--accept-package-agreements", "--accept-source-agreements", "--source", "winget", "--silent", "--disable-interactivity"], 15 * 60_000);
+    if (r.missing) throw new Error("winget yo'q (App Installer'ni Microsoft Store'dan o'rnating).");
+    const tail = r.out.split(/\r?\n/).filter((l) => l.trim()).slice(-3).join(" ").slice(0, 200);
+    if (r.code !== 0 && !/already installed|installed successfully|muvaffaqiyat/i.test(r.out))
+      throw new Error(`O'rnatilmadi: ${tail || "winget xatosi"}${/elevat|admin|0x80073cf|zarur/i.test(r.out) ? " (kompyuterda administrator ruxsati kerak bo'lishi mumkin)" : ""}`);
+    log(`📥 O'rnatildi: ${id || name}`);
+    return { installed: id || name, note: /already installed/i.test(r.out) ? "Allaqachon o'rnatilgan edi" : "O'rnatildi" };
+  },
+  async app_uninstall({ name, id }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const target = id ? ["--id", String(id), "-e"] : [String(name || "").trim()];
+    if (!target[0]) throw new Error("Qaysi dastur?");
+    if (DRY) return { uninstall: id || name, dry: true };
+    log(`🗑 Dastur o'chirilmoqda: ${id || name}…`);
+    const r = await exec("winget", ["uninstall", ...target, "--accept-source-agreements", "--silent", "--disable-interactivity"], 10 * 60_000);
+    if (r.missing) throw new Error("winget yo'q.");
+    const tail = r.out.split(/\r?\n/).filter((l) => l.trim()).slice(-3).join(" ").slice(0, 200);
+    if (r.code !== 0 && !/successfully|muvaffaqiyat/i.test(r.out)) throw new Error(`O'chirilmadi: ${tail || "topilmadi"}`);
+    return { uninstalled: id || name };
+  },
+  // ---- jarayonlar
+  async proc_list() {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (DRY) return { dry: true };
+    const raw = await psRun(PROC_LIST_PS, {}, 30_000);
+    const i = raw.indexOf("{");
+    try {
+      return JSON.parse(raw.slice(i));
+    } catch {
+      throw new Error("Jarayonlarni o'qib bo'lmadi");
+    }
+  },
+  async proc_kill({ name, pid }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (pid) {
+      if (DRY) return { killed: pid, dry: true };
+      const r = await exec("taskkill", ["/PID", String(pid), "/T", "/F"], 15_000);
+      if (r.code !== 0) throw new Error(r.out.slice(0, 150) || "Yopib bo'lmadi");
+      log(`✖️ Jarayon yopildi: PID ${pid}`);
+      return { killed: `PID ${pid}` };
+    }
+    const nm = String(name || "").trim().replace(/\.exe$/i, "");
+    if (!nm) throw new Error("Qaysi dasturni yopay?");
+    if (PROTECTED_PROC.test(nm)) throw new Error(`«${nm}» — tizim jarayoni, yopib bo'lmaydi`);
+    if (DRY) return { killed: nm, dry: true };
+    const r = await exec("taskkill", ["/IM", `${nm}.exe`, "/T", "/F"], 15_000);
+    if (r.code !== 0) throw new Error(/not found|topilmadi/i.test(r.out) ? `«${nm}» ishlamayapti` : r.out.slice(0, 150));
+    log(`✖️ Dastur yopildi: ${nm}`);
+    return { killed: nm };
+  },
+  // ---- fayl qidirish (faqat o'qiydi, foydalanuvchi papkalari)
+  async file_search({ query, root, limit }) {
+    const q = String(query || "").trim().toLowerCase();
+    if (!q) throw new Error("Nimani qidiray?");
+    const n = Math.max(1, Math.min(Number(limit) || 40, 100));
+    let roots = [];
+    if (root) roots = [await resolveUserPath(root, true)];
+    else {
+      for (const k of ["desktop", "documents", "downloads", "pictures", "videos", "music"]) {
+        const d = await knownFolder(k).catch(() => null);
+        if (d && fs.existsSync(d)) roots.push(d);
+      }
+      if (!roots.length) roots.push(HOME);
+    }
+    roots = [...new Set(roots)];
+    const out = [];
+    const t0 = Date.now();
+    const skip = /^(node_modules|\.git|AppData|\$Recycle|Windows|Program Files)$/i;
+    const walk = (dir, depth) => {
+      if (out.length >= n || Date.now() - t0 > 20_000 || depth > 8) return;
+      let items;
+      try {
+        items = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const it of items) {
+        if (out.length >= n || Date.now() - t0 > 20_000) return;
+        if (it.name.startsWith(".") || skip.test(it.name)) continue;
+        const full = require("node:path").join(dir, it.name);
+        if (it.name.toLowerCase().includes(q)) {
+          try {
+            const st = fs.statSync(full);
+            out.push({ name: it.name, path: full, dir: it.isDirectory(), size: it.isDirectory() ? 0 : st.size, modified: st.mtime.toISOString() });
+          } catch {}
+        }
+        if (it.isDirectory()) walk(full, depth + 1);
+      }
+    };
+    for (const r of roots) walk(r, 0);
+    return { query: q, roots, count: out.length, results: out.slice(0, n) };
+  },
+  // ---- qulayliklar
+  async message({ text, title }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const t = String(text || "").slice(0, 1000);
+    if (!t) throw new Error("Qanday xabar?");
+    if (DRY) return { shown: t, dry: true };
+    const ttl = String(title || "ARES").slice(0, 80).replace(/'/g, "''");
+    const body = t.replace(/'/g, "''");
+    psSpawn(`Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('${body}','${ttl}') | Out-Null`);
+    log(`💬 Ekranga xabar chiqarildi`);
+    return { shown: t };
+  },
+  async clipboard_get() {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (DRY) return { text: "", dry: true };
+    const t = await psRun("Get-Clipboard -Raw", {}, 15_000);
+    return { text: String(t).slice(0, 4000) };
+  },
+  async clipboard_set({ text }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const t = String(text || "");
+    if (!t) throw new Error("Nimani nusxalay?");
+    if (DRY) return { set: true, dry: true };
+    await psRun("Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ARES_TEXT)))", { ARES_TEXT: Buffer.from(t, "utf8").toString("base64") }, 15_000);
+    return { set: true, length: t.length };
+  },
+  async media({ action, times }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const vk = MEDIA_VK[String(action || "").toLowerCase()];
+    if (vk == null) throw new Error("action: volup | voldown | mute | playpause | next | prev | stop");
+    if (DRY) return { action, dry: true };
+    const rep = /vol(up|down)/i.test(action) ? Math.max(1, Math.min(Number(times) || 4, 10)) : 1;
+    const ps = `$s='[DllImport("user32.dll")] public static extern void keybd_event(byte b, byte s, uint f, int e);'; Add-Type -MemberDefinition $s -Name K -Namespace W; 1..${rep} | ForEach-Object { [W.K]::keybd_event(${vk},0,0,0); [W.K]::keybd_event(${vk},0,2,0); Start-Sleep -Milliseconds 40 }`;
+    await psRun(ps, {}, 15_000);
+    return { action, times: rep };
+  },
+};
+
 let conf = null;
 const actions = {
   async info() {
@@ -1419,7 +1603,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions);
+Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";

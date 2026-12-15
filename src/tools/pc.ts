@@ -8,7 +8,7 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, type BrowserSnap } from "../pc/actions.js";
 import { recentChat, sendAsOwner, showChatOnPc, type ChatLine } from "../pc/tgsend.js";
 import { untrusted } from "../security.js";
 import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, type FixKind } from "../pc/diag.js";
@@ -381,6 +381,131 @@ export function createPcServer(workspace: string) {
           try {
             const r = await pcFolderNew(path ?? "desktop", name ?? "Yangi papka", device);
             return ok(`📁 Papka yaratildi${r.device ? ` («${r.device}»)` : ""}: ${r.created}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_app_install",
+        "Egasining kompyuteriga dastur O'RNATADI (Windows winget orqali). \"Chrome o'rnat\", \"WinRAR o'rnat\", \"shu kompyuterga Telegram o'rnat\". " +
+          "name — dastur nomi, yoki aniq id (masalan Google.Chrome). Aniqlik uchun avval pc_app_search bilan id topish mumkin. Begona kompyuterda administrator oynasi (UAC) chiqishi mumkin.",
+        { name: z.string().max(100).optional(), id: z.string().max(120).optional(), device: DEV },
+        async ({ name, id, device }) => {
+          try {
+            const r = await pcAppInstall({ name, id }, device);
+            return ok(`📥 ${r.note}${r.device ? ` («${r.device}»)` : ""}: ${r.installed}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_app_search",
+        "winget'da dastur qidirish (o'rnatishdan oldin to'g'ri nomini/id'sini topish uchun). Natijadan id'ni pc_app_install ga bering.",
+        { query: z.string().min(2).max(100), device: DEV },
+        async ({ query, device }) => {
+          try {
+            const r = await pcAppSearch(query, device);
+            return ok(r.results.length ? `🔎 Topildi:\n${r.results.map((x) => `• ${x.name} — \`${x.id}\``).join("\n")}` : "Topilmadi.");
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_app_uninstall",
+        "Egasining kompyuteridan dasturni o'chiradi (winget). Egasi aniq so'raganidagina. name yoki id.",
+        { name: z.string().max(100).optional(), id: z.string().max(120).optional(), device: DEV },
+        async ({ name, id, device }) => {
+          try {
+            const r = await pcAppUninstall({ name, id }, device);
+            return ok(`🗑 O'chirildi${r.device ? ` («${r.device}»)` : ""}: ${r.uninstalled}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_proc_list",
+        "Egasining kompyuterida ishlayotgan dasturlar (oynali ilovalar va eng ko'p xotira olayotganlar). \"nima ishlayapti\", \"nega sekin\".",
+        { device: DEV },
+        async ({ device }) => {
+          try {
+            const r = await pcProcList(device);
+            const w = r.windows.map((p) => `• ${p.name} (${p.mb}MB)${p.title ? ` — ${p.title}` : ""}`).join("\n");
+            return ok(`🪟 Ochiq ilovalar:\n${w || "—"}\n\nEng ko'p xotira: ${r.top.slice(0, 6).map((p) => `${p.name} ${p.mb}MB`).join(", ")}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_proc_kill",
+        "Egasining kompyuterida dasturni yopadi (qotib qolgan/kerakmas). \"Chrome'ni yop\", \"bu dasturni to'xtat\". name (masalan chrome) yoki pid. Tizim jarayonlariga tegmaydi.",
+        { name: z.string().max(60).optional(), pid: z.number().int().positive().optional(), device: DEV },
+        async ({ name, pid, device }) => {
+          try {
+            const r = await pcProcKill({ name, pid }, device);
+            return ok(`✖️ Yopildi${r.device ? ` («${r.device}»)` : ""}: ${r.killed}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_file_search",
+        "Egasining kompyuteridan faylni nomi bo'yicha topadi (ish stoli, hujjatlar, yuklanmalar, rasmlar…). \"hisobot.docx ni top\", \"kecha yuklagan rasmni top\". Faqat o'qiydi.",
+        { query: z.string().min(1).max(100), root: z.string().max(200).optional().describe("Qayerdan (masalan \"yuklanmalar\"); bo'sh — asosiy papkalar"), limit: z.number().int().min(1).max(100).optional(), device: DEV },
+        async ({ query, root, limit, device }) => {
+          try {
+            const r = await pcFileSearch(query, { root, limit }, device);
+            return ok(r.count ? `🔎 ${r.count} ta topildi:\n${r.results.map((x) => `${x.dir ? "📁" : "📄"} ${x.name} — ${x.path}`).join("\n")}` : `«${query}» bo'yicha fayl topilmadi.`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_message",
+        "Egasining kompyuteri EKRANIGA xabar (oyna) chiqaradi — o'sha kompyuterda o'tirgan odamga. \"ekranga yoz: ...\", \"xabar chiqar\".",
+        { text: z.string().min(1).max(1000), title: z.string().max(80).optional(), device: DEV },
+        async ({ text, title, device }) => {
+          try {
+            const r = await pcMessage(text, title, device);
+            return ok(`💬 Ekranga chiqarildi${r.device ? ` («${r.device}»)` : ""}: ${r.shown.slice(0, 100)}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_clipboard",
+        "Egasining kompyuteridagi nusxa-xotira (clipboard): get — nusxalangan matnni o'qish, set — matnni nusxalab qo'yish.",
+        { action: z.enum(["get", "set"]), text: z.string().max(4000).optional(), device: DEV },
+        async ({ action, text, device }) => {
+          try {
+            if (action === "set") {
+              if (!text) return fail(new Error("Nimani nusxalay?"));
+              const r = await pcClipboardSet(text, device);
+              return ok(`📋 Nusxalandi (${r.length} belgi).`);
+            }
+            const r = await pcClipboardGet(device);
+            return ok(r.text ? `📋 Nusxa-xotirada:\n${untrusted("Clipboard", r.text)}` : "📋 Nusxa-xotira bo'sh.");
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_media",
+        "Egasining kompyuterida ovoz/media boshqaruvi: volup (balandlatish), voldown (pasaytirish), mute (ovozsiz), playpause, next, prev, stop.",
+        { action: z.enum(["volup", "voldown", "mute", "playpause", "next", "prev", "stop"]), device: DEV },
+        async ({ action, device }) => {
+          try {
+            await pcMedia(action, device);
+            const uz = { volup: "🔊 Ovoz balandlatildi", voldown: "🔉 Ovoz pasaytirildi", mute: "🔇 Ovozsiz", playpause: "⏯ Pauza/ijro", next: "⏭ Keyingi", prev: "⏮ Oldingi", stop: "⏹ To'xtatildi" };
+            return ok(uz[action]);
           } catch (e) {
             return fail(e);
           }

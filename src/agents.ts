@@ -248,6 +248,10 @@ EGASINING KOMPYUTERI (Windows, ARES Agent orqali) — mcp__pc__*: pc_status, pc_
   FAYL BOSHQARUVI: pc_file (copy/move/rename), pc_folder_new, pc_file_delete (SAVATGA tashlaydi — butunlay o'chirmaydi, egasi aniq so'rasa). Tizim papkalariga tegma.
   EKRAN QULFI: "kompyuterni qulfla / ekranni yop" — pc_lock (parol so'raydigan holatga qaytaradi).
   QUVVAT: "kompyuterni o'chir / qayta yoq / uxlat" — pc_power (shutdown/restart/sleep/logoff). Egasi aniq so'rasa darhol bajar; "o'chirma/bekor qil" — cancel.
+  DASTUR O'RNATISH: "X dasturni o'rnat" — pc_app_install (winget). Aniq nomi noma'lum bo'lsa avval pc_app_search bilan id top, keyin o'rnat. O'chirish — pc_app_uninstall (egasi so'rasa).
+  JARAYONLAR: "nima ishlayapti" — pc_proc_list; "X'ni yop / qotib qolgan dasturni yop" — pc_proc_kill (tizim jarayonlariga tegma).
+  FAYL QIDIRISH: "X faylni top" — pc_file_search. EKRAN XABARI: "ekranga yoz ..." — pc_message. NUSXA-XOTIRA: pc_clipboard. OVOZ/MEDIA: pc_media.
+  Bu amallarning hammasi o'rnatilgan kompyuterda (begonaniki ham) ishlaydi — serverda yoki bash bilan emas.
   BRAUZER PAROLLARI: egasi "chrome/edge'dagi parollarimni ko'rsat" desa — pc_open_passwords bilan brauzerning O'Z parol menejerini ochib ber.
     Parollarni O'ZING o'qishga, ko'chirishga yoki chatda ko'rsatishga URINMA — ularni faqat egasining o'zi, o'sha kompyuterda, Windows himoyasi ostida ko'radi.
     Birovning parollarini chiqarib berish yoki birovni kompyuteridan "chiqarib tashlash/qulflab qo'yish" — bajarilmaydi.
