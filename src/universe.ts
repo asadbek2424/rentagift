@@ -200,7 +200,9 @@ export async function buildUniverse(): Promise<{ nodes: UNode[]; ts: string }> {
   }
 
   // ---- STICKER STUDIO: har bir stiker — kichik yulduz ----
-  const stks = await sql(`SELECT id, kind, title, prompt, status, in_pack, created_at FROM stickers ORDER BY id DESC LIMIT 40`).catch(() => []);
+  // Telegram'da paketdan o'chirilganlarni bilib olamiz (ko'pi bilan daqiqada bir marta)
+  await import("./stickers/pipeline.js").then((m) => m.syncPacks()).catch(() => {});
+  const stks = await sql(`SELECT id, kind, title, prompt, status, in_pack, created_at FROM stickers WHERE removed_at IS NULL ORDER BY id DESC LIMIT 40`).catch(() => []);
   const SST: Record<string, NodeStatus> = { ready: "ok", failed: "error" };
   for (const k of stks) {
     nodes.push({

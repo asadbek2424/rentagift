@@ -7,7 +7,7 @@
  */
 import { migrateStickers } from "./store.js";
 import { registerStickersApi } from "./api.js";
-import { resumeQueue } from "./pipeline.js";
+import { resumeQueue, syncPacks } from "./pipeline.js";
 export { registerStickersOwner } from "./telegram.js";
 
 export async function migrateStickersModule() {
@@ -17,5 +17,8 @@ export async function migrateStickersModule() {
 export function startStickers() {
   registerStickersApi();
   void resumeQueue().catch((e) => console.error("[stickers] navbat tiklanmadi:", e));
+  // egasi Telegram'da paketdan o'chirgan stikerlarni vaqti-vaqti bilan aniqlash
+  setTimeout(() => void syncPacks(true), 15_000);
+  setInterval(() => void syncPacks(), 5 * 60_000).unref();
   console.log("🎨 Sticker Studio tayyor");
 }

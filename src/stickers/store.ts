@@ -64,6 +64,10 @@ export async function migrateStickers() {
     ALTER TABLE stickers ADD COLUMN IF NOT EXISTS style TEXT;
     ALTER TABLE stickers ADD COLUMN IF NOT EXISTS uid TEXT;
     CREATE INDEX IF NOT EXISTS stickers_uid ON stickers (uid) WHERE uid IS NOT NULL;
+    -- Paketdagi nusxa (Telegram file_unique_id) — egasi paketdan o'chirsa bilib olish uchun
+    ALTER TABLE stickers ADD COLUMN IF NOT EXISTS pack_uid TEXT;
+    ALTER TABLE stickers ADD COLUMN IF NOT EXISTS pack_name TEXT;
+    ALTER TABLE stickers ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ;
     CREATE INDEX IF NOT EXISTS stickers_batch ON stickers (batch) WHERE batch IS NOT NULL;
   `);
 }

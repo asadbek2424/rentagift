@@ -8,7 +8,8 @@
  */
 import { roomChatId } from "../rooms.js";
 import { InlineKeyboard, InputFile, type Bot } from "grammy";
-import { kvGet, kvSet } from "../db.js";
+import { kvGet, kvSet, sql } from "../db.js";
+import { createHash } from "node:crypto";
 import { bus, emitEvent } from "../events.js";
 import { observe } from "../neural/graph.js";
 import { logError } from "../usage.js";
@@ -230,6 +231,10 @@ async function addToPackNow(id: number): Promise<{ ok: boolean; text: string; ur
     pack.count += 1;
     await kvSet(PACK_KEY[target], pack);
     await updateSticker(id, { in_pack: true });
+    // paketdagi nusxaning file_unique_id'si (oxirgi qo'shilgan) — keyin paketdan o'chirilganini sezish uchun
+    const set = await bot.api.getStickerSet(pack.name).catch(() => null);
+    const last = set?.stickers.at(-1);
+    await sql(`UPDATE stickers SET pack_uid=$2, pack_name=$3, removed_at=NULL WHERE id=$1`, [id, last?.file_unique_id ?? null, pack.name]);
     bus.emit("stickers", { id, status: "ready", step: "Paketga qo'shildi", at: Date.now() });
     void emitEvent("task_done", "stickers", "core", `➕ #${id} paketga qo'shildi`, undefined, `sticker:${id}`, { flowId: `sticker:${id}`, status: "ok" });
     return { ok: true, text: "Paketga qo'shildi", url: packUrl(target, pack.name) };
@@ -265,4 +270,97 @@ export async function importSticker(o: { data: Buffer; kind: "tgs" | "webm"; emo
   void observe({ nodes: [{ id: `sticker:${s.id}`, type: "sticker", label: o.title || `Import #${s.id}`, parent: "agent:stickers" }], edges: [["agent:stickers", `sticker:${s.id}`, "edit"]], pulse: ["agent:stickers", `sticker:${s.id}`], pulseKind: "create" });
   const r = await addToPack(s.id);
   return { ...r, id: s.id };
+}
+
+// ---------------------------------------------------------------- paket ↔ baza sinxroni
+/**
+ * Egasi Telegram ichida paketdan stiker/emoji o'chirsa, ARES buni bilmaydi — shu yerda tekshiramiz:
+ * paketda yo'q bo'lganlar in_pack=false, removed_at=now() bo'ladi (koinotda tugun yo'qoladi; ma'lumot o'chmaydi).
+ * Eski yozuvlar (pack_uid yo'q) fayl xeshi bo'yicha moslanadi; faqat paketdagi HAR BIR fayl topilsa
+ * (ya'ni xesh usuli ishonchli bo'lsa) qolganlari "o'chirilgan" deb belgilanadi.
+ */
+const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+let syncing: Promise<number> | null = null;
+let lastSync = 0;
+export function syncPacks(force = false): Promise<number> {
+  if (syncing) return syncing;
+  if (!force && Date.now() - lastSync < 60_000) return Promise.resolve(0);
+  syncing = syncPacksNow()
+    .catch((e) => {
+      console.error("[stickers] paket sinxroni:", e?.description ?? e?.message ?? e);
+      return 0;
+    })
+    .finally(() => {
+      lastSync = Date.now();
+      syncing = null;
+    });
+  return syncing;
+}
+
+async function syncPacksNow(): Promise<number> {
+  if (!bot) return 0;
+  const api = bot.api;
+  let removed = 0;
+  const drop = async (ids: number[]) => {
+    if (!ids.length) return;
+    await sql(`UPDATE stickers SET in_pack=false, removed_at=now(), updated_at=now() WHERE id = ANY($1::int[])`, [ids]);
+    removed += ids.length;
+    for (const id of ids) {
+      bus.emit("stickers", { id, status: "ready", step: "Paketdan olib tashlandi", at: Date.now() });
+      void emitEvent("task_done", "stickers", "core", `🗑 #${id} paketdan olib tashlandi`, undefined, `sticker:${id}`, { flowId: `sticker:${id}`, status: "ok" });
+    }
+  };
+  for (const target of ["sticker", "emoji"] as StickerTarget[]) {
+    const pack = await getPack(target);
+    if (!pack) continue;
+    let set;
+    try {
+      set = await api.getStickerSet(pack.name);
+    } catch (e: any) {
+      if (!/STICKERSET_INVALID|not found/i.test(e?.description ?? "")) throw e;
+      set = null; // paket butunlay o'chirilgan
+    }
+    const uids = new Set(set?.stickers.map((x) => x.file_unique_id) ?? []);
+    const rows = await sql<{ id: number; pack_uid: string | null; pack_name: string | null; emoji: string }>(
+      `SELECT id, pack_uid, pack_name, emoji FROM stickers WHERE in_pack AND target=$1`,
+      [target]
+    );
+    // 1) yangi yozuvlar: aniq file_unique_id bo'yicha
+    await drop(rows.filter((r) => r.pack_name === pack.name && r.pack_uid && !uids.has(r.pack_uid)).map((r) => r.id));
+    // 2) eski yozuvlar (pack_uid yo'q) — faqat bitta qismli paketda (boshqa qismlarda bo'lishi mumkin emas)
+    const legacy = rows.filter((r) => !r.pack_uid && (!r.pack_name || r.pack_name === pack.name));
+    if (!legacy.length || (pack.part ?? 1) > 1) continue;
+    if (!set) {
+      await drop(legacy.map((r) => r.id));
+      continue;
+    }
+    const known = new Set(rows.map((r) => r.pack_uid).filter(Boolean));
+    const unknown = set.stickers.filter((x) => !known.has(x.file_unique_id));
+    const byHash = new Map<string, string>();
+    for (const x of unknown) {
+      const f = await api.getFile(x.file_id);
+      const r = await fetch(`https://api.telegram.org/file/bot${bot.token}/${f.file_path}`);
+      if (r.ok) byHash.set(sha(Buffer.from(await r.arrayBuffer())), x.file_unique_id);
+    }
+    const missing: number[] = [];
+    let matched = 0;
+    for (const r of legacy) {
+      const data = await stickerData(r.id);
+      const uid = data ? byHash.get(sha(data)) : undefined;
+      if (uid) {
+        matched++;
+        await sql(`UPDATE stickers SET pack_uid=$2, pack_name=$3 WHERE id=$1`, [r.id, uid, pack.name]);
+      } else missing.push(r.id);
+    }
+    // paketdagi har bir noma'lum fayl bazada topildi → xesh usuli ishonchli, qolganlari haqiqatan o'chirilgan
+    if (matched === unknown.length) await drop(missing);
+    else {
+      // xesh mos kelmadi (Telegram faylni qayta kodlagan) — emoji bo'yicha: paketda shu emojili noma'lum stiker
+      // umuman qolmagan bo'lsa, u aniq olib tashlangan
+      const emojis = new Set(unknown.map((x) => x.emoji ?? ""));
+      await drop(legacy.filter((r) => missing.includes(r.id) && !emojis.has(r.emoji)).map((r) => r.id));
+    }
+  }
+  if (removed) console.log(`🎨 Paketdan olib tashlanganlar: ${removed}`);
+  return removed;
 }
