@@ -10,7 +10,7 @@ import { sql, kvGet } from "../db.js";
 import { emitEvent } from "../events.js";
 import { guardOutbound } from "../jarvis/handlers.js";
 import { userbotClient } from "../userbot/userbot.js";
-import { pcOnline } from "./hub.js";
+import { pcInfo, pcOnline } from "./hub.js";
 import { pcTelegramOpen, pcTelegramSend } from "./actions.js";
 
 let bot: Bot | null = null;
@@ -110,6 +110,9 @@ async function done(r: { chatId: string | null; label: string }, text: string, v
 export async function showChatOnPc(username: string | null | undefined, device?: string | null): Promise<string> {
   if (!username) return "Kompyuterda ochilmadi: bu odamning @username'i yo'q.";
   if (!pcOnline(device)) return "Kompyuter oflayn — Telegram'da ochib ko'rsatilmadi.";
+  // 1.4.7 dan eski agent Telegram'ni "yashirin" belgisi bilan ochib, oynasini yo'qotib qo'yadi — ularga buyurmaymiz
+  const v = String(pcInfo(device)?.agent ?? "0").split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
+  if (v < 1004007) return "Kompyuterdagi agent hali yangilanmagan — Telegram ochilmadi (bir necha daqiqada o'zi yangilanadi).";
   try {
     const r = await pcTelegramOpen(`@${username}`, device);
     return r.front ? "💻 Chat kompyuteringizdagi Telegram'da ochildi." : "💻 Chat Telegram'da ochildi (oyna orqada qolgan bo'lishi mumkin).";

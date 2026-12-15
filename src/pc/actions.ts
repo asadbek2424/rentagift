@@ -106,7 +106,7 @@ export async function pcBrowserLogin(submit: boolean, device?: string | null) {
   return pcCommand<BrowserSnap & { login: string }>("browser_login", { submit }, 60_000, device);
 }
 export async function pcTelegramSend(to: string, text: string, device?: string | null) {
-  needAgent(VAULT_MIN_AGENT, "Telegram'ga yozish", device);
+  needAgent("1.4.7", "Telegram'ga yozish", device);
   const r = await pcCommand<{ sent: boolean; to: string }>("tg_send", { to, text }, 60_000, device);
   void emitEvent("task_done", "pc", "core", `✉️ Telegram: ${to} ga yozildi`, undefined, "agent:pc", { status: "ok" });
   return r;
@@ -114,7 +114,7 @@ export async function pcTelegramSend(to: string, text: string, device?: string |
 
 /** Chatni kompyuterdagi Telegram Desktop'da ochib ko'rsatish (hech narsa yozmaydi) — agent 1.4.5+ */
 export async function pcTelegramOpen(to: string, device?: string | null) {
-  needAgent("1.4.5", "Telegram'da chatni ochish", device);
+  needAgent("1.4.7", "Telegram'da chatni ochish", device);
   return pcCommand<{ opened: string; front: boolean }>("tg_open", { to }, 40_000, device);
 }
 
