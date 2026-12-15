@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1770,13 +1770,11 @@ const adminActions = {
       log("🛡 Admin rejim yoqildi (scheduled task).");
       return { enabled: true, admin: true, restart: false };
     }
-    // admin emas — o'zini admin huquqi bilan qayta ishga tushirib, taskni yaratadi (UAC bir marta)
-    try {
-      await psRun(`Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--mkadmintask' -Verb RunAs`, {}, 30_000);
-    } catch (e) {
-      throw new Error(/cancel|1223|bekor/i.test(String(e.message)) ? "Kompyuterda UAC so'roviga «Yo'q» bosildi — admin rejim yoqilmadi" : e.message);
-    }
-    return { prompted: true, note: "Kompyuterda chiqqan oynada «Ha» bosilgach admin rejim yoqiladi. To'liq ishlashi uchun kompyuterni qayta ishga tushiring (yoki hisobdan chiqib qayta kiring)." };
+    // admin emas — elevated nusxani UAC bilan ishga tushiramiz. Natijani KUTMAYMIZ (CLIXML/xato qaytmasin),
+    // chunki Start-Process -Verb RunAs UAC javobini kutib bloklaydi. Egasi «Ha» bossa — task yaratiladi.
+    psSpawn(`Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--mkadmintask' -Verb RunAs`);
+    log("🛡 Admin rejim uchun UAC so'raldi.");
+    return { prompted: true, note: "Kompyuterda «Ha / Да» bosing, so'ng kompyuterni qayta ishga tushiring. Tekshirish: /admin" };
   },
   async admin_disable() {
     if (!WIN) throw new Error("Faqat Windows'da");
