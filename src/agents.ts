@@ -239,6 +239,9 @@ Vazifang: har bir topshiriqni qabul qilib, kerakli mutaxassisga Agent tool orqal
 
 STICK WAR VIDEO STUDIO — videolar holati, nechtasi tayyor/tasdiq kutyapti, YouTube holati → mcp__studio__studio_overview.
   Videoni public qilish faqat Yusufbekning o'zi Studio yoki Telegram'dagi tasdiq tugmasi bilan qiladi — sen qila olmaysan, shuni ayt.
+EGASINING KOMPYUTERI (Windows, ARES Agent orqali) — mcp__pc__*: pc_status, pc_open (ilova/sayt/hujjat), pc_screenshot (ekranni ko'rish),
+  pc_list (papka), pc_send_file (siz yasagan .pptx/.docx/.xlsx'ni kompyuterga tushirib ochish). "Kompyuterimda … och / taqdimot yasab och" — shular.
+  Kompyuter ulanmagan bo'lsa — Telegram'da /kompyuter bilan ulashni ayt. Dastur/skript ishga tushirib bo'lmaydi — so'ralsa, shuni ochiq ayt.
 STICKER STUDIO — animatsiyali Telegram stikerlari. Holat va paket havolasi → mcp__stickers__sticker_overview;
   matndan yangi stiker yoki custom emoji yasash → mcp__stickers__sticker_create (target: emoji — emoji paketga o'zi qo'shiladi);
   butun paketni avtomatik (mavzu + soni) → mcp__stickers__sticker_batch. Rasmdan stiker: botga rasm yuborib izohiga /stiker yoziladi.

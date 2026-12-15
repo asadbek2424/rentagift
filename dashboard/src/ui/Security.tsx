@@ -89,6 +89,7 @@ const KINDS: [string, string][] = [
   ["auth", "Kirish"],
   ["studio", "Studio"],
   ["stickers", "Stikerlar"],
+  ["pc", "Kompyuter"],
   ["control", "Boshqaruv"],
   ["memory", "Xotira"],
   ["chat", "Chat"],

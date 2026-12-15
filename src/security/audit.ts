@@ -13,7 +13,7 @@ import { getChannel, ytMissing } from "../studio/youtube.js";
 import { voiceEnabled } from "../jarvis/voice.js";
 import { ffmpegAvailable } from "../studio/ffmpeg.js";
 
-export type AuditKind = "permission" | "policy" | "auth" | "control" | "studio" | "stickers" | "memory" | "chat" | "task";
+export type AuditKind = "pc" | "permission" | "policy" | "auth" | "control" | "studio" | "stickers" | "memory" | "chat" | "task";
 
 export async function migrateAudit() {
   await sql(`

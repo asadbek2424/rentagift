@@ -46,6 +46,7 @@ import { migrateVoice, voiceEnabled, voiceText } from "./jarvis/voice.js";
 import { migrateAbuse, registerAbuseCommands } from "./jarvis/abuse.js";
 import { migrateStudioModule, registerStudioEarly, registerStudioOwner, startStudio } from "./studio/index.js";
 import { migrateStickersModule, registerStickersOwner, startStickers } from "./stickers/index.js";
+import { migratePcModule, registerPcOwner, startPc } from "./pc/index.js";
 import { migrateNeural } from "./neural/model.js";
 import { registerNeuralApi } from "./neural/api.js";
 import { startNeuralCleanup } from "./neural/runtime.js";
@@ -80,6 +81,7 @@ await migrateVoice();
 await migrateAbuse();
 await migrateStudioModule();
 await migrateStickersModule();
+await migratePcModule();
 await migrateNeural();
 await migrateTools();
 await migrateChat();
@@ -180,6 +182,8 @@ registerStudioOwner(bot); // /studio, tasdiq tugmalari, botga yuborilgan gamepla
 startStudio();
 registerStickersOwner(bot); // /stiker: matndan animatsiya, rasmdan video stiker, paket
 startStickers();
+registerPcOwner(bot); // /kompyuter, /ochish, /ekran — Windows kompyuterdagi ARES Agent
+startPc(bot);
 
 bot.command("start", (ctx) =>
   ctx.reply(
@@ -412,6 +416,9 @@ await bot.api.setMyCommands([
   { command: "emoji", description: "😀 Animatsiyali custom emoji" },
   { command: "seriya", description: "📦 Avto: butun emoji/stiker paketi" },
   { command: "uslub", description: "🎯 Stikerlar uchun yagona uslub" },
+  { command: "kompyuter", description: "💻 Kompyuterni ulash va boshqarish" },
+  { command: "ochish", description: "💻 Kompyuterda ilova/sayt ochish" },
+  { command: "ekran", description: "📸 Kompyuter ekrani" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));
 
 // Userbot (ixtiyoriy): xatosi bot ishiga ta'sir qilmasin

@@ -114,6 +114,20 @@ const rawRoutes: { method: "GET" | "POST"; re: RegExp; h: RawHandler }[] = [];
 export function apiRaw(method: "GET" | "POST", re: RegExp, h: RawHandler) {
   rawRoutes.push({ method, re, h });
 }
+/**
+ * Sessiyasiz TASHQI marshrut (cookie emas — o'z tokeni bilan himoyalangan bo'lishi SHART).
+ * Masalan: kompyuter agenti (/pc/…) — qurilma tokeni bilan.
+ */
+const externalRoutes: { method: "GET" | "POST"; re: RegExp; h: RawHandler }[] = [];
+export function externalRoute(method: "GET" | "POST", re: RegExp, h: RawHandler) {
+  externalRoutes.push({ method, re, h });
+}
+/** Qo'shimcha WebSocket yo'li (o'z autentifikatsiyasi bilan), masalan /pc/ws */
+type UpgradeHandler = (req: http.IncomingMessage, socket: import("node:stream").Duplex, head: Buffer) => void;
+const wsRoutes = new Map<string, UpgradeHandler>();
+export function wsRoute(pathname: string, h: UpgradeHandler) {
+  wsRoutes.set(pathname, h);
+}
 /** Sessiyasiz sahifa (masalan, OAuth qaytishi — o'zi state bilan himoyalangan bo'lishi SHART). */
 const pages = new Map<string, RawHandler>();
 export function page(method: "GET", pathname: string, h: RawHandler) {
@@ -259,6 +273,14 @@ export function startServer() {
         return send(res, 302, "", "text/plain", { location: "/", "set-cookie": sessionCookie(session) });
       }
 
+      for (const r of externalRoutes) {
+        if (r.method !== req.method) continue;
+        const m = p.match(r.re);
+        if (!m) continue;
+        for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+        return await r.h({ req, res, params: m.slice(1), query: url.searchParams });
+      }
+
       if (p.startsWith("/api/")) {
         if (!(await isAuthed(req))) return send(res, 401, JSON.stringify({ error: "unauthorized" }));
         if (req.method === "POST" && !sameOrigin(req)) return send(res, 403, JSON.stringify({ error: "origin" }));
@@ -308,6 +330,8 @@ export function startServer() {
 
   server.on("upgrade", async (req, socket, head) => {
     const p = new URL(req.url ?? "/", "http://x").pathname;
+    const extra = wsRoutes.get(p);
+    if (extra) return extra(req, socket, head);
     if (p !== "/ws" || !sameOrigin(req) || !(await isAuthed(req))) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
       return socket.destroy();

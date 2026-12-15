@@ -4,3 +4,7 @@ dist
 data
 dashboard/node_modules
 dashboard/dist
+
+# pc-agent yig'ish natijalari
+pc-agent/sea-prep.blob
+pc-agent/ares-agent.exe

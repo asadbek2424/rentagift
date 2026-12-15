@@ -1,0 +1,53 @@
+# ARES Agent (Windows) — pc-agent/agent.cjs dan bitta faylli ares-agent.exe yig'adi (Node SEA)
+# va Releases'dagi "pc-agent" tegiga qo'yadi. ARES Telegram'da shu havolani beradi.
+name: PC Agent (Windows exe)
+
+on:
+  push:
+    branches: [main]
+    paths: ["pc-agent/**", ".github/workflows/pc-agent.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: ares-agent.exe yig'ish
+        working-directory: pc-agent
+        shell: pwsh
+        run: |
+          node --check agent.cjs
+          node --experimental-sea-config sea-config.json
+          Copy-Item (Get-Command node).Source ares-agent.exe
+          # node.exe imzosini olib tashlaymiz (aks holda Windows "buzilgan imzo" deb ogohlantiradi)
+          $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
+          if ($st) { & $st.FullName remove /s ares-agent.exe }
+          npx --yes postject@1.0.0-alpha.6 ares-agent.exe NODE_SEA_BLOB sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
+          $v = .\ares-agent.exe --version
+          Write-Host $v
+          if ($v -notmatch "ARES Agent") { throw "exe ishlamadi" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ares-agent
+          path: pc-agent/ares-agent.exe
+
+      - name: Releases'ga qo'yish (pc-agent)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view pc-agent *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create pc-agent --title "ARES Agent (Windows)" --latest=false --notes "Kompyuterni ARES'ga ulash uchun dastur. Telegram: /kompyuter → «Yangi kompyuter ulash»."
+          }
+          gh release upload pc-agent pc-agent/ares-agent.exe --clobber
