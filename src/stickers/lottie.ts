@@ -6,7 +6,7 @@
  * rasm, matn qatlami, ifoda (expression), 3D, effektlar va boshqa murakkab narsalar yo'q — faqat shakl qatlamlari.
  */
 import zlib from "node:zlib";
-import { askCreative, jarvisEnabled } from "../jarvis/brain.js";
+import { askCreative, jarvisEnabled, type ImageBlock } from "../jarvis/brain.js";
 
 export const TGS_MAX = 64 * 1024;
 
@@ -42,15 +42,33 @@ BADIIY QOIDALAR:
 
 type Gen = { title: string; emoji: string; lottie: string };
 
+const EMOJI_RULES = `
+BU CUSTOM EMOJI (Telegram matn ichida ~20-100 px ko'rinadi):
+- Obyekt kanvasning deyarli hammasini egallasin (chetdan 16-24 px), mayda detal yo'q — kichik o'lchamda ham aniq o'qilsin.
+- Qalin, yaxlit shakllar; ingichka chiziqlar ishlatma (kontur bo'lsa ≥ 16 px).
+- Harakat aniq va sodda: tebranish, sakrash, urish, pirpiratish.`;
+
+const STYLE_RULES = (style: string) => `
+YAGONA USLUB (bu seriyadagi HAMMA element shu uslubda bo'lishi shart — paket bir butun ko'rinsin):
+${style}
+- Ranglar, kontur qalinligi, belgi/logotip joylashuvi har safar bir xil bo'lsin.`;
+
+export type TgsOpts = { target?: "sticker" | "emoji"; style?: string | null; reference?: ImageBlock | null };
+
 /** Claude'dan Lottie olish; xato bo'lsa — xatoni ko'rsatib bir marta qayta so'raydi */
-export async function generateTgs(prompt: string, onStep?: (s: string) => void): Promise<{ tgs: Buffer; title: string; emoji: string }> {
+export async function generateTgs(prompt: string, onStep?: (s: string) => void, opts: TgsOpts = {}): Promise<{ tgs: Buffer; title: string; emoji: string }> {
+  const system =
+    SYSTEM +
+    (opts.target === "emoji" ? EMOJI_RULES : "") +
+    (opts.style ? STYLE_RULES(opts.style) : "") +
+    (opts.reference ? "\n\nIlova qilingan rasm — USLUB NAMUNASI: rang palitrasi, shakl tili va belgilarni undan ol (nusxa ko'chirma, shu uslubda yangi obyekt chiz)." : "");
   if (!jarvisEnabled) throw new Error("AI ulanmagan (CLAUDE_CODE_OAUTH_TOKEN yoki ANTHROPIC_API_KEY kerak)");
   let feedback = "";
   let lastErr: Error | null = null;
   for (let attempt = 1; attempt <= 2; attempt++) {
     onStep?.(attempt === 1 ? "AI animatsiyani chizmoqda…" : "AI xatoni tuzatib qayta chizmoqda…");
     const user = `Stiker: ${prompt}${feedback ? `\n\nOldingi urinish rad etildi: ${feedback}\nShu xatoni tuzatib, qoidalarga to'liq mos JSON yoz.` : ""}`;
-    const out = await askCreative<Gen>(SYSTEM, user, SCHEMA, "stickers");
+    const out = await askCreative<Gen>(system, user, SCHEMA, "stickers", opts.reference ? [opts.reference] : []);
     try {
       const anim = sanitize(parseLottie(out.lottie));
       const tgs = pack(anim);
@@ -159,4 +177,45 @@ export function pack(anim: any): Buffer {
 export function firstEmoji(s: string): string {
   const m = String(s ?? "").match(/\p{Extended_Pictographic}(?:️|‍\p{Extended_Pictographic})*/u);
   return m ? m[0] : "✨";
+}
+
+// ---------------------------------------------------------------- seriya rejasi (avto rejim)
+const PLAN_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["items"],
+  properties: {
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["name", "emoji"],
+        properties: {
+          name: { type: "string", description: "Element: nima chiziladi va qanday harakat qiladi (5-12 so'z, o'zbekcha)" },
+          emoji: { type: "string", description: "Unga mos BITTA oddiy emoji" },
+        },
+      },
+    },
+  },
+} as const;
+
+/**
+ * Mavzu va uslubdan N ta turli element o'ylab topish (masalan: toj, soat, sovg'a, yurak, olov…).
+ * Takrorlanmasin; har biriga o'z harakati va emoji.
+ */
+export async function planBatch(theme: string, count: number, style?: string | null): Promise<{ name: string; emoji: string }[]> {
+  if (!jarvisEnabled) throw new Error("AI ulanmagan");
+  const out = await askCreative<{ items: { name: string; emoji: string }[] }>(
+    "Sen Telegram stiker/emoji paketlari uchun g'oya beruvchi art-direktorsan. Berilgan mavzu bo'yicha bir-biridan farqli, " +
+      "tanish va kichik o'lchamda ham tushunarli obyekt/emotsiyalar ro'yxatini tuz. Har biriga qisqa harakat yoz. Takrorlama.",
+    `Mavzu: ${theme}\n${style ? `Uslub: ${style}\n` : ""}Soni: aniq ${count} ta.`,
+    PLAN_SCHEMA,
+    "stickers"
+  );
+  const seen = new Set<string>();
+  return (out.items ?? [])
+    .map((i) => ({ name: String(i.name ?? "").trim().slice(0, 200), emoji: firstEmoji(i.emoji) }))
+    .filter((i) => i.name && !seen.has(i.name.toLowerCase()) && seen.add(i.name.toLowerCase()))
+    .slice(0, count);
 }

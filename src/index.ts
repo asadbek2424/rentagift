@@ -409,6 +409,9 @@ await bot.api.setMyCommands([
   { command: "stop", description: "To'xtatish" },
   { command: "studio", description: "🎬 Stick War Video Studio" },
   { command: "stiker", description: "🎨 Animatsiyali stiker yasash" },
+  { command: "emoji", description: "😀 Animatsiyali custom emoji" },
+  { command: "seriya", description: "📦 Avto: butun emoji/stiker paketi" },
+  { command: "uslub", description: "🎯 Stikerlar uchun yagona uslub" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));
 
 // Userbot (ixtiyoriy): xatosi bot ishiga ta'sir qilmasin

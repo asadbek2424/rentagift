@@ -1507,3 +1507,8 @@ button.stat:hover { border-color: var(--line-2); }
   .stk-stats { grid-template-columns: repeat(3, 1fr); }
   .stk.sw { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
 }
+.stk-target { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.stk-auto { border-color: rgba(255, 111, 216, 0.45); box-shadow: 0 0 22px -12px rgba(255, 91, 208, 0.9); }
+.stk-count { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.stk-count .stk-input { width: 76px; }
+.stk-plan { margin: 0; padding-left: 22px; max-height: 180px; overflow-y: auto; font-size: 12.5px; color: var(--muted); columns: 2; }

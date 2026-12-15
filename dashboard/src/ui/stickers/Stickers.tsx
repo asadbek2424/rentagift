@@ -21,11 +21,17 @@ type Item = {
   error: string | null;
   size: number | null;
   in_pack: boolean;
+  target: "sticker" | "emoji";
+  batch: string | null;
   created_at: string;
 };
+type Pack = { name: string; title: string; count: number; url: string };
 type Data = {
   stats: { total: number; working: number; ready: number; failed: number; in_pack: number; today: number };
-  pack: { name: string; title: string; count: number; url: string } | null;
+  pack: Pack | null;
+  emoji_pack: Pack | null;
+  style: { text: string; ref: boolean } | null;
+  batch_max: number;
   items: Item[];
   presets: { id: string; label: string; emoji: string }[];
   ai: boolean;
@@ -90,7 +96,13 @@ export function Stickers() {
   const [prompt, setPrompt] = useState("");
   const [emoji, setEmoji] = useState("");
   const [preset, setPreset] = useState("bounce");
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [target, setTarget] = useState<"emoji" | "sticker">("emoji");
+  const [theme, setTheme] = useState("");
+  const [count, setCount] = useState(20);
+  const [plan, setPlan] = useState<{ name: string; emoji: string }[] | null>(null);
+  const [styleText, setStyleText] = useState<string | null>(null);
+  const refRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -127,24 +139,44 @@ export function Stickers() {
   };
 
   const createText = () =>
-    act("create", () => call("POST", "/api/stickers/create", { prompt, emoji: emoji || undefined }), "Navbatga qo'shildi — AI chizmoqda (≈ 30–90 soniya)").then(() => setPrompt(""));
+    act("create", () => call("POST", "/api/stickers/create", { prompt, emoji: emoji || undefined, target }), "Navbatga qo'shildi — AI chizmoqda (≈ 30–90 soniya)").then(() => setPrompt(""));
+
+  const raw = async (url: string, body: Blob) => {
+    const r = await fetch(url, { method: "POST", credentials: "same-origin", body });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401) setState({ link: "locked" });
+    if (!r.ok) throw new Error(d.error ?? `Xato ${r.status}`);
+    return d;
+  };
 
   const upload = () =>
-    file &&
+    files.length &&
     act(
       "upload",
       async () => {
-        const r = await fetch(`/api/stickers/upload?preset=${encodeURIComponent(preset)}`, { method: "POST", credentials: "same-origin", body: file });
-        const d = await r.json().catch(() => ({}));
-        if (r.status === 401) setState({ link: "locked" });
-        if (!r.ok) throw new Error(d.error ?? `Xato ${r.status}`);
-        return d;
-      },
-      "Navbatga qo'shildi — video stiker tayyorlanmoqda"
+        // bir nechta rasm — bitta seriya: hammasi paketga o'zi qo'shiladi, Telegram'ga oxirida bitta xulosa
+        const batch = files.length > 1 ? `w${Date.now().toString(36)}` : "";
+        const auto = target === "emoji" || files.length > 1 ? "1" : "0";
+        for (const [i, f] of files.entries()) {
+          setBusy(`upload ${i + 1}/${files.length}`);
+          await raw(`/api/stickers/upload?preset=${encodeURIComponent(preset)}&i=${i}&target=${target}&auto=${auto}${batch ? `&batch=${batch}` : ""}`, f);
+        }
+        return { text: `${files.length} ta rasm navbatga qo'shildi${auto === "1" ? " — tayyorlari paketga o'zi qo'shiladi" : ""}` };
+      }
     ).then(() => {
-      setFile(null);
+      setFiles([]);
       if (fileRef.current) fileRef.current.value = "";
     });
+
+  const startBatch = () =>
+    act("batch", async () => {
+      const r: any = await call("POST", "/api/stickers/batch", { theme, count, target });
+      setPlan(r.items);
+      return { text: `⚡ Seriya boshlandi: ${r.count} ta ${target === "emoji" ? "emoji" : "stiker"} — hammasi paketga o'zi qo'shiladi` };
+    });
+
+  const saveStyle = () => act("style", () => call("POST", "/api/stickers/style", { text: styleText ?? data?.style?.text ?? "" }), "Uslub saqlandi");
+  const uploadRef = (f: File) => act("ref", () => raw("/api/stickers/style/ref", f), "Namuna rasm saqlandi");
 
   const s = data?.stats;
   return (
@@ -157,14 +189,18 @@ export function Stickers() {
             <small>STUDIO</small>
           </div>
         </div>
-        {data?.pack ? (
-          <a className="sw-btn stk-pack" href={data.pack.url} target="_blank" rel="noreferrer">
-            📦 Paket ({data.pack.count})
+        {data?.emoji_pack && (
+          <a className="sw-btn stk-pack" href={data.emoji_pack.url} target="_blank" rel="noreferrer">
+            😀 Emoji paket ({data.emoji_pack.count})
           </a>
-        ) : (
-          <p className="muted stk-note">Paket birinchi stiker qo'shilganda avtomatik yaratiladi.</p>
         )}
-        <p className="muted stk-note">Telegram'da ham: botga <b>/stiker</b> + tavsif yozing yoki rasm yuborib izohiga <b>/stiker</b> qo'shing.</p>
+        {data?.pack && (
+          <a className="sw-btn stk-pack" href={data.pack.url} target="_blank" rel="noreferrer">
+            📦 Stiker paket ({data.pack.count})
+          </a>
+        )}
+        {!data?.pack && !data?.emoji_pack && <p className="muted stk-note">Paket birinchi element qo'shilganda avtomatik yaratiladi.</p>}
+        <p className="muted stk-note">Telegram'da ham: botga <b>/seriya 30 mavzu</b> (avto paket), <b>/emoji</b>, <b>/stiker</b>, <b>/uslub</b>. Rasmlarni albom qilib izohiga <b>/emoji</b> yozsangiz — hammasi harakatlanib paketga qo'shiladi.</p>
         <button className="sw-back" onClick={() => (location.hash = "")}>
           ← ARES Universe
         </button>
@@ -206,9 +242,81 @@ export function Stickers() {
             </div>
             {msg && <div className="sw-banner">{msg}</div>}
 
+            <div className="stk-target">
+              <span className="muted">Turi:</span>
+              <button className={`stk-chip ${target === "emoji" ? "on" : ""}`} onClick={() => setTarget("emoji")}>
+                😀 Custom emoji (100 px)
+              </button>
+              <button className={`stk-chip ${target === "sticker" ? "on" : ""}`} onClick={() => setTarget("sticker")}>
+                🖼 Stiker (512 px)
+              </button>
+            </div>
+
+            <div className="stk-forms">
+              <div className="sw-card stk-auto">
+                <h3>⚡ Avto seriya — butun paket</h3>
+                <p className="muted stk-tip">AI mavzu bo'yicha elementlarni o'ylab topadi, hammasini bitta uslubda animatsiya qiladi va paketga o'zi qo'shadi.</p>
+                {!data.ai && <p className="sw-warn">AI ulanmagan.</p>}
+                <textarea
+                  className="stk-input"
+                  rows={3}
+                  maxLength={400}
+                  placeholder="Masalan: sovg'a, toj, soat, yurak, olov, pul, kubok, raketa — savdo kanali uchun"
+                  value={theme}
+                  onChange={(e) => setTheme(e.target.value)}
+                />
+                <div className="sw-actions">
+                  <label className="stk-count">
+                    Soni
+                    <input className="stk-input" type="number" min={1} max={data.batch_max} value={count} onChange={(e) => setCount(Math.max(1, Math.min(data.batch_max, Number(e.target.value) || 1)))} />
+                  </label>
+                  <button className="sw-btn" disabled={!data.ai || theme.trim().length < 3 || !!busy} onClick={startBatch}>
+                    {busy === "batch" ? "AI ro'yxat tuzmoqda…" : `⚡ ${count} ta yasash`}
+                  </button>
+                </div>
+                {plan && (
+                  <ol className="stk-plan">
+                    {plan.map((p, i) => (
+                      <li key={i}>
+                        {p.emoji} {p.name}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+
+              <div className="sw-card">
+                <h3>🎯 Yagona uslub</h3>
+                <p className="muted stk-tip">Hamma yangi emoji/stiker shu uslubda chiziladi — paket bir butun ko'rinadi.</p>
+                <textarea
+                  className="stk-input"
+                  rows={3}
+                  maxLength={600}
+                  placeholder="Masalan: faqat yorqin yashil (#18e000) monoxrom, har bir obyekt yuzida oq logotip belgisi, qalin kontur"
+                  value={styleText ?? data.style?.text ?? ""}
+                  onChange={(e) => setStyleText(e.target.value)}
+                />
+                <input ref={refRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => e.target.files?.[0] && uploadRef(e.target.files[0])} />
+                <div className="sw-actions">
+                  <button className="sw-btn" disabled={!!busy} onClick={saveStyle}>
+                    💾 Saqlash
+                  </button>
+                  <button className="sw-btn" disabled={!!busy} onClick={() => refRef.current?.click()}>
+                    🖼 {data.style?.ref ? "Namunani almashtirish" : "Namuna rasm"}
+                  </button>
+                  {data.style && (
+                    <button className="sw-btn" disabled={!!busy} onClick={() => act("clr", () => call("POST", "/api/stickers/style/clear"), "Uslub tozalandi").then(() => setStyleText(null))}>
+                      Tozalash
+                    </button>
+                  )}
+                </div>
+                {data.style?.ref && <small className="muted">✓ Namuna rasm saqlangan — AI shu uslubga qarab chizadi.</small>}
+              </div>
+            </div>
+
             <div className="stk-forms">
               <div className="sw-card">
-                <h3>✍️ Matndan animatsiya</h3>
+                <h3>✍️ Bittadan: matndan animatsiya</h3>
                 {!data.ai && <p className="sw-warn">AI ulanmagan — matndan stiker yasab bo'lmaydi.</p>}
                 <textarea
                   className="stk-input"
@@ -227,16 +335,20 @@ export function Stickers() {
               </div>
 
               <div className="sw-card">
-                <h3>🖼 Rasmdan video stiker</h3>
+                <h3>🖼 Rasmlardan harakatli {target === "emoji" ? "emoji" : "stiker"}</h3>
                 {!data.ffmpeg && <p className="sw-warn">Serverda ffmpeg yo'q — rasmdan stiker yasab bo'lmaydi.</p>}
                 <input
                   ref={fileRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/gif"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                  multiple
+                  onChange={(e) => setFiles(Array.from(e.target.files ?? []).slice(0, data.batch_max))}
                 />
-                <p className="muted stk-tip">Shaffof fonli PNG eng chiroyli chiqadi.</p>
+                <p className="muted stk-tip">Bir nechta rasm tanlash mumkin (≤ {data.batch_max}) — hammasi seriya bo'lib paketga qo'shiladi. Shaffof fonli PNG eng chiroyli chiqadi.</p>
                 <div className="stk-presets">
+                  <button className={`stk-chip ${preset === "auto" ? "on" : ""}`} onClick={() => setPreset("auto")}>
+                    🎲 Aralash (avto)
+                  </button>
                   {data.presets.map((p) => (
                     <button key={p.id} className={`stk-chip ${preset === p.id ? "on" : ""}`} onClick={() => setPreset(p.id)}>
                       {p.emoji} {p.label}
@@ -244,8 +356,8 @@ export function Stickers() {
                   ))}
                 </div>
                 <div className="sw-actions">
-                  <button className="sw-btn" disabled={!data.ffmpeg || !file || busy === "upload"} onClick={upload}>
-                    {busy === "upload" ? "Yuklanmoqda…" : "🎬 Harakatlantirish"}
+                  <button className="sw-btn" disabled={!data.ffmpeg || !files.length || !!busy} onClick={upload}>
+                    {busy?.startsWith("upload") ? `Yuklanmoqda ${busy.slice(7)}…` : `🎬 Harakatlantirish${files.length > 1 ? ` (${files.length})` : ""}`}
                   </button>
                 </div>
               </div>
@@ -268,7 +380,7 @@ export function Stickers() {
                             {it.emoji} {it.title || it.prompt || (it.kind === "webm" ? "Rasm" : "Stiker")}
                           </b>
                           <small>
-                            #{it.id} · {it.kind === "tgs" ? "Animatsiya (.tgs)" : "Video (.webm)"} {kb(it.size)}
+                            #{it.id} · {it.target === "emoji" ? "Emoji" : "Stiker"} · {it.kind === "tgs" ? "vektor" : "video"} {kb(it.size)}
                           </small>
                           <span className={`sw-pill ${cls}`}>{it.in_pack ? "Paketda" : label}</span>
                           {it.status === "working" && lv?.step && <small className="stk-step">{lv.step}</small>}

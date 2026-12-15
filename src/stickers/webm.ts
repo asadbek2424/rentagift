@@ -51,7 +51,8 @@ function filter(p: Preset): string {
 }
 
 /** Rasm → .webm video stiker. Hajm 256 KB'dan oshsa sifatni pasaytirib qayta kodlaydi. */
-export async function imageToWebm(image: Buffer, preset: Preset): Promise<Buffer> {
+/** side — 512 (stiker) yoki 100 (custom emoji: Telegram talabi 100×100) */
+export async function imageToWebm(image: Buffer, preset: Preset, side = 512): Promise<Buffer> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stk-"));
   const inp = path.join(dir, `in-${crypto.randomBytes(4).toString("hex")}`);
   const out = path.join(dir, "out.webm");
@@ -61,7 +62,7 @@ export async function imageToWebm(image: Buffer, preset: Preset): Promise<Buffer
       await run(FFMPEG, [
         "-hide_banner", "-loglevel", "error", "-y",
         "-loop", "1", "-t", String(DUR), "-i", inp,
-        "-filter_complex", `${filter(preset)},format=yuva420p`,
+        "-filter_complex", `${filter(preset)}${side !== 512 ? `,scale=${side}:${side}:flags=lanczos` : ""},format=yuva420p`,
         "-r", String(FPS), "-t", String(DUR), "-an",
         "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", bitrate, "-crf", String(crf),
         "-deadline", "good", "-cpu-used", "4", "-row-mt", "1", "-auto-alt-ref", "0",
@@ -75,3 +76,7 @@ export async function imageToWebm(image: Buffer, preset: Preset): Promise<Buffer
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** Seriyada rasmlar bir xil harakat qilmasin: "auto" — navbat bilan tanlanadi */
+const AUTO_ORDER: Preset[] = ["bounce", "pulse", "wobble", "float", "shake", "zoom", "spin"];
+export const autoPreset = (i: number): Preset => AUTO_ORDER[Math.abs(i) % AUTO_ORDER.length];
