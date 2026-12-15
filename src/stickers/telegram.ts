@@ -128,10 +128,10 @@ export function registerStickersOwner(bot: Bot) {
         "<b>⚡ Avto rejim (butun paket):</b>\n" +
         "• <code>/seriya 30 sovg'a, toj, soat, yurak, olov…</code> — AI 30 ta element o'ylab topadi, bitta uslubda animatsiya qiladi va emoji paketga o'zi qo'shadi.\n" +
         "• <code>/seriya stiker 20 mushuk emotsiyalari</code> — oddiy stiker paketiga.\n" +
-        "• Tayyor rasmlaringizni <b>albom</b> qilib yuboring, izohiga <code>/emoji</code> yozing — har biri harakatlanadi va paketga qo'shiladi.\n\n" +
+        "• Tayyor rasmlaringizni <b>albom</b> qilib yuboring, izohiga <code>/emoji</code> yozing — har biri harakatlanadi va paketga qo'shiladi. Fon shaffof bo'lishi uchun PNG'larni <b>fayl</b> sifatida yuboring.\n\n" +
         "<b>🎯 Uslub (hamma element bir xil ko'rinsin):</b>\n" +
         "• <code>/uslub faqat yashil (#18e000), oq yuzli logotip belgisi, qalin kontur</code>\n" +
-        "• Namuna rasmga javoban <code>/uslub</code> — AI shu rasm uslubida chizadi. <code>/uslub o'chir</code> — tozalash.\n" +
+        "• Namuna rasmni izohi <code>/uslub</code> bilan yuboring (yoki rasmga javoban /uslub) — AI shu rasm uslubida chizadi. <code>/uslub o'chir</code> — tozalash.\n" +
         `Hozirgi uslub: ${style ? `<i>${esc(style.text || "namuna rasm")}</i>${style.ref ? " 🖼" : ""}` : "yo'q"}\n\n` +
         "<b>Bittadan:</b> <code>/emoji quvnoq toj</code> · <code>/stiker kulayotgan mushuk</code> · rasm + izoh <code>/stiker sakrash</code>\n\n" +
         `Jami: ${st.total} · tayyor: ${st.ready} · paketda: ${st.in_pack}${st.working ? ` · ishlanmoqda: ${st.working}` : ""}`,
@@ -191,13 +191,11 @@ export function registerStickersOwner(bot: Bot) {
   });
 
   // ------------------------------------------------------------ /uslub
-  bot.command(["uslub", "style"], async (ctx) => {
-    const arg = ctx.match.trim();
+  const applyStyle = async (ctx: Context, arg: string, img: Img | null) => {
     if (/^(o'?chir|ochir|off|yo'q|tozala)$/i.test(arg)) {
       await setStyle(null);
       return ctx.reply("🎯 Uslub tozalandi.");
     }
-    const img = imageOf(ctx.message?.reply_to_message);
     if (!arg && !img) {
       const st = await getStyle();
       return ctx.reply(
@@ -214,7 +212,8 @@ export function registerStickersOwner(bot: Bot) {
     }
     await setStyle({ text: arg, ref });
     await ctx.reply(`🎯 Uslub saqlandi${ref ? " (namuna rasm bilan)" : ""}. Endi /emoji, /stiker va /seriya shu uslubda chizadi.`);
-  });
+  };
+  bot.command(["uslub", "style"], (ctx) => applyStyle(ctx, ctx.match.trim(), imageOf(ctx.message?.reply_to_message)));
 
   // ------------------------------------------------------------ rasm + izoh (yoki albom)
   bot.on(["message:photo", "message:document", "message:sticker"], async (ctx: Context, next) => {
@@ -222,6 +221,9 @@ export function registerStickersOwner(bot: Bot) {
     const m = ctx.message!;
     const img = imageOf(m);
     const cap = (m.caption ?? "").trim();
+    // izohida /uslub — shu rasm uslub namunasi bo'ladi (Telegram izohdagi buyruqni bot.command'ga bermaydi)
+    const st = cap.match(/^\/(uslub|style)(@\w+)?\b/i);
+    if (st && img && !m.media_group_id) return applyStyle(ctx, cap.slice(st[0].length).trim(), img);
     const cmd = cap.match(/^\/?(stiker|sticker|emoji)(@\w+)?\b/i);
     const group = m.media_group_id;
     if (group && img) {
