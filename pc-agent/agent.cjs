@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.5.3";
+const VERSION = "1.5.4";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -187,6 +187,31 @@ function regDel() {
     execFileSync("reg.exe", ["delete", RUN_KEY, "/v", RUN_NAME, "/f"], { stdio: "ignore", windowsHide: true });
   } catch {}
 }
+// "Internetdan yuklangan" belgisi (Mark of the Web / Zone.Identifier) — bo'lsa, har ishga tushganda
+// "The publisher could not be verified" ogohlantirishi chiqadi. Belgini olib tashlaymiz (fayl mazmuniga tegmaydi).
+function unblock(file) {
+  if (!WIN || !file) return false;
+  let had = false;
+  for (const ads of [file + ":Zone.Identifier", file + ":Zone.Identifier:$DATA"]) {
+    try {
+      fs.accessSync(ads);
+      had = true;
+    } catch {
+      continue;
+    }
+    try {
+      fs.rmSync(ads, { force: true });
+    } catch {}
+  }
+  if (had) {
+    // tekshirish: hali ham qolgan bo'lsa — PowerShell bilan (ishonchli)
+    try {
+      fs.accessSync(file + ":Zone.Identifier");
+      execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Unblock-File -LiteralPath "${file}"`], { stdio: "ignore", windowsHide: true, timeout: 15000 });
+    } catch {}
+  }
+  return had;
+}
 /** Boshqa exe'ning versiyasi (o'qib bo'lmasa — "0") */
 function exeVersion(file) {
   try {
@@ -204,6 +229,7 @@ function installCopy() {
     // eski yuklab olingan faylni ochganda — yangiroq (o'zi yangilangan) nusxani eskisi bilan almashtirmaymiz
     if (fs.existsSync(dst) && verN(exeVersion(dst)) >= verN(VERSION)) return dst;
     fs.copyFileSync(process.execPath, dst);
+    unblock(dst);
   }
   return dst;
 }
@@ -1433,8 +1459,12 @@ async function checkUpdate(reason = "tekshiruv") {
     fs.renameSync(next, cur);
     // avtomatik ishga tushadigan nusxa boshqa joyda bo'lsa — uni ham yangilaymiz
     try {
-      if (WIN && IS_EXE && path.resolve(autoExe()).toLowerCase() !== path.resolve(cur).toLowerCase() && fs.existsSync(autoExe())) fs.copyFileSync(cur, autoExe());
+      if (WIN && IS_EXE && path.resolve(autoExe()).toLowerCase() !== path.resolve(cur).toLowerCase() && fs.existsSync(autoExe())) {
+        fs.copyFileSync(cur, autoExe());
+        unblock(autoExe());
+      }
     } catch {}
+    unblock(cur);
     log(`✓ ${v.version} o'rnatildi — qayta ishga tushyapman…`);
     // yangi versiya doim orqa fonda (oynasiz, savolsiz) ishga tushadi — ulanish allaqachon sozlangan
     const child = spawn(cur, ["--hidden", "--bg", "--after-update", String(process.pid)], { detached: true, stdio: "ignore", windowsHide: true });
@@ -1564,6 +1594,13 @@ async function waitForExit(pid) {
 }
 
 async function main() {
+  // internetdan yuklangan belgisini bir marta tozalaymiz (har ishga tushganda "noma'lum nashriyot" so'ramasligi uchun)
+  if (WIN && IS_EXE) {
+    try {
+      unblock(process.execPath);
+      if (fs.existsSync(autoExe())) unblock(autoExe());
+    } catch {}
+  }
   // oynadan orqa fonga o'tkazilgan nusxa: oldingisi chiqib ketishini kutadi
   const wp = ARGS.indexOf("--wait-pid");
   if (wp >= 0) await waitForExit(Number(ARGS[wp + 1]));
