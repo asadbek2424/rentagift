@@ -40,8 +40,16 @@ export async function transcribe(buf: Buffer, filename: string, mime = "audio/og
   form.append("model", model);
   form.append("response_format", "json");
   form.append("temperature", "0");
-  // Til avtomatik aniqlanadi; ishora — o'zbek/rus aralash suhbatlar
-  form.append("prompt", "Salom, qalaysiz? Assalomu alaykum. Привет. O'zbekcha va ruscha suhbat.");
+  // Tilni aniq aytamiz (o'zbek) — auto-aniqlashda o'zbekcha ko'pincha noto'g'ri chiqadi. VOICE_LANG=auto bilan o'chirish mumkin.
+  const lang = process.env.VOICE_LANG ?? "uz";
+  if (lang && lang !== "auto") form.append("language", lang);
+  // Ishora (prompt) — Whisper shu so'zlarni to'g'ri tanishi uchun ARES buyruq lug'ati:
+  form.append(
+    "prompt",
+    "ARES, yusufbe. Buyruqlar: telegramni och, word och, powerpoint och, chrome ochib qidir, kompyuterni tahlil qil, " +
+      "internetni tuzat, xabar yubor, ekranni ko'rsat, dastur o'rnat, faylni top, Telegramda yoz, hammasini tuzat, admin rejim. " +
+      "Kompyuterlar: uy, noutbuk. Masalan: «noutbukda word och va hisobot yoz», «uydagi kompyuterda chrome och»."
+  );
   const r = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${groq ? GROQ : OPENAI}` }, body: form });
   if (!r.ok) throw new Error(`transkripsiya xatosi (${r.status}): ${(await r.text()).slice(0, 200)}`);
   const j = (await r.json()) as { text?: string };
