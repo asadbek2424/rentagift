@@ -4,6 +4,7 @@
  * Kalit (biri yetarli, faqat Railway Variables'da):
  *  - GROQ_API_KEY   — tavsiya: bepul limit, tez, whisper-large-v3 (o'zbek/rus yaxshi)
  *  - OPENAI_API_KEY — pullik (~$0.006/daqiqa)
+ *  - ELEVENLABS_API_KEY — ixtiyoriy: Scribe modeli, o'zbekchada eng aniq (bo'lsa birinchi shu ishlatiladi, xato bo'lsa Whisper)
  * Telegram ovozlari (OGG/Opus) va dumaloq videolar (MP4) to'g'ridan-to'g'ri yuboriladi — ffmpeg kerak emas.
  * Natija bazada keshlanadi: bir xabar ikki marta pul/limit sarflamaydi.
  */
@@ -15,9 +16,10 @@ import { logError } from "../usage.js";
 
 const GROQ = process.env.GROQ_API_KEY ?? "";
 const OPENAI = process.env.OPENAI_API_KEY ?? "";
+const ELEVEN = process.env.ELEVENLABS_API_KEY ?? "";
 const MAX_SEC = Number(process.env.VOICE_MAX_SEC ?? 600); // 10 daqiqadan uzunini o'girmaymiz (limitni tejash)
 
-export const voiceEnabled = Boolean(GROQ || OPENAI);
+export const voiceEnabled = Boolean(ELEVEN || GROQ || OPENAI);
 
 export async function migrateVoice() {
   await sql(`
@@ -31,7 +33,30 @@ export async function migrateVoice() {
 }
 
 /** Audio bufer → matn */
+/** ElevenLabs Scribe — o'zbek tilida Whisper'dan aniqroq (ELEVENLABS_API_KEY bo'lsa birinchi shu) */
+async function transcribeEleven(buf: Buffer, filename: string, mime: string): Promise<string> {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(buf)], { type: mime }), filename);
+  form.append("model_id", process.env.ELEVENLABS_STT_MODEL ?? "scribe_v1");
+  const lang = process.env.VOICE_LANG ?? "uz";
+  if (lang && lang !== "auto") form.append("language_code", lang);
+  form.append("tag_audio_events", "false");
+  const r = await fetch("https://api.elevenlabs.io/v1/speech-to-text", { method: "POST", headers: { "xi-api-key": ELEVEN }, body: form });
+  if (!r.ok) throw new Error(`ElevenLabs transkripsiya xatosi (${r.status}): ${(await r.text()).slice(0, 200)}`);
+  const j = (await r.json()) as { text?: string };
+  return (j.text ?? "").trim();
+}
+
 export async function transcribe(buf: Buffer, filename: string, mime = "audio/ogg"): Promise<string> {
+  if (ELEVEN) {
+    try {
+      const t = await transcribeEleven(buf, filename, mime);
+      if (t || !(GROQ || OPENAI)) return t;
+    } catch (e) {
+      if (!(GROQ || OPENAI)) throw e; // zaxira yo'q
+      console.warn("ElevenLabs ishlamadi, Whisper'ga o'tildi:", (e as Error).message);
+    }
+  }
   const groq = Boolean(GROQ);
   const url = groq ? "https://api.groq.com/openai/v1/audio/transcriptions" : "https://api.openai.com/v1/audio/transcriptions";
   const model = process.env.VOICE_MODEL ?? (groq ? "whisper-large-v3" : "whisper-1");
