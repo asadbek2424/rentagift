@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { call, isDemo } from "../../lib/api";
 import { setState } from "../../lib/store";
+import { Orbit, type OrbitItem } from "./Orbit";
 import "./workflows.css";
 
 /* =========================================================================
@@ -64,6 +65,7 @@ export function Workflows() {
   const [msg, setMsg] = useState<string | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [openRun, setOpenRun] = useState<number | null>(null);
+  const [focus, setFocus] = useState<string>("trigger");
 
   const load = useCallback(async () => {
     if (isDemo()) return;
@@ -140,8 +142,12 @@ export function Workflows() {
     [a[i], a[j]] = [a[j], a[i]];
     edit({ nodes: a });
   };
-  const addNode = () =>
-    draft && draft.nodes.length < 8 && edit({ nodes: [...draft.nodes, { id: uid(), agent: "developer", title: "Developer AI", prompt: "" }] });
+  const addNode = () => {
+    if (!draft || draft.nodes.length >= 8) return null;
+    const id = uid();
+    edit({ nodes: [...draft.nodes, { id, agent: "developer", title: "Developer AI", prompt: "" }] });
+    return id;
+  };
   const delNode = (i: number) => draft && draft.nodes.length > 1 && edit({ nodes: draft.nodes.filter((_, j) => j !== i) });
 
   const save = () =>
@@ -206,13 +212,14 @@ export function Workflows() {
     setDirty(false);
     setSel(id);
     setOpenRun(null);
+    setFocus("trigger");
   };
 
   return (
     <motion.div className="sw wf" initial={{ opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.25 }}>
       <aside className="sw-nav">
         <div className="sw-brand">
-          <span className="sw-logo wf-logo">🔁</span>
+          <span className="sw-logo wf-logo" />
           <div>
             <b>WORKFLOWS</b>
             <small>AVTOMATLASHTIRISH</small>
@@ -288,45 +295,81 @@ export function Workflows() {
             {msg && <div className="sw-banner">{msg}</div>}
             {dirty && <div className="sw-banner wf-dirty">✏️ Saqlanmagan o'zgarishlar bor</div>}
 
-            {/* ------------------------------------------------ tugunlar oqimi */}
-            <div className="wf-canvas">
-              <TriggerCard t={draft.trigger} repos={data.repos} onChange={(t) => edit({ trigger: t })} />
-              {draft.nodes.map((n, i) => (
-                <NodeCard
-                  key={n.id}
-                  n={n}
-                  i={i}
-                  total={draft.nodes.length}
-                  agents={data.agents}
-                  status={runs.find((r) => r.id === (openRun ?? draft.last_run?.id))?.steps?.find((s) => s.node_id === n.id)?.status}
-                  onChange={(p) => setNode(i, p)}
-                  onMove={(d) => moveNode(i, d)}
-                  onDelete={() => delNode(i)}
-                />
-              ))}
-              <div className="wf-link" />
-              <button className="wf-add" onClick={addNode} disabled={draft.nodes.length >= 8} title="Oqimga yangi agent qo'shish (ko'pi bilan 8)">
-                ＋<br />
-                Agent qo'shish
-              </button>
-              <div className="wf-link" />
-              <div className="wf-node wf-report">
-                <header>
-                  <span className="wf-ico">📊</span>
-                  <b>ARES Hisobot</b>
-                </header>
-                <p className="muted">Natija shu yerlarga yuboriladi:</p>
-                <label className="wf-check">
-                  <input type="checkbox" checked={draft.output.dashboard} onChange={(e) => edit({ output: { ...draft.output, dashboard: e.target.checked } })} /> Dashboard
-                </label>
-                <label className="wf-check">
-                  <input type="checkbox" checked={draft.output.telegram} onChange={(e) => edit({ output: { ...draft.output, telegram: e.target.checked } })} /> Telegram
-                </label>
-              </div>
-            </div>
-            <p className="muted wf-hint">
-              Agentlar ketma-ket ulanadi: har qadam oldingisining natijasini oladi. Tartibni ◀ ▶ bilan o'zgartiring. Agentlar faqat tahlil qiladi — kodni o'zgartirmaydi, push qilmaydi.
-            </p>
+            {/* ------------------------------------------------ sayyora ko'rinishi + tahrir paneli */}
+            {(() => {
+              const shown = runs.find((r) => r.id === (openRun ?? draft.last_run?.id));
+              const stOf = (id: string) => shown?.steps?.find((s) => s.node_id === id)?.status;
+              const items: OrbitItem[] = [
+                { key: "trigger", kind: "trigger", label: "Trigger", sub: trigLabel(draft.trigger) },
+                ...draft.nodes.map((n, i) => ({
+                  key: n.id,
+                  kind: "agent" as const,
+                  label: n.title || (data.agents.find((a) => a.id === n.agent)?.label ?? n.agent),
+                  sub: `${i + 1}-qadam · ${data.agents.find((a) => a.id === n.agent)?.label ?? n.agent}`,
+                  status: stOf(n.id),
+                })),
+                ...(draft.nodes.length < 8 ? [{ key: "add", kind: "add" as const, label: "Agent qo'shish", sub: `${draft.nodes.length}/8` }] : []),
+              ];
+              const fIdx = draft.nodes.findIndex((n) => n.id === focus);
+              const fKey = focus === "report" || focus === "trigger" || fIdx >= 0 ? focus : "trigger";
+              return (
+                <div className="wf-space">
+                  <div className="wf-orbit-box">
+                    <Orbit
+                      items={items}
+                      focus={fKey}
+                      live={live}
+                      coreStatus={shown?.status === "running" && shown.steps.every((s) => s.status === "ok") ? "running" : shown?.status}
+                      onPick={(k) => {
+                        if (k === "add") {
+                          const id = addNode();
+                          if (id) setFocus(id);
+                        } else setFocus(k);
+                        // telefonda tahrir paneli pastda — unga o'tkazamiz
+                        if (window.innerWidth <= 1100) setTimeout(() => document.querySelector(".wf-edit")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+                      }}
+                    />
+                  </div>
+                  <div className="wf-edit">
+                    {fKey === "trigger" ? (
+                      <TriggerCard t={draft.trigger} repos={data.repos} onChange={(t) => edit({ trigger: t })} />
+                    ) : fKey === "report" ? (
+                      <div className="wf-node wf-report">
+                        <header>
+                          <span className="wf-ico">☀️</span>
+                          <b>ARES Hisobot</b>
+                        </header>
+                        <p className="muted">Oxirgi agent natijasi markazdagi ARES yadrosiga keladi va shu yerlarga yuboriladi:</p>
+                        <label className="wf-check">
+                          <input type="checkbox" checked={draft.output.dashboard} onChange={(e) => edit({ output: { ...draft.output, dashboard: e.target.checked } })} /> Dashboard
+                        </label>
+                        <label className="wf-check">
+                          <input type="checkbox" checked={draft.output.telegram} onChange={(e) => edit({ output: { ...draft.output, telegram: e.target.checked } })} /> Telegram
+                        </label>
+                      </div>
+                    ) : (
+                      <NodeCard
+                        n={draft.nodes[fIdx]}
+                        i={fIdx}
+                        total={draft.nodes.length}
+                        agents={data.agents}
+                        status={stOf(draft.nodes[fIdx].id)}
+                        onChange={(p) => setNode(fIdx, p)}
+                        onMove={(d) => moveNode(fIdx, d)}
+                        onDelete={() => {
+                          delNode(fIdx);
+                          setFocus("trigger");
+                        }}
+                      />
+                    )}
+                    <p className="muted wf-hint">
+                      Sharni bosing — shu yerda tahrir qilinadi. Oqim: Trigger → agentlar (soat yo'nalishida) → markazdagi ARES yadrosi. Har qadam oldingisining natijasini oladi. Agentlar faqat
+                      tahlil qiladi — kodni o'zgartirmaydi, push qilmaydi.
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* ------------------------------------------------ bajarilish tarixi */}
             <div className="sw-card wf-history">
@@ -426,16 +469,15 @@ function NodeCard(p: {
   const { n, i, total, agents } = p;
   return (
     <>
-      <div className={`wf-link ${p.status === "running" ? "live" : ""}`} />
       <div className={`wf-node wf-agent ${p.status ?? ""}`}>
         <header>
           <span className="wf-ico">🤖</span>
           <b>{i + 1}-qadam</b>
           <span className="wf-tools">
-            <button onClick={() => p.onMove(-1)} disabled={i === 0} title="Chapga">
+            <button onClick={() => p.onMove(-1)} disabled={i === 0} title="Oldinroq qadam">
               ◀
             </button>
-            <button onClick={() => p.onMove(1)} disabled={i === total - 1} title="O'ngga">
+            <button onClick={() => p.onMove(1)} disabled={i === total - 1} title="Keyinroq qadam">
               ▶
             </button>
             <button onClick={p.onDelete} disabled={total <= 1} title="Olib tashlash">
