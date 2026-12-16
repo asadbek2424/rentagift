@@ -108,6 +108,8 @@ export type CoreSink = {
   onFile?: FileSender;
   /** Shu ish uchun qo'shimcha MCP serverlar (masalan, kod kanali: gh_* tool'lari — aynan shu vazifaning repo'siga bog'langan) */
   mcp?: { servers: Record<string, any>; allow: string[] };
+  /** Avtomatik xotiraga yozilmasin (masalan, workflow ishga tushirishlari — ishonchsiz kirish ma'lumoti bilan) */
+  noMemory?: boolean;
   /** Egasi butun ishga oldindan BITTA ruxsat bergan (ARES ONG rejasi) — ish davomida qayta so'ralmaydi */
   preApproved?: boolean;
   /** Javobdan keyingi qisqa xabar (masalan, fayl yuborilmadi) */
@@ -540,7 +542,7 @@ export function createCore(bot: Bot, workspace: string) {
       } catch (e) {
         logError("files", e);
       }
-      if (!failedMsg && finalText) {
+      if (!failedMsg && finalText && !sink.noMemory) {
         const answer = finalText;
         const goal = (plan as Plan | null)?.goal;
         void autoMemory({ prompt, answer, planGoal: goal, source: sink.source === "telegram" ? "telegram" : `chat`, flowId })

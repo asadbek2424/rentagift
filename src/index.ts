@@ -16,6 +16,7 @@ import { memorySummary } from "./tools/memory.js";
 import { startReminderLoop } from "./tools/reminders.js";
 import { registerApprovalHandlers } from "./permissions.js";
 import { createCore, planText, type CoreSink } from "./core.js";
+import { migrateWorkflows, registerWorkflowApi, startWorkflows } from "./workflows/engine.js";
 import { migrateChat, registerChat } from "./chat/chat.js";
 import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
@@ -92,6 +93,7 @@ await migrateMind();
 await migrateSocial();
 await migrateGithub();
 await migrateDevChannel();
+await migrateWorkflows();
 await migrateGraph(); // TIRIK TARMOQ (birinchi marta — bazadagi tarixdan tiklanadi)
 console.log("🗄  Baza tayyor");
 startServer();
@@ -107,6 +109,8 @@ const saveSession = (id: string | null) => kvSet("agent_session", id);
 const bot = new Bot(BOT_TOKEN);
 registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun)
 const core = createCore(bot, WORKSPACE); // markaziy orkestrator: Telegram va dashboard chat'i uchun umumiy
+registerWorkflowApi(); // /api/workflows — avtomatlashtirish (trigger → agentlar → hisobot)
+startWorkflows(core, bot, OWNER_ID);
 registerChat(core, OWNER_ID); // ARES Neural Chat (dashboard)
 registerMemoryApi(); // ARES MEMORY oynasi
 registerHealthApi(bot, api); // TIRIK TARMOQ: tool'lar haqiqiy tekshiruvi

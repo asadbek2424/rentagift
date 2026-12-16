@@ -251,6 +251,8 @@ type State = {
   stickersOpen: boolean;
   /** ARES Command Center sahifasi (#command) — to'liq ekran 2D boshqaruv markazi */
   command: boolean;
+  /** ARES Workflows sahifasi (#workflows) — avtomatlashtirish: trigger → agentlar → hisobot */
+  workflows: boolean;
   stickerLive: Record<number, StickerLive>;
   stickerTick: number;
   /** NEURAL ENERGY NETWORK: agent tool'lari va ularning jonli signali */
@@ -305,6 +307,7 @@ let state: State = {
   studioTick: 0,
   stickersOpen: false,
   command: location.hash.startsWith("#command"),
+  workflows: location.hash.startsWith("#workflows"),
   stickerLive: {},
   stickerTick: 0,
   tools: [],
