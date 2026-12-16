@@ -31,6 +31,18 @@ jobs:
           # node.exe imzosini olib tashlaymiz (aks holda Windows "buzilgan imzo" deb ogohlantiradi)
           $st = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
           if ($st) { & $st.FullName remove /s ares-agent.exe }
+          # Ikonka + metadata (postject'dan OLDIN — SEA blob buzilmasligi uchun).
+          # Ogohlantirishni yo'qotmaydi (imzo baribir yo'q), lekin "node.exe" o'rniga ARES nomi/ikonkasi chiqadi.
+          $av = (Select-String -Path agent.cjs -Pattern 'VERSION = "([^"]+)"').Matches[0].Groups[1].Value
+          npx --yes rcedit@3.1.0 ares-agent.exe `
+            --set-icon ares.ico `
+            --set-version-string "ProductName" "ARES Agent" `
+            --set-version-string "FileDescription" "ARES kompyuter agenti" `
+            --set-version-string "CompanyName" "ARES" `
+            --set-version-string "LegalCopyright" "ARES" `
+            --set-version-string "OriginalFilename" "ares-agent.exe" `
+            --set-file-version "$av" `
+            --set-product-version "$av"
           npx --yes postject@1.0.0-alpha.6 ares-agent.exe NODE_SEA_BLOB sea-prep.blob --sentinel-fuse NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2
           $v = .\ares-agent.exe --version
           Write-Host $v
@@ -53,6 +65,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          ARES_UPDATE_PRIVKEY: ${{ secrets.ARES_UPDATE_PRIVKEY }}
         run: |
           gh release view pc-agent *> $null
           if ($LASTEXITCODE -ne 0) {
@@ -70,5 +83,9 @@ jobs:
           $runtime = (Select-String -Path pc-agent/agent.cjs -Pattern '^const RUNTIME = "([^"]+)"').Matches[0].Groups[1].Value
           $repo = "${{ github.repository }}"
           @{ version = $ver; sha256 = $sha; size = $size; url = "https://github.com/$repo/releases/download/pc-agent/ares-agent.exe"; code_sha256 = $codeSha; code_url = "https://github.com/$repo/releases/download/pc-agent/agent-code.cjs"; runtime_version = $runtime } | ConvertTo-Json | Set-Content -Encoding utf8 version.json
+          # ed25519 imzo qo'shamiz (agent 1.6.9+ imzosiz yangilanishni rad etadi).
+          # Private key — ARES_UPDATE_PRIVKEY secret; yo'q bo'lsa bu yerda to'xtaydi va version.json YUKLANMAYDI
+          # (eski imzolanmagan version.json o'rnida qolmaydi — begona kod tarqatilmaydi).
+          node pc-agent/sign-version.mjs version.json
           Get-Content version.json
           gh release upload pc-agent version.json --clobber
