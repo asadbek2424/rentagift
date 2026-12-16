@@ -334,6 +334,9 @@ class MainActivity : Activity() {
             Perm("Rasm va videolar", "oxirgi suratlar", mediaOk) {
                 requestPermissions(if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE), 2)
             },
+            Perm("Kontaktlar", "«Doniyor akaga yoz» — ismi bo'yicha topish (ro'yxat telefondan chiqmaydi)", has(Manifest.permission.READ_CONTACTS)) {
+                requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 5)
+            },
             Perm("Joylashuv", "qayerdaligingiz (so'ralganda)", locOk) {
                 requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 3)
             },

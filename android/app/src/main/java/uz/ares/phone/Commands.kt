@@ -36,6 +36,9 @@ object Commands {
         "files" -> files(c, a.optString("dir", "downloads"), a.optBoolean("recent"))
         "file_get" -> fileGet(c, a.getString("path"))
         "location" -> location(c)
+        "contacts" -> Messaging.contactsJson(Messaging.find(c, a.getString("query")))
+        "message" -> Messaging.send(c, a)
+        "dial" -> Messaging.dial(c, a)
         else -> throw IllegalArgumentException("Noma'lum buyruq: $action")
     }
 
@@ -50,6 +53,7 @@ object Commands {
             .put("accessibility", AresAccessibility.instance != null)
             .put("notifications", AresNotificationListener.enabled(c))
             .put("files", Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
+            .put("contacts", has(c, android.Manifest.permission.READ_CONTACTS))
             .put("location", has(c, android.Manifest.permission.ACCESS_FINE_LOCATION) || has(c, android.Manifest.permission.ACCESS_COARSE_LOCATION))
     }
 

@@ -172,6 +172,57 @@ export function createPhoneServer(workspace: string) {
           return ok(`📱 Telefonga yuborildi: ${f.name}`);
         }
       ),
+      tool(
+        "phone_message",
+        "Telefondan XABAR YUBORISH kontakt nomi bilan (Telegram / WhatsApp / SMS). «Doniyor akaga yoz …» kabi so'rovlar uchun FAQAT shu tool: " +
+          "kontaktni telefon o'zi topadi, chatni raqam orqali ochadi, matnni yozadi, egasidan «Ha, yubor» tasdig'ini oladi va yuboradi. " +
+          "to — kontakt nomi qo'shimchasiz («Doniyor akaga» → «Doniyor aka»); app — telegram (standart), whatsapp yoki sms. " +
+          "Natijada need_choice bo'lsa — egasidan qaysi biri ekanini so'ra va tanlangan raqamni phone bilan qayta chaqir. Username so'rama.",
+        {
+          to: z.string().min(1).max(100),
+          text: z.string().min(1).max(4000),
+          app: z.enum(["telegram", "whatsapp", "sms"]).optional(),
+          phone: z.string().max(30).optional(),
+        },
+        async (a) => {
+          try {
+            const r = await phoneCommand<Record<string, unknown>>("message", { ...a, app: a.app ?? "telegram" }, 110_000);
+            const { screen: scr, need_choice, ...rest } = r as any;
+            const parts = [JSON.stringify(rest, null, 1)];
+            if (need_choice) parts.push(untrusted("mos kontaktlar", JSON.stringify(need_choice, null, 1)));
+            if (scr) parts.push(untrusted("telefon ekrani", String(scr.text ?? "")));
+            return ok(parts.join("\n"));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_contacts",
+        "Telefon kontaktlaridan ism bo'yicha qidirish (kirill/lotin, «Daniyor/Doniyor» farqlari hisobga olinadi). Natija — mos kontaktlar va raqamlari.",
+        { query: z.string().min(1).max(100) },
+        async ({ query }) => {
+          try {
+            return ok(untrusted("telefon kontaktlari", JSON.stringify(await phoneCommand("contacts", { query }, 20_000), null, 1)));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_call",
+        "Kontaktga qo'ng'iroq: telefonda faqat raqam terish oynasi ochiladi, qo'ng'iroq tugmasini egasi o'zi bosadi. to — kontakt nomi, yoki phone.",
+        { to: z.string().min(1).max(100), phone: z.string().max(30).optional() },
+        async (a) => {
+          try {
+            const r = await phoneCommand<Record<string, unknown>>("dial", a, 20_000);
+            const { need_choice, ...rest } = r as any;
+            return ok(JSON.stringify(rest) + (need_choice ? "\n" + untrusted("mos kontaktlar", JSON.stringify(need_choice, null, 1)) : ""));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
       tool("phone_location", "Telefonning hozirgi joylashuvi (kenglik, uzunlik, aniqlik, xarita havolasi).", {}, async () => {
         try {
           const r = await phoneCommand<{ lat: number; lon: number; accuracy?: number; at?: number }>("location", {}, 40_000);

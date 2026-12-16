@@ -155,8 +155,8 @@ async function ask(rid: string, text: string, voice = false) {
       "JAVOB KANALI: egasining TELEFONI (ARES ilovasi). Javob ovoz bilan o'qib beriladi va ekranda chiqadi — " +
       "qisqa, oddiy gaplar bilan yoz (1–4 gap), markdown, jadval, havola va emoji ishlatma. " +
       "MUHIM — BU BUYRUQ TELEFONDAN KELDI: «yoz», «xabar yubor», «och», «qo'ng'iroq», «ko'r», «tekshir» kabi barcha amallarni TELEFONDA, " +
-      "mcp__phone__* tool'lari bilan bajar (masalan Telegram'da yozish: phone_open_app «Telegram» → phone_screen → kerakli chatni phone_tap → " +
-      "phone_type matn → «Yuborish» tugmasini phone_tap). Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
+      "mcp__phone__* tool'lari bilan bajar. KIMGADIR XABAR (Telegram/WhatsApp/SMS) — FAQAT mcp__phone__phone_message {to: kontakt nomi, text, app}: " +
+      "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
       "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining tasdig'idan o'tadi.",
     getSession: async () => phoneSession,

@@ -177,7 +177,7 @@ class AresAccessibility : AccessibilityService() {
         pkg
     }
 
-    private fun gestureTap(n: AccessibilityNodeInfo, long: Boolean): Boolean {
+    fun gestureTap(n: AccessibilityNodeInfo, long: Boolean): Boolean {
         val r = Rect()
         n.getBoundsInScreen(r)
         if (r.isEmpty) return false
