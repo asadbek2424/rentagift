@@ -302,7 +302,11 @@ bot.on("message:text", async (ctx) => {
 /** Telegram'dan kelgan topshiriq — umumiy Core navbatiga (javob shu chatga) */
 function enqueue(chatId: number, text: string) {
   // Kompyuter kanalidagi har gap — egasining kompyuterida bajariladigan buyruq
-  if (roomOf(chatId) === "pc") text = `[Kompyuter kanalidan: egasining kompyuterida bajar] ${text}`;
+  if (roomOf(chatId) === "pc") {
+    // Kanalда odam odatda "/yusufbe ..." deb yozadi — boshidagi "/" ni olib tashlaymiz (bu buyruq emas, gap)
+    text = text.replace(/^\/(?=\S)/, "");
+    text = `[Kompyuter kanalidan: egasining kompyuterida bajar] ${text}`;
+  }
   core.enqueue(text, telegramSink(chatId));
 }
 
