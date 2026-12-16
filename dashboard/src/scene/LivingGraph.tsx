@@ -27,7 +27,7 @@ const SEG = 14; // egri chiziq bo'laklari
 const MAXP = 2400; // impuls zarralari
 
 const agentPos = (id: AgentId) => new THREE.Vector3(...AGENT_MAP[id].position);
-const REST: Partial<Record<string, number>> = { contact: 3.0, group: 3.6, memory: 2.7, project: 3.6, task: 2.4, video: 2.6, file: 2.3, domain: 2.9, tool: 2.0, service: 1.7 };
+const REST: Partial<Record<string, number>> = { contact: 3.0, group: 3.6, memory: 2.7, project: 3.6, task: 2.4, video: 2.6, file: 2.3, domain: 2.9, tool: 2.0, service: 1.7, skill: 1.2, workflow: 1.6 };
 
 function hash(s: string) {
   let h = 2166136261;
@@ -294,7 +294,8 @@ export function LivingGraph({ low }: { low: boolean }) {
       const c = new THREE.Color(TYPE_INFO[n.type]?.color ?? "#7fd0ff");
       pIdx.push(i);
       pCol.push(c.r, c.g, c.b);
-      pSize.push(0.9 + Math.min(2.2, Math.log2(1 + (degree.get(n.id) ?? 0) + n.hits * 0.3) * 0.55));
+      // yadroning qobiliyatlari va Workflows — kattaroq, doim ko'rinadigan yulduzlar
+      pSize.push(n.type === "skill" || n.id === "workflow" ? 2.6 : 0.9 + Math.min(2.2, Math.log2(1 + (degree.get(n.id) ?? 0) + n.hits * 0.3) * 0.55));
     });
     const nodeGeo = new THREE.BufferGeometry();
     nodeGeo.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(pIdx.length * 3), 3));
@@ -335,7 +336,15 @@ export function LivingGraph({ low }: { low: boolean }) {
       return r;
     };
     for (const n of order) root(n.id);
-    return { order, idx, edges, eIdx, lineGeo, nodeGeo, top, cluster, rootOf };
+    // YADRO ORBITASI: qobiliyatlar va Workflows yadro atrofida bitta qiya aylanada (1-rasmdagidek halqa)
+    const ringIds = order.filter((n) => n.type === "skill" || n.id === "workflow").map((n) => n.id).sort();
+    const ring = new Map<string, THREE.Vector3>();
+    const RR = 4.1, tilt = THREE.MathUtils.degToRad(62);
+    ringIds.forEach((id, i) => {
+      const t = (i / ringIds.length) * Math.PI * 2 + 0.2;
+      ring.set(id, new THREE.Vector3(Math.cos(t) * RR, Math.sin(t) * RR * Math.sin(tilt), Math.sin(t) * RR * Math.cos(tilt)));
+    });
+    return { order, idx, edges, eIdx, lineGeo, nodeGeo, top, cluster, rootOf, ring };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph.structure, anchors, low]);
 
@@ -363,8 +372,17 @@ export function LivingGraph({ low }: { low: boolean }) {
       b = { p: a.clone(), v: new THREE.Vector3(), anchor: true };
     } else {
       const par = parentOf(n);
-      const pp = (par && (anchors.get(par) ?? bodies.current.get(par)?.p)) || new THREE.Vector3();
       const r = hash(n.id);
+      const born = graph.bornAt.get(n.id);
+      if (born !== undefined && performance.now() - born < 6000) {
+        // hozirgina tug'ilgan: yadroning ichidan chiqib, otasi tomon uchib boradi
+        const target = (par && (anchors.get(par) ?? bodies.current.get(par)?.p)) || new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5);
+        const dir = target.clone().add(new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(0.6)).normalize();
+        b = { p: dir.clone().multiplyScalar(0.4), v: dir.multiplyScalar(0.2), anchor: false };
+        bodies.current.set(n.id, b);
+        return b;
+      }
+      const pp = (par && (anchors.get(par) ?? bodies.current.get(par)?.p)) || new THREE.Vector3();
       const out = pp.lengthSq() > 0.01 ? pp.clone().normalize() : new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).normalize();
       const dir = out.add(new THREE.Vector3(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(1.6)).normalize();
       b = { p: pp.clone().addScaledVector(dir, 0.3), v: dir.multiplyScalar(0.04), anchor: false };
@@ -426,6 +444,13 @@ export function LivingGraph({ low }: { low: boolean }) {
       const b = list[i];
       if (b.anchor) continue;
       const n = order[i];
+      const ringAt = struct.ring.get(n.id);
+      if (ringAt) {
+        // orbitadagi joyiga silliq boradi (yadrodan chiqib)
+        b.p.lerp(ringAt, 1 - Math.pow(0.02, dt));
+        b.v.set(0, 0, 0);
+        continue;
+      }
       const par = parentOf(n);
       const pi = par ? idx.get(par) : undefined;
       const pp = pi !== undefined ? list[pi].p : anchors.get("core")!;
@@ -528,7 +553,7 @@ export function LivingGraph({ low }: { low: boolean }) {
     for (const q of graph.pulses) {
       const bad = q.kind === "tool_error" || q.kind === "heartbeat_err";
       const c = new THREE.Color(
-        bad ? "#ff5a6e" : q.kind === "heartbeat" ? "#7ee2a8" : q.kind === "message_in" ? "#62e6c8" : q.kind.startsWith("tool") ? "#9fd8ff" : q.kind === "memory" ? "#c9a8ff" : q.kind === "think" ? "#e4f5ff" : "#bfe6ff"
+        bad ? "#ff5a6e" : q.kind === "birth" || q.kind === "skill" ? "#ffc54d" : q.kind === "absorb" ? "#ffd98a" : q.kind === "heartbeat" ? "#7ee2a8" : q.kind === "message_in" ? "#62e6c8" : q.kind.startsWith("tool") ? "#9fd8ff" : q.kind === "memory" ? "#c9a8ff" : q.kind === "think" ? "#e4f5ff" : "#bfe6ff"
       );
       if (q.path.length === 1) {
         // bitta tugun (masalan yadro "yozyapti") — chaqnash
@@ -606,7 +631,10 @@ export function LivingGraph({ low }: { low: boolean }) {
         .slice(0, 6)
         .map((n) => n.id)
     : [];
-  const labelIds = [...new Set([...(showAll ? struct.top : []), ...focusTop, ...(hover ? [hover] : []), ...(selected ? [selected] : [])])];
+  // yadro ustiga kelinsa yoki tanlansa — uning qobiliyatlari va Workflows nomlari chiqadi
+  const coreFocus = useStore((s) => s.hovered === "core" || s.selected === "core");
+  const coreKids = coreFocus || showAll ? struct.order.filter((n) => n.type === "skill" || n.id === "workflow").map((n) => n.id) : [];
+  const labelIds = [...new Set([...(showAll ? struct.top : []), ...coreKids, ...focusTop, ...(hover ? [hover] : []), ...(selected ? [selected] : [])])];
   return (
     <group>
       <lineSegments geometry={struct.lineGeo} material={lineMat} frustumCulled={false} renderOrder={1} />

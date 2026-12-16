@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
  * TIRIK TARMOQ holati (backend: /api/graph + WS "graph").
  * Sahna har kadrda shu yerdan o'qiydi (React qayta chizilmaydi); UI (hisoblagich, karta) — subscribe orqali.
  */
-export type GNodeType = "core" | "agent" | "tool" | "contact" | "group" | "memory" | "project" | "task" | "video" | "sticker" | "file" | "domain" | "service";
+export type GNodeType = "core" | "agent" | "tool" | "contact" | "group" | "memory" | "project" | "task" | "video" | "sticker" | "file" | "domain" | "service" | "skill" | "workflow";
 export type GNode = { id: string; type: GNodeType; label: string; parent: string | null; born_at: string; last_at: string; hits: number };
 export type GEdge = { src: string; dst: string; kind: string; weight: number; hits: number; born_at: string; last_at: string };
 export type Pulse = { path: string[]; kind: string; t0: number };
@@ -23,6 +23,8 @@ export const TYPE_INFO: Record<GNodeType, { label: string; color: string }> = {
   file: { label: "Fayl", color: "#f2f6ff" },
   domain: { label: "Sayt", color: "#4fb6ff" },
   service: { label: "Xizmat", color: "#8ff0c4" },
+  skill: { label: "Qobiliyat", color: "#ffc54d" },
+  workflow: { label: "Workflow", color: "#38c6ff" },
 };
 
 const ekey = (a: string, b: string) => `${a}>${b}`;
@@ -107,6 +109,20 @@ export async function loadGraph() {
   }
 }
 
+/** Tugundan yadrogacha real ota zanjiri: [tugun, ota, …, "core"] */
+function chainToCore(id: string): string[] {
+  const path = [id];
+  let cur = graph.nodes.get(id);
+  for (let i = 0; i < 5 && cur && cur.id !== "core"; i++) {
+    const p = cur.parent ?? (cur.type === "agent" ? "core" : null);
+    if (!p || path.includes(p)) break;
+    path.push(p);
+    cur = graph.nodes.get(p);
+  }
+  if (path[path.length - 1] !== "core") path.push("core");
+  return path;
+}
+
 /** WS "graph" xabari */
 export function applyGraphEvent(ev: any) {
   const now = performance.now();
@@ -132,6 +148,17 @@ export function applyGraphEvent(ev: any) {
       graph.hotAt.set(k, now);
     }
     if (changed) graph.structure++;
+    // YADRO BILAN ALOQA: yangi tug'ilgan tugun yadrodan chiqib o'z joyiga boradi (oltin impuls),
+    // mavjud tugun yangilansa — uning ma'lumoti ota zanjiri bo'ylab yadroga oqib keladi. Faqat real "grow" hodisasidan.
+    let n = 0;
+    for (const node of ev.nodes as GNode[]) {
+      if (node.id === "core" || node.type === "agent" || node.type === "tool" || n >= 6) continue;
+      const path = chainToCore(node.id);
+      if (path.length < 2) continue;
+      const isNew = graph.bornAt.get(node.id) === now;
+      graph.pulses.push({ path: isNew ? [...path].reverse() : path, kind: isNew ? "birth" : "absorb", t0: now + n * 120 });
+      n++;
+    }
     notify();
   } else if (ev.op === "pulse") {
     graph.pulses.push({ path: ev.path, kind: ev.kind, t0: now });

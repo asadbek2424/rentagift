@@ -14,7 +14,7 @@ import { sql, kvGet, kvSet } from "../db.js";
 import { bus } from "../events.js";
 
 export const TAU_SEC = 7 * 24 * 3600;
-export type GNodeType = "core" | "agent" | "tool" | "contact" | "group" | "memory" | "project" | "task" | "video" | "sticker" | "file" | "domain" | "service";
+export type GNodeType = "core" | "agent" | "tool" | "contact" | "group" | "memory" | "project" | "task" | "video" | "sticker" | "file" | "domain" | "service" | "skill" | "workflow";
 export type GNode = { id: string; type: GNodeType; label: string; parent: string | null; born_at: string; last_at: string; hits: number };
 export type GEdge = { src: string; dst: string; kind: string; weight: number; hits: number; born_at: string; last_at: string };
 export type NodeDef = { id: string; type: GNodeType; label: string; parent: string | null };

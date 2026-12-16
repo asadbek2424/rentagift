@@ -17,6 +17,7 @@ import { untrusted } from "../security.js";
 import { api, HttpError } from "../server.js";
 import { gh, listAccounts, resolveRepo, tokenFor } from "../github/app.js";
 import { PLAN_AGENTS, type createCore } from "../core.js";
+import { workflowGone, workflowSeen } from "../neural/skills.js";
 
 type Core = ReturnType<typeof createCore>;
 export type AgentKey = (typeof PLAN_AGENTS)[number];
@@ -70,45 +71,6 @@ const TEMPLATES: Record<string, { name: string; trigger: (repo: string) => Trigg
     name: "Kunlik kod sharhi",
     trigger: () => ({ type: "schedule", every_min: 1440 }),
     nodes: [{ agent: "developer", title: "Kun xulosasi", prompt: "Bugungi ishlar bo'yicha qisqa xulosa va ertangi 3 ta eng muhim qadamni taklif qil." }],
-  },
-  news_watch: {
-    name: "Yangiliklar kuzatuvi",
-    trigger: () => ({ type: "schedule", every_min: 1440 }),
-    nodes: [
-      {
-        agent: "research",
-        title: "Yangiliklarni yig'adi",
-        prompt: `Mavzu: ${FILL}\nOxirgi 24 soatdagi shu mavzudagi eng muhim yangiliklarni top (5–10 ta). Har biri: sana, 1–2 gapli mazmun, manba havolasi. Eskisini va takrorini qo'shma. Yangilik bo'lmasa — «yangilik topilmadi».`,
-      },
-    ],
-  },
-  price_watch: {
-    name: "Narxlar va raqobatchilar",
-    trigger: () => ({ type: "schedule", every_min: 10080 }),
-    nodes: [
-      {
-        agent: "research",
-        title: "Narxlarni yig'adi",
-        prompt: `Mahsulot/xizmat va raqobatchilar (yoki saytlar): ${FILL}\nHar biri uchun hozirgi narx (valyutasi bilan), sotuvchi, asosiy shartlar va manba havolasini yig'. Topilmagan narxni «topilmadi» deb yoz — o'ylab topma. Natijani mcp__browser__table_save bilan .xlsx jadvalga yoz.`,
-      },
-      {
-        agent: "business",
-        title: "Taqqoslab xulosa qiladi",
-        prompt: "Oldingi qadamdagi narxlarni taqqosla: eng arzon/eng qimmat, o'rtacha narx, kim nimasi bilan ajralib turadi, bizga 3 ta aniq tavsiya. Faqat berilgan raqamlardan foydalan.",
-      },
-    ],
-  },
-  site_monitor: {
-    name: "Sayt monitoringi",
-    trigger: () => ({ type: "schedule", every_min: 60 }),
-    output: { telegram: true, dashboard: true, quiet: true },
-    nodes: [
-      {
-        agent: "browser",
-        title: "Saytlarni tekshiradi",
-        prompt: `Saytlar: ${FILL}\nmcp__browser__site_check bilan hammasini tekshir (holat, javob vaqti, SSL muddati). Hammasi joyida bo'lsa faqat «muammo topilmadi» deb yoz. Muammo bo'lsa: qaysi sayt, nima muammo, raqamlar.`,
-      },
-    ],
   },
 };
 
@@ -252,6 +214,7 @@ export async function runWorkflow(id: number, triggerLabel: string, context: str
   if (running.has(id)) throw new HttpError(409, "Bu workflow hozir ishlayapti");
   needFill(wf);
   running.add(id);
+  workflowSeen(id, wf.name, "run");
   const steps: Step[] = wf.nodes.map((n) => ({ node_id: n.id, agent: n.agent, title: n.title, status: "waiting" }));
   const [run] = await sql<{ id: number }>(`INSERT INTO workflow_runs (workflow_id, trigger, steps) VALUES ($1,$2,$3) RETURNING id`, [id, triggerLabel.slice(0, 200), JSON.stringify(steps)]);
   void (async () => {
@@ -289,6 +252,7 @@ export async function runWorkflow(id: number, triggerLabel: string, context: str
       .join("\n\n");
     await sql(`UPDATE workflow_runs SET status=$2, report=$3, finished_at=now() WHERE id=$1`, [run.id, ok ? "ok" : "error", report]);
     await saveState(id, { last_run_at: new Date().toISOString(), last_error: ok ? null : steps.find((s) => s.status === "error")?.output?.slice(0, 200) });
+    workflowSeen(id, wf.name, ok ? "done" : "error");
     if (wf.output.dashboard) void emitEvent("task_done", "core", "core", `🔁 Workflow «${wf.name}»: ${ok ? "tugadi" : "xato bilan to'xtadi"}`, undefined, undefined, { status: ok ? "ok" : "error" });
     // «Faqat muammo bo'lsa» rejimi: hammasi joyida bo'lsa Telegram'ga yozmaymiz (tarixda baribir qoladi)
     const calm = ok && wf.output.quiet && (steps[steps.length - 1]?.output ?? "").length < 300 && /muammo topilmadi|yangilik topilmadi/i.test(steps[steps.length - 1]?.output ?? "");
@@ -393,6 +357,7 @@ export function registerWorkflowApi() {
         JSON.stringify(nodes),
         JSON.stringify(t.output ?? { telegram: true, dashboard: true }),
       ]);
+      workflowSeen(w.id, w.name, "created");
       return w;
     }
     const name = clean(body.name, 80) || "Yangi workflow";
@@ -402,6 +367,7 @@ export function registerWorkflowApi() {
       JSON.stringify(checkNodes(body.nodes ?? [{ agent: "developer", title: "Developer AI", prompt: "Vazifani bu yerga yozing" }])),
       JSON.stringify(checkOutput(body.output)),
     ]);
+    workflowSeen(w.id, w.name, "created");
     return w;
   });
 
@@ -418,6 +384,7 @@ export function registerWorkflowApi() {
       `UPDATE workflows SET name=$2, trigger=$3, nodes=$4, output=$5, updated_at=now()${resetSha ? ", state = state - 'last_sha'" : ""} WHERE id=$1 RETURNING *`,
       [id, name, JSON.stringify(trigger), JSON.stringify(nodes), JSON.stringify(output)]
     );
+    if (name !== w.name) workflowSeen(id, name, "created");
     return u;
   });
 
@@ -425,6 +392,7 @@ export function registerWorkflowApi() {
     const id = nid(params[0]);
     if (running.has(id)) throw new HttpError(409, "Ishlayotgan workflow'ni o'chirib bo'lmaydi — tugashini kuting");
     await sql(`DELETE FROM workflows WHERE id=$1`, [id]);
+    void workflowGone(id);
     return { ok: true };
   });
 

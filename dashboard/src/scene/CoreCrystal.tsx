@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { getState, isThinking, setState, useStore } from "../lib/store";
+import { graph } from "../lib/graph";
 import { coreGlowSprite, nodeSprite } from "./textures";
 
 /**
@@ -72,7 +73,10 @@ export function CoreCrystal() {
     const act = Math.max(isThinking("core") ? 0.6 : 0, last === undefined ? 0 : Math.max(0, 1 - (now - last) / 3000));
     // Chat ochiq — yadro yorqinroq; xabar yadroga yetganda (real yuborish) — impuls
     const chatPulse = s.chatPulse ? Math.max(0, 1 - (now - s.chatPulse) / 900) : 0;
-    const k = busy * 0.7 + act + (hover || selected ? 0.35 : 0) + (s.chatOpen ? 0.35 : 0) + chatPulse * 1.4;
+    // yangi ma'lumot yadroga yetib keldi (real "grow" impulsi) — yadro chaqnaydi
+    const fl = graph.flashAt.get("core");
+    const absorb = fl ? Math.max(0, 1 - (now - fl.t) / 1100) : 0;
+    const k = busy * 0.7 + act + (hover || selected ? 0.35 : 0) + (s.chatOpen ? 0.35 : 0) + chatPulse * 1.4 + absorb * 1.2;
     const breath = 1 + Math.sin(clock.elapsedTime * 1.3) * 0.03;
     hot.current?.scale.setScalar((1.7 + k * 0.5) * breath);
     if (glowSpr.current) {
@@ -111,16 +115,16 @@ export function CoreCrystal() {
       </sprite>
       {/* moviy-oq porlash */}
       <sprite ref={glowSpr} scale={[6.5, 6.5, 1]} renderOrder={2}>
-        <spriteMaterial map={coreGlowSprite()} transparent opacity={0.8} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        <spriteMaterial map={coreGlowSprite()} color="#ffb547" transparent opacity={0.8} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
       {/* qaynoq oq o'zak */}
       <sprite ref={hot} scale={[1.7, 1.7, 1]} renderOrder={4}>
-        <spriteMaterial map={nodeSprite()} color={new THREE.Color(2.4, 2.6, 3)} transparent depthWrite={false} depthTest={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        <spriteMaterial map={nodeSprite()} color={new THREE.Color(3, 2.5, 1.5)} transparent depthWrite={false} depthTest={false} blending={THREE.AdditiveBlending} toneMapped={false} />
       </sprite>
       {/* gorizontal ingichka nur va qisqa simmetrik yaltirash (uzun vertikal nur yo'q) */}
-      <Flare mref={hflare} w={46} h={0.3} color="#7fbfff" intensity={0.38} sharp={14} fall={3.6} />
-      <Flare w={3.2} h={0.16} color="#ffffff" intensity={0.9} sharp={6} fall={1.4} />
-      <Flare w={0.16} h={2.4} color="#dff0ff" intensity={0.55} sharp={6} fall={2.2} />
+      <Flare mref={hflare} w={46} h={0.3} color="#ffc066" intensity={0.38} sharp={14} fall={3.6} />
+      <Flare w={3.2} h={0.16} color="#fff1c8" intensity={0.9} sharp={6} fall={1.4} />
+      <Flare w={0.16} h={2.4} color="#ffe3a0" intensity={0.55} sharp={6} fall={2.2} />
       <Html center position={[0, -1.7, 0]} style={{ pointerEvents: "none" }} zIndexRange={[20, 0]}>
         <div className={`node-label core ${hover || selected ? "on" : ""}`}>ARES Core</div>
       </Html>

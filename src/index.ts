@@ -28,6 +28,7 @@ import { migrateGithub, registerGithubBot, registerGithubHttp } from "./github/a
 import { getDefaultRepo, migrateDevChannel, registerDevChannel, setDefaultRepo } from "./github/devchannel.js";
 import { registerLegalPages } from "./legal.js";
 import { migrateGraph } from "./neural/graph.js";
+import { seedSkills } from "./neural/skills.js";
 import { registerHealthApi, startHealth } from "./neural/health.js";
 import { registerJarvisBusiness, registerJarvisOwner, tryOwnerManualReply, migrateNotifyMode } from "./jarvis/handlers.js";
 import { registerGroups, registerGroupCommands } from "./jarvis/groups.js";
@@ -94,6 +95,7 @@ await migrateSocial();
 await migrateGithub();
 await migrateDevChannel();
 await migrateWorkflows();
+await seedSkills().catch((e) => console.error("skills seed:", e));
 await migrateGraph(); // TIRIK TARMOQ (birinchi marta — bazadagi tarixdan tiklanadi)
 console.log("🗄  Baza tayyor");
 startServer();
