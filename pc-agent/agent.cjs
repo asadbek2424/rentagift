@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.7";
+const VERSION = "1.6.8";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1341,6 +1341,38 @@ Write-Output $r`;
   },
 };
 
+const WALLPAPER_PS = String.raw`
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public class AresWp { [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int SystemParametersInfo(int a, int b, string c, int d); }
+'@
+$p = [Environment]::GetEnvironmentVariable('ARES_WP')
+Set-ItemProperty 'HKCU:\Control Panel\Desktop' WallpaperStyle 10 -ErrorAction SilentlyContinue
+Set-ItemProperty 'HKCU:\Control Panel\Desktop' TileWallpaper 0 -ErrorAction SilentlyContinue
+$r = [AresWp]::SystemParametersInfo(20, 0, $p, 3)
+if ($r -ne 0) { Write-Output 'OK' } else { Write-Output 'FAIL' }`;
+
+const wallpaperActions = {
+  async set_wallpaper({ url }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    if (!/^\/pc\/file\/[\w-]+$/.test(String(url || ""))) throw new Error("Noto'g'ri manzil");
+    if (DRY) return { set: true, dry: true };
+    const r = await fetch(conf.server + url, { headers: { authorization: `Bearer ${conf.token}` } });
+    if (!r.ok) throw new Error(`Rasm yuklab bo'lmadi (${r.status})`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    const dir = path.join(process.env.LOCALAPPDATA || DIR, "ARES");
+    fs.mkdirSync(dir, { recursive: true });
+    const dst = path.join(dir, "wallpaper_" + Date.now() + ".jpg");
+    fs.writeFileSync(dst, buf);
+    // eski fon fayllarини tozalaymiz (oxirgisidan boshqa)
+    try { for (const f of fs.readdirSync(dir)) if (/^wallpaper_\d+\.jpg$/.test(f) && path.join(dir, f) !== dst) fs.unlinkSync(path.join(dir, f)); } catch {}
+    const out = await psRun(WALLPAPER_PS, { ARES_WP: dst }, 20_000);
+    if (!out.includes("OK")) throw new Error("Fonни o'rnatib bo'lmadi");
+    log("🖼 Fon rasmi o'zgartirildi");
+    return { set: true, path: dst };
+  },
+};
+
 const diagActions = {
   async analyze() {
     if (!WIN) throw new Error("Faqat Windows'da");
@@ -1967,7 +1999,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions, adminActions, activateActions);
+Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions, adminActions, activateActions, wallpaperActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";

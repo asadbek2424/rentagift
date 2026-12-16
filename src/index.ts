@@ -435,6 +435,8 @@ await bot.api.setMyCommands([
   { command: "tuzat", description: "🛠 Kompyuterni to'liq tuzatish (tahlil + mos tuzatishlar)" },
   { command: "admin", description: "🛡 Admin rejim (tuzatishlar UAC so'ramasligi uchun)" },
   { command: "qulfla", description: "🔒 Kompyuter ekranini qulflash" },
+  { command: "guruhkod", description: "👥 Ko'p kompyuter uchun bitta umumiy ulash kodi" },
+  { command: "fon", description: "🖼 Kompyuter fon rasmini o'zgartirish (rasm yuboring)" },
   { command: "xabar", description: "🔔 Kompyuter yonishi/o'chishi xabarlarini yoqish/o'chirish" },
   { command: "ochir", description: "⏻ Kompyuterni o'chirish (/qaytayoq, /uxlat, /ochirbekor)" },
 ]).catch((e) => console.warn("setMyCommands:", e.message));

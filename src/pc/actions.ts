@@ -260,3 +260,12 @@ export async function pcActivate(key: string, device?: string | null) {
   if (r.activated) void emitEvent("task_done", "pc", "core", `🔑 Windows aktivatsiya qilindi`, undefined, "agent:pc", { status: "ok" });
   return { ...r, device: pcTargetName(device) ?? "" };
 }
+
+// ---------------------------------------------------------------- fon rasmi (agent 1.6.8+)
+export async function pcSetWallpaper(imagePath: string, device?: string | null) {
+  needAgent("1.6.8", "fon rasmini o'zgartirish", device);
+  const id = offerFile(imagePath);
+  const r = await pcCommand<{ set: boolean; path: string }>("set_wallpaper", { url: `/pc/file/${id}` }, 60_000, device);
+  void emitEvent("task_done", "pc", "core", `🖼 «${pcTargetName(device) ?? ""}» fon rasmi o'zgartirildi`, undefined, "agent:pc", { status: "ok" });
+  return { ...r, device: pcTargetName(device) ?? "" };
+}

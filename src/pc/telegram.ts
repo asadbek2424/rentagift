@@ -7,14 +7,18 @@
  *   (/parol — bu boshqa: dashboard paroli, index.ts'da)
  * Erkin gap bilan ham bo'ladi: "kompyuterimda word och" — Core AI pc_* tool'lari bilan bajaradi.
  */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { publicBase } from "../server.js";
-import { postToRoom, roomIsPrivate, setRoomIntro } from "../rooms.js";
+import { postToRoom, roomIsPrivate, roomOf, setRoomIntro } from "../rooms.js";
+import { downloadTelegramFile } from "../jarvis/files.js";
 import { kvGet, kvSet } from "../db.js";
 import { audit } from "../security/audit.js";
 import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice, AGENT_LATEST } from "./hub.js";
-import { newPairCode, renameDevice, revokeDevice } from "./store.js";
-import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock, pcPower, pcAdminStatus, pcAdminEnable, pcAdminDisable, type PowerAction } from "./actions.js";
+import { newPairCode, renameDevice, revokeDevice, newFleetCode, clearFleetCode, fleetCodeInfo } from "./store.js";
+import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock, pcPower, pcAdminStatus, pcAdminEnable, pcAdminDisable, pcSetWallpaper, type PowerAction } from "./actions.js";
 import { FIX_KINDS, pcAnalyze, pcFix, pcFixAll, summaryText, type FixKind } from "./diag.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
@@ -87,6 +91,7 @@ function menuKb() {
   const kb = new InlineKeyboard();
   if (pcOnline()) kb.text("📸 Ekran", "pc:shot").text("📂 Ish stoli", "pc:ls").row();
   kb.text("🔗 Yangi kompyuter ulash", "pc:pair").row();
+  kb.text("👥 Umumiy kod (ko'p kompyuter)", "pc:fleet").row();
   kb.text("⚙️ Kompyuterlar (nom, asosiy, uzish)", "pc:devs").row();
   kb.text("🔄 Holat", "pc:st");
   return kb;
@@ -159,6 +164,62 @@ setRoomIntro("pc", async () => ({
 export function registerPcOwner(bot: Bot) {
   bot.command(["kompyuter", "pc", "komp"], async (ctx) => {
     await ctx.reply(await statusText(), { parse_mode: "HTML", reply_markup: menuKb(), link_preview_options: { is_disabled: true } });
+  });
+
+  // --- Fon rasmini o'zgartirish ---
+  const wpWait = new Map<number, { device: string | null; exp: number }>();
+  async function applyWallpaper(ctx: any, fileId: string, device: string | null) {
+    const name = pcTargetName(device);
+    if (!name) return ctx.reply("🖼 Kompyuter oflayn yoki ulanmagan.");
+    const wait = await ctx.reply(`🖼 «${esc(name)}» fon rasmi o'rnatilmoqda…`);
+    try {
+      const buf = await downloadTelegramFile(bot as any, fileId);
+      const tmp = path.join(os.tmpdir(), `ares-wp-${Date.now()}.jpg`);
+      fs.writeFileSync(tmp, buf);
+      try {
+        const r = await pcSetWallpaper(tmp, device);
+        audit("pc", "Fon rasmi o'zgartirildi", { target: r.device, decision: "telegram" });
+        await ctx.api.deleteMessage(wait.chat.id, wait.message_id).catch(() => {});
+        await ctx.reply(`🖼 Fon rasmi o'rnatildi${r.device ? ` («${esc(r.device)}»)` : ""}.`);
+      } finally {
+        try { fs.unlinkSync(tmp); } catch {}
+      }
+    } catch (e: any) {
+      await ctx.api.deleteMessage(wait.chat.id, wait.message_id).catch(() => {});
+      await ctx.reply(`🖼 ${esc(String(e?.message ?? e))}`);
+    }
+  }
+  bot.command(["fon", "wallpaper", "oboy"], async (ctx) => {
+    const { device } = splitDevice(String(ctx.match ?? ""));
+    const name = pcTargetName(device);
+    if (!name) return ctx.reply("🖼 Kompyuter oflayn yoki ulanmagan.");
+    // rasm shu xabarга javob bo'lsa — darhol; aks holda rasm so'raymiz
+    const photo = (ctx.message as any)?.reply_to_message?.photo;
+    if (photo && photo.length) return applyWallpaper(ctx, photo[photo.length - 1].file_id, device);
+    wpWait.set(ctx.chat!.id, { device, exp: Date.now() + 5 * 60_000 });
+    await ctx.reply(`🖼 «${esc(name)}» uchun fon rasmini yuboring (5 daqiqa ichida).`);
+  });
+  // Oddiy gap: «fonni o'zgartir», «noutbukda fon rasmini almashtir» — rasm so'raydi
+  bot.hears(/\bfon\b.{0,20}(o'zgartir|almashtir|qo'?y|yangila|rasm)|\brasm.{0,12}\bfon\b|wallpaper/i, async (ctx) => {
+    const dev = deviceFromText(ctx.message?.text ?? "")?.name ?? null;
+    const nm = pcTargetName(dev);
+    if (!nm) return ctx.reply("🖼 Kompyuter oflayn yoki ulanmagan.");
+    wpWait.set(ctx.chat!.id, { device: dev, exp: Date.now() + 5 * 60_000 });
+    await ctx.reply(`🖼 «${esc(nm)}» uchun fon rasmini yuboring (5 daqiqa ichida).`);
+  });
+  bot.on("message:photo", async (ctx) => {
+    if (ctx.chat.type !== "private" && !roomOf(ctx.chat.id)) return;
+    const w = wpWait.get(ctx.chat.id);
+    const cap = String(ctx.message.caption ?? "").toLowerCase();
+    let device: string | null = null;
+    if (w && w.exp > Date.now()) {
+      device = w.device;
+      wpWait.delete(ctx.chat.id);
+    } else if (/\bfon\b|wallpaper|oboy|workstol|рабочий стол|обои/.test(cap)) {
+      device = splitDevice(cap).device;
+    } else return; // fon niyati yo'q — boshqa rasmlarга tegmaymiz
+    const photo = ctx.message.photo[ctx.message.photo.length - 1];
+    await applyWallpaper(ctx, photo.file_id, device);
   });
 
   // Kompyuter yoqildi/o'chirildi xabarlarini yoqish/o'chirish
@@ -441,6 +502,56 @@ export function registerPcOwner(bot: Bot) {
     if (pcDevices().some((d) => d.online)) kb.text("⬆️ Agentni yangilash (onlayn kompyuterlar)", "pc:up");
     return kb;
   };
+  // Umumiy kod — ko'p kompyuter bitta kod bilan ulanadi (har biri alohida qurilma)
+  async function showFleet(ctx: any, code: string) {
+    const key = `ARES-${code}@${host()}`;
+    const here = ctx.chat?.type === "private" || (await roomIsPrivate(ctx.chat!.id));
+    if (!here) await ctx.reply("🔐 Kanalda boshqa a'zolar bor — umumiy kod shaxsiy chatingizga yuborildi.");
+    const say = (html: string, o: any) => (here ? ctx.reply(html, o) : bot.api.sendMessage(OWNER_ID, html, o));
+    await say(
+      `👥 <b>Umumiy ulash kodi</b> (ko'p kompyuter uchun)
+
+` +
+        `Har kim quyidagini qiladi:
+` +
+        `1) Yuklab oladi: <a href="${AGENT_URL}">ares-agent.exe</a>
+` +
+        `2) Ishga tushiradi. Windows «himoya qildi» desa: <b>Подробнее → Выполнить</b>
+` +
+        `3) So'raganda shu BITTA kodni qo'yadi:
+
+<code>${key}</code>
+
+` +
+        `✅ Bir xil kodni istagancha kompyuterga bera olasiz — har biri alohida kompyuter bo'lib ulanadi (nomi avtomatik).
+` +
+        `⏳ Kod 7 kun amal qiladi. ⚠️ Begonaga bermang — kodi bor har kim kompyuterini sizning ARES'ingizga ulashi mumkin.
+` +
+        `O'chirish (kodni bekor qilish): /guruhkod ochir`,
+      { parse_mode: "HTML", link_preview_options: { is_disabled: true } }
+    );
+  }
+  bot.callbackQuery("pc:fleet", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    if (!host()) return ctx.reply("⚠️ Serverning ochiq manzili aniqlanmadi.");
+    const existing = await fleetCodeInfo();
+    const code = existing?.code ?? (await newFleetCode());
+    audit("pc", "Umumiy ulash kodi", { decision: "telegram" });
+    await showFleet(ctx, code);
+  });
+  bot.command(["guruhkod", "umumiykod"], async (ctx) => {
+    const arg = String(ctx.match ?? "").trim().toLowerCase();
+    if (["ochir", "o'chir", "bekor", "off"].includes(arg)) {
+      await clearFleetCode();
+      return ctx.reply("👥 Umumiy kod o'chirildi. Endi u bilan yangi kompyuter ulanmaydi (ulangànlar ishlayveradi).");
+    }
+    if (!host()) return ctx.reply("⚠️ Serverning ochiq manzili aniqlanmadi.");
+    const existing = await fleetCodeInfo();
+    const code = existing?.code ?? (await newFleetCode());
+    audit("pc", "Umumiy ulash kodi", { decision: "telegram" });
+    await showFleet(ctx, code);
+  });
+
   bot.callbackQuery("pc:devs", async (ctx) => {
     await ctx.answerCallbackQuery();
     await refreshDevices();
