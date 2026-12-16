@@ -189,11 +189,16 @@ export function registerRoomsEarly(bot: Bot) {
       return;
     }
     const post = ctx.channelPost as any;
-    if (post.via_bot || post.sender_chat?.id !== ctx.chat.id) return; // boshqa joydan forward/inline emas — kanalning o'z posti
-    await bot.handleUpdate({
-      update_id: ctx.update.update_id,
-      message: { ...post, from: { id: OWNER_ID, is_bot: false, first_name: "Egasi" } },
-    } as any);
+    // faqat boshqa joydan forward/inline bo'lsa tashlaymiz — oddiy kanal posti (sender_chat bo'lmasa ham) o'tadi
+    if (post.via_bot || post.forward_origin || post.forward_from || post.forward_from_chat) return;
+    try {
+      await bot.handleUpdate({
+        update_id: (Date.now() % 2000000000) + Math.floor(Math.random() * 1000),
+        message: { ...post, from: { id: OWNER_ID, is_bot: false, first_name: "Egasi" } },
+      } as any);
+    } catch (e: any) {
+      await ctx.reply(`⚠️ Buyruqni bajarib bo'lmadi: ${String(e?.message ?? e).slice(0, 200)}`).catch(() => {});
+    }
   });
   bot.on("edited_channel_post", async (ctx, next) => (roomOf(ctx.chat.id) ? undefined : next()));
 }
