@@ -134,6 +134,9 @@ export function savePhoneFile(name: string, b64: string) {
 
 // ---------------------------------------------------------------- «ARES, …» — telefondan buyruq
 let core: Core | null = null;
+let BOT: Bot | null = null;
+const jobs = new Map<string, { cancel(): void }>();
+let ttsWarned = false;
 let OWNER = 0;
 let phoneSession: string | null = null;
 let lastAskAt = 0;
@@ -151,7 +154,10 @@ async function ask(rid: string, text: string, voice = false) {
     extraSystem:
       "JAVOB KANALI: egasining TELEFONI (ARES ilovasi). Javob ovoz bilan o'qib beriladi va ekranda chiqadi — " +
       "qisqa, oddiy gaplar bilan yoz (1–4 gap), markdown, jadval, havola va emoji ishlatma. " +
-      "Telefonda biror ish so'ralsa (ilova ochish, ekranni o'qish, bosish, yozish, bildirishnomalar, fayl, joylashuv) — mcp__phone__* tool'lari bilan O'ZING bajar. " +
+      "MUHIM — BU BUYRUQ TELEFONDAN KELDI: «yoz», «xabar yubor», «och», «qo'ng'iroq», «ko'r», «tekshir» kabi barcha amallarni TELEFONDA, " +
+      "mcp__phone__* tool'lari bilan bajar (masalan Telegram'da yozish: phone_open_app «Telegram» → phone_screen → kerakli chatni phone_tap → " +
+      "phone_type matn → «Yuborish» tugmasini phone_tap). Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
+      "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
       "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining tasdig'idan o'tadi.",
     getSession: async () => phoneSession,
     saveSession: async (id) => void (phoneSession = id),
@@ -173,7 +179,9 @@ async function ask(rid: string, text: string, voice = false) {
     },
     onError: async (m) => void send({ type: "reply", rid, ok: false, text: m.slice(0, 500) }),
   };
-  core.enqueue(text, sink);
+  const job = core.enqueue(text, sink);
+  jobs.set(rid, job);
+  void job.done.finally(() => jobs.delete(rid));
 }
 
 /** Javobni ElevenLabs ovozida telefonga yuborish (xato bo'lsa telefon o'z ovozida o'qiydi) */
@@ -183,6 +191,17 @@ async function speak(rid: string, text: string) {
     send({ type: "speech", rid, mime: "audio/mpeg", data: mp3.toString("base64") });
   } catch (e: any) {
     console.warn("[phone] tts:", e?.message ?? e);
+    // egasiga bir marta: nega ElevenLabs ovozi ishlamayapti
+    if (!ttsWarned && BOT) {
+      ttsWarned = true;
+      void BOT.api
+        .sendMessage(
+          OWNER,
+          `🔊 Telefonda ElevenLabs ovozi ishlamadi, telefon o'z ovozida o'qidi.\nXato: ${String(e?.message ?? e).slice(0, 300).replace(/[<>&]/g, "")}\n\n` +
+            "Ko'pincha sabab: ElevenLabs API kalitida «Text to Speech» ruxsati yoqilmagan (elevenlabs.io → API Keys → kalitni tahrirlash → Text to Speech: Access).",
+        )
+        .catch(() => {});
+    }
     send({ type: "speech", rid, error: String(e?.message ?? e).slice(0, 200) });
   }
 }
@@ -211,6 +230,7 @@ const json = (res: import("node:http").ServerResponse, status: number, o: unknow
 };
 
 export function startPhone(c: Core, bot: Bot, ownerId: number) {
+  BOT = bot;
   core = c;
   OWNER = ownerId;
 
@@ -270,7 +290,7 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
         me = { ws, device: dev, info, since: Date.now(), alive: true };
         conn = me;
         await sql(`UPDATE phone_devices SET last_seen=now(), info=$2 WHERE id=$1`, [dev.id, JSON.stringify(info)]).catch(() => {});
-        ws.send(JSON.stringify({ type: "ready", name: dev.name }));
+        ws.send(JSON.stringify({ type: "ready", name: dev.name, tts: ttsEnabled() }));
         void emitEvent("result", "core", "core", `📱 Telefon ulandi: ${dev.name}`, undefined, undefined, { status: "ok" });
         return;
       }
@@ -297,6 +317,11 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
           send({ type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
         }
         return;
+      }
+      if (m?.type === "cancel") {
+        const ids = typeof m.rid === "string" ? [m.rid] : [...jobs.keys()];
+        for (const id of ids) jobs.get(id)?.cancel();
+        return send({ type: "status", rid: m.rid ?? "", text: ids.length ? "To'xtatildi" : "Hozir bajarilayotgan ish yo'q" });
       }
       if (m?.type === "notif" && Array.isArray(m.items)) {
         const items = m.items.slice(0, 50).filter((n: any) => n && typeof n.pkg === "string");

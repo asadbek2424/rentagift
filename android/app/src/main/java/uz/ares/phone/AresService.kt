@@ -72,6 +72,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             ACTION_LISTEN -> listenNow()
             ACTION_WAKE_CHANGED -> applyWake()
             ACTION_RECONNECT -> reconnect()
+            ACTION_CANCEL -> cancel()
         }
         return START_STICKY
     }
@@ -116,6 +117,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "🎤 Gapirish", talk).build())
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "⏹ To'xtatish", PendingIntent.getService(this, 2, Intent(this, AresService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
             .build()
     }
 
@@ -193,6 +195,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     private fun handle(w: WebSocket, m: JSONObject) {
         when (m.optString("type")) {
             "ready" -> {
+                serverTts = m.optBoolean("tts")
                 connected = true
                 retryMs = 2000
                 setStatus("Ulangan ✓  «ARES» deb chaqiring")
@@ -218,6 +221,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             "status" -> Overlay.status(this, m.optString("text"))
             "heard" -> Overlay.heard(this, m.optString("text"))
             "reply" -> {
+                busy = false
                 val t = m.optString("text")
                 Overlay.reply(this, t, m.optBoolean("ok", true))
                 lastReply = t
@@ -231,6 +235,10 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             }
             "speech" -> {
                 val rid = m.optString("rid")
+                if (m.has("error")) {
+                    voiceNote = "ElevenLabs xatosi: " + m.optString("error").take(160)
+                    MainActivity.refresh()
+                }
                 if (rid != pendingVoice) return
                 pendingVoice = null
                 val data = m.optString("data")
@@ -254,13 +262,27 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     }
 
     // ------------------------------------------------------------ savol (matn yoki ovoz)
+    /** Bajarilayotgan ishni to'xtatish (panelni bosish, ilovadagi yoki bildirishnomadagi tugma) */
+    fun cancel() {
+        tts?.stop()
+        pendingVoice = null
+        stopVoice()
+        if (busy && send(JSONObject().put("type", "cancel"))) Overlay.status(this, "To'xtatilmoqda…") else Overlay.remove()
+        busy = false
+        MainActivity.refresh()
+    }
+
     fun askText(text: String) {
+        busy = true
+        MainActivity.refresh()
         val rid = UUID.randomUUID().toString().take(8)
         Overlay.heard(this, text)
         if (!send(JSONObject().put("type", "ask").put("rid", rid).put("text", text).put("speak", Prefs.speak(this)))) Overlay.reply(this, "Server bilan aloqa yo'q. Internetni tekshiring.", false)
     }
 
     private fun askAudio(wav: ByteArray) {
+        busy = true
+        MainActivity.refresh()
         val rid = UUID.randomUUID().toString().take(8)
         Overlay.status(this, "Tushunyapman…")
         val o = JSONObject().put("type", "ask").put("rid", rid).put("audio", Base64.encodeToString(wav, Base64.NO_WRAP)).put("mime", "audio/wav").put("ext", "wav").put("speak", Prefs.speak(this))
@@ -389,9 +411,13 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         const val ACTION_LISTEN = "uz.ares.LISTEN"
         const val ACTION_WAKE_CHANGED = "uz.ares.WAKE"
         const val ACTION_RECONNECT = "uz.ares.RECONNECT"
+        const val ACTION_CANCEL = "uz.ares.CANCEL"
         @Volatile var instance: AresService? = null
         @Volatile var status: String = "To'xtagan"
         @Volatile var lastReply: String = ""
+        @Volatile var busy = false
+        @Volatile var serverTts = false
+        @Volatile var voiceNote = ""
         val notifQueue = ArrayDeque<JSONObject>()
 
         fun queueNotif(o: JSONObject) = synchronized(notifQueue) {

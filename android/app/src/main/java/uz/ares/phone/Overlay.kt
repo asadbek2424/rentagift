@@ -35,6 +35,7 @@ object Overlay {
     private val hide = Runnable { remove() }
 
     private enum class Mode { LISTEN, THINK, SHOW }
+    private var mode = Mode.SHOW
 
     fun listening(c: Context) = show(c, "Eshityapman…", Mode.LISTEN, 20_000)
     fun status(c: Context, text: String) = show(c, text, Mode.THINK, 120_000)
@@ -57,7 +58,8 @@ object Overlay {
     private fun show(c: Context, text: String, mode: Mode, ms: Long) = main.post {
         try {
             ensure(c)
-            label?.text = text
+            this.mode = mode
+            label?.text = if (mode == Mode.THINK) "$text\n(to'xtatish uchun bosing)" else text
             label?.setTextColor(if (text.startsWith("⚠")) Color.parseColor("#ff8a8a") else Color.WHITE)
             animate(mode)
             main.removeCallbacks(hide)
@@ -111,6 +113,11 @@ object Overlay {
             }
             elevation = dp(c, 10).toFloat()
             setOnClickListener {
+                // ish ketayotgan bo'lsa — bosish uni to'xtatadi; aks holda ilova ochiladi
+                if (mode != Mode.SHOW && AresService.busy) {
+                    AresService.instance?.cancel()
+                    return@setOnClickListener
+                }
                 remove()
                 try {
                     c0.applicationContext.startActivity(Intent(c0.applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

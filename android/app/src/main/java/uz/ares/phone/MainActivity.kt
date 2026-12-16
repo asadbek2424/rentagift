@@ -220,6 +220,7 @@ class MainActivity : Activity() {
         val mic = button(c, "🎤  Gapirish", true) { AresService.start(this, AresService.ACTION_LISTEN) }
         mic.textSize = 18f
         mic.minHeight = dp(58)
+        if (AresService.busy) button(c, "⏹  To'xtatish") { AresService.instance?.cancel() }
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
@@ -266,6 +267,11 @@ class MainActivity : Activity() {
             }
         })
         if (Prefs.wake(this)) text(c, Hotword.state, 13f, DIM)
+        text(c, when {
+            AresService.voiceNote.isNotBlank() -> "Ovoz: telefon ovozi — ${AresService.voiceNote}"
+            AresService.serverTts -> "Ovoz: ElevenLabs (o'zbekcha)"
+            else -> "Ovoz: telefon ovozi (serverda ElevenLabs kaliti yo'q)"
+        }, 12f, DIM)
         c.addView(Switch(this).apply {
             text = "Javobni ovoz bilan o'qish"
             setTextColor(Color.WHITE)
@@ -394,7 +400,7 @@ class MainActivity : Activity() {
             a.main.post {
                 if (a.isDestroyed || a.isFinishing) return@post
                 // yozish maydoni fokusda bo'lsa qayta chizmaymiz — matn o'chib ketmasin
-                val sig = AresService.status + Hotword.state + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
+                val sig = AresService.status + AresService.busy + AresService.voiceNote + Hotword.state + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
                 if (sig == a.lastSig) return@post
                 a.lastSig = sig
                 if (a.currentFocus is EditText && (a.currentFocus as EditText).text.isNotEmpty()) return@post
