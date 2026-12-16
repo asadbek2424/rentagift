@@ -14,6 +14,7 @@ import dns from "node:dns/promises";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { untrusted } from "../security.js";
+import { fetchDoc, saveTable, siteCheck } from "./web.js";
 
 const CHROME = process.env.CHROMIUM_PATH ?? ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"].find((p) => fs.existsSync(p)) ?? "";
 export const browserAvailable = () => Boolean(CHROME && fs.existsSync(CHROME));
@@ -137,6 +138,54 @@ export function createBrowserServer(workspace: string) {
           return fail(e);
         }
       }),
+      tool(
+        "site_check",
+        "Saytlar ishlayaptimi: HTTP holat, yo'naltirishlar, javob vaqti (ms), hajm, SSL sertifikat necha kunda tugashi, sarlavha, ogohlantirishlar. 1–10 ta manzil, parallel. Faqat o'qiydi.",
+        { urls: z.array(z.string().min(3).max(2000)).min(1).max(10) },
+        async ({ urls }) => {
+          const res = await Promise.all(urls.map((u) => siteCheck(u)));
+          const down = res.filter((r) => !r.ok || (Array.isArray(r.warnings) && r.warnings.length)).length;
+          return out({ checked_at: new Date().toISOString(), summary: down ? `${down} ta saytda muammo bor` : "hamma sayt ishlayapti", results: res });
+        }
+      ),
+      tool(
+        "doc_read",
+        "Havoladagi hujjatni o'qish: PDF, Word (.docx), Excel (.xlsx), matn/CSV yoki HTML → matn. Uzun bo'lsa offset bilan davomini o'qi (next_offset). 25 MB gacha.",
+        { url: z.string().min(3).max(2000), offset: z.number().int().min(0).optional() },
+        async ({ url, offset }) => {
+          try {
+            return out(await fetchDoc(url, offset ?? 0));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "table_save",
+        "Jadvalni haqiqiy Excel (.xlsx) yoki CSV faylga yozadi → workspace/output (keyin Core uni send_file bilan yuboradi). Bir nechta varaq mumkin (faqat xlsx). Raqamlarni son sifatida ber.",
+        {
+          name: z.string().min(1).max(80),
+          format: z.enum(["xlsx", "csv"]).optional(),
+          sheets: z
+            .array(
+              z.object({
+                name: z.string().max(31).optional(),
+                columns: z.array(z.string().max(200)).min(1).max(50),
+                rows: z.array(z.array(z.union([z.string().max(5000), z.number(), z.null()])).max(50)).max(20000),
+              })
+            )
+            .min(1)
+            .max(10),
+        },
+        async ({ name, format, sheets }) => {
+          try {
+            const r = await saveTable(workspace, name, format ?? "xlsx", sheets.map((s) => ({ name: s.name ?? "", columns: s.columns, rows: s.rows })));
+            return { content: [{ type: "text" as const, text: `✅ Jadval: ${r.path} (${r.sheets} varaq, ${r.rows} qator)` }] };
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
       tool("browser_click", "Element bosish (ref — browser_open ro'yxatidan). HARAKAT: egasining ruxsati bilan.", { ref: z.string().max(8) }, async ({ ref }) => {
         try {
           const p = await page();

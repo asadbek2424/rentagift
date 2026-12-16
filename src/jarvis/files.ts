@@ -143,7 +143,7 @@ const clip = (s: string) => {
   return t.length > MAX_TEXT ? `${t.slice(0, MAX_TEXT)}\n…[qolgan qismi qisqartirildi, jami ${t.length} belgi]` : t;
 };
 
-async function readPdf(buf: Buffer): Promise<string> {
+export async function readPdf(buf: Buffer): Promise<string> {
   const { PDFParse } = await import("pdf-parse");
   const parser = new PDFParse({ data: new Uint8Array(buf) });
   try {
@@ -154,14 +154,14 @@ async function readPdf(buf: Buffer): Promise<string> {
   }
 }
 
-async function readDocx(buf: Buffer): Promise<string> {
+export async function readDocx(buf: Buffer): Promise<string> {
   const mammoth = await import("mammoth");
   const r = await (mammoth.default ?? mammoth).extractRawText({ buffer: buf });
   return r.value;
 }
 
 /** XLSX — bu XML fayllar arxivi: sharedStrings + varaqlar. Faqat qiymatlar o'qiladi (formulalar bajarilmaydi). */
-async function readXlsx(buf: Buffer): Promise<string> {
+export async function readXlsx(buf: Buffer): Promise<string> {
   const zip = await JSZip.loadAsync(buf);
   const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
   const shared: string[] = [];

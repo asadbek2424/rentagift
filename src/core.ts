@@ -241,7 +241,7 @@ export function createCore(bot: Bot, workspace: string) {
               // rasm qidirish/yuklash — faqat ochiq rasmni o'qiydi (GET, ichki tarmoq taqiqlangan) — ruxsat so'ralmaydi
               "mcp__images__*",
               // brauzerda o'qish va DevOps ko'rish — ruxsatsiz; sahifada harakat va qayta deploy — canUseTool (egasining ruxsati)
-              "mcp__browser__browser_open", "mcp__browser__browser_extract", "mcp__browser__browser_screenshot",
+              "mcp__browser__browser_open", "mcp__browser__browser_extract", "mcp__browser__browser_screenshot", "mcp__browser__site_check", "mcp__browser__doc_read", "mcp__browser__table_save",
               "mcp__devops__devops_backup", "mcp__devops__devops_backups", "mcp__devops__devops_railway_status", "mcp__devops__devops_railway_logs",
               ...(sink.mcp?.allow ?? [])],
             canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {

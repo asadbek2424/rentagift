@@ -13,7 +13,7 @@ import "./workflows.css";
 
 type Trigger = { type: "github_push"; repo: string; branch?: string } | { type: "schedule"; every_min: number } | { type: "manual" };
 type WfNode = { id: string; agent: string; title: string; prompt: string };
-type Output = { telegram: boolean; dashboard: boolean };
+type Output = { telegram: boolean; dashboard: boolean; quiet?: boolean };
 type RunBrief = { id: number; status: "running" | "ok" | "error"; trigger: string; started_at: string; finished_at: string | null };
 type Workflow = {
   id: number;
@@ -345,6 +345,9 @@ export function Workflows() {
                         </label>
                         <label className="wf-check">
                           <input type="checkbox" checked={draft.output.telegram} onChange={(e) => edit({ output: { ...draft.output, telegram: e.target.checked } })} /> Telegram
+                        </label>
+                        <label className="wf-check" title="Hammasi joyida bo'lsa Telegram'ga yozilmaydi — natija baribir tarixda qoladi">
+                          <input type="checkbox" checked={Boolean(draft.output.quiet)} onChange={(e) => edit({ output: { ...draft.output, quiet: e.target.checked } })} /> Telegram'ga faqat muammo bo'lsa
                         </label>
                       </div>
                     ) : (
