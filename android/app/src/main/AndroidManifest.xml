@@ -27,8 +27,8 @@
     <application
         android:name=".AresApp"
         android:allowBackup="false"
-        android:icon="@drawable/ic_ares"
-        android:roundIcon="@drawable/ic_ares"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="ARES"
         android:supportsRtl="false"
         android:usesCleartextTraffic="false"

@@ -141,14 +141,14 @@ class MainActivity : Activity() {
 
     private fun header() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                gradientType = GradientDrawable.RADIAL_GRADIENT
-                gradientRadius = dp(18).toFloat()
-                colors = intArrayOf(Color.parseColor("#fff1c9"), GOLD, Color.TRANSPARENT)
+        row.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ares_logo)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(12).toFloat())
             }
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) }
         })
         val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         text(t, "ARES", 24f, GOLD, true).letterSpacing = 0.2f
