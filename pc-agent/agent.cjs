@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.5";
+const VERSION = "1.6.6";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -495,7 +495,9 @@ public class AresWin {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool c);
 }
 '@
 $h = [IntPtr]::Zero
@@ -508,10 +510,16 @@ if ($h -eq [IntPtr]::Zero -and $env:ARES_TITLE) {
 }
 if ($h -eq [IntPtr]::Zero) { Write-Output 'NOWIN'; exit }
 if ([AresWin]::IsIconic($h)) { [AresWin]::ShowWindow($h, 9) | Out-Null } else { [AresWin]::ShowWindow($h, 5) | Out-Null }
-[AresWin]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
-[AresWin]::SetForegroundWindow($h) | Out-Null
-[AresWin]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+# Klaviaturaga tegmasdan oldinga chiqaramiz (ALT hiylasi ALT ni tiqilib qoldirardi)
+$fg = [AresWin]::GetForegroundWindow()
+$p1 = 0; $p2 = 0
+$tFg = [AresWin]::GetWindowThreadProcessId($fg, [ref]$p1)
+$tTg = [AresWin]::GetWindowThreadProcessId($h, [ref]$p2)
+$att = $false
+if ($tFg -ne $tTg) { $att = [AresWin]::AttachThreadInput($tFg, $tTg, $true) }
 [AresWin]::BringWindowToTop($h) | Out-Null
+[AresWin]::SetForegroundWindow($h) | Out-Null
+if ($att) { [AresWin]::AttachThreadInput($tFg, $tTg, $false) | Out-Null }
 Write-Output 'OK'`;
 let fronting = null;
 /** ARES Chrome oynasini ekranda oldinga chiqarish (kutmasdan — amallarni sekinlashtirmaydi) */
@@ -916,7 +924,8 @@ public class AresTgW {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool c);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   // Telegram'ning asosiy oynasi — yashirin (ko'rinmas) bo'lsa ham topiladi
   public static IntPtr Find() {
     var ids = new List<uint>();
@@ -935,9 +944,16 @@ public class AresTgW {
   }
   public static bool Front(IntPtr h) {
     if (IsIconic(h)) ShowWindow(h, 9); else ShowWindow(h, 5); // 5 = SW_SHOW: yashirin oynani ham ko'rsatadi
-    for (int i = 0; i < 8; i++) {
-      keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(0x12, 0, 2, UIntPtr.Zero);
-      System.Threading.Thread.Sleep(300);
+    for (int i = 0; i < 5; i++) {
+      // Klaviaturaga tegmasdan oldinga chiqaramiz (ALT hiylasi emas — u ALT ni tiqilib qoldirardi)
+      IntPtr fg = GetForegroundWindow();
+      uint p1, p2;
+      uint tFg = GetWindowThreadProcessId(fg, out p1);
+      uint tTg = GetWindowThreadProcessId(h, out p2);
+      bool att = (tFg != tTg) && AttachThreadInput(tFg, tTg, true);
+      BringWindowToTop(h); SetForegroundWindow(h);
+      if (att) AttachThreadInput(tFg, tTg, false);
+      System.Threading.Thread.Sleep(200);
       if (GetForegroundWindow() == h) return true;
     }
     return false;
@@ -975,7 +991,10 @@ using System; using System.Runtime.InteropServices;
 public class AresWd {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool c);
 }
 '@
 $in = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ARES_DOC)) | ConvertFrom-Json
@@ -991,7 +1010,14 @@ try { $w.WindowState = 1 } catch {}
 $h = [IntPtr]::Zero
 try { $h = [IntPtr]$d.ActiveWindow.Hwnd } catch {}
 if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 800; $pr = Get-Process WINWORD, wps -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1; if ($pr) { $h = $pr.MainWindowHandle } }
-if ($h -ne [IntPtr]::Zero) { [AresWd]::ShowWindow($h, 3) | Out-Null; [AresWd]::keybd_event(0x12,0,0,[UIntPtr]::Zero); [AresWd]::SetForegroundWindow($h) | Out-Null; [AresWd]::keybd_event(0x12,0,2,[UIntPtr]::Zero) }
+if ($h -ne [IntPtr]::Zero) {
+  [AresWd]::ShowWindow($h, 3) | Out-Null
+  $fg = [AresWd]::GetForegroundWindow(); $p1 = 0; $p2 = 0
+  $tFg = [AresWd]::GetWindowThreadProcessId($fg, [ref]$p1); $tTg = [AresWd]::GetWindowThreadProcessId($h, [ref]$p2)
+  $att = $false; if ($tFg -ne $tTg) { $att = [AresWd]::AttachThreadInput($tFg, $tTg, $true) }
+  [AresWd]::BringWindowToTop($h) | Out-Null; [AresWd]::SetForegroundWindow($h) | Out-Null
+  if ($att) { [AresWd]::AttachThreadInput($tFg, $tTg, $false) | Out-Null }
+}
 try { $w.Activate() } catch {}
 $s = $w.Selection
 $delay = [int]$in.delay
