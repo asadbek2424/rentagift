@@ -128,10 +128,13 @@ export const voiceKind = (m: Message): "voice" | "video_note" | "audio" | null =
 
 // ---------------------------------------------------------------- matn → ovoz (ElevenLabs)
 /** ElevenLabs bilan o'qitish mumkinmi (kalit bor va o'chirilmagan) */
-export const ttsEnabled = () => Boolean(ELEVEN) && process.env.ELEVENLABS_TTS !== "off";
+let ttsPausedUntil = 0;
+export const ttsEnabled = () => Boolean(ELEVEN) && process.env.ELEVENLABS_TTS !== "off" && Date.now() > ttsPausedUntil;
+/** Limit tugaganda: ma'lum vaqt ElevenLabs'ga umuman so'rov yubormaymiz (kutish va xatolarsiz telefon ovozi) */
+export const pauseTts = (ms: number) => void (ttsPausedUntil = Date.now() + ms);
 
 /** Ovoz uchun matnni tozalash: markdown, havola, emoji olib tashlanadi */
-export function speechText(t: string, max = 700): string {
+export function speechText(t: string, max = Number(process.env.ELEVENLABS_TTS_MAX ?? 280)): string {
   let s = t
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/https?:\/\/\S+/g, "havola")

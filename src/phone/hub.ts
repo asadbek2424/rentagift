@@ -18,7 +18,7 @@ import { externalRoute, HttpError, publicBase, wsRoute } from "../server.js";
 import { sql } from "../db.js";
 import { audit } from "../security/audit.js";
 import { emitEvent } from "../events.js";
-import { transcribe, synthesize, speechText, ttsEnabled } from "../jarvis/voice.js";
+import { transcribe, synthesize, speechText, ttsEnabled, pauseTts } from "../jarvis/voice.js";
 import type { CoreSink, CoreJob } from "../core.js";
 
 type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob };
@@ -191,8 +191,22 @@ async function speak(rid: string, text: string) {
     send({ type: "speech", rid, mime: "audio/mpeg", data: mp3.toString("base64") });
   } catch (e: any) {
     console.warn("[phone] tts:", e?.message ?? e);
+    const msg = String(e?.message ?? e);
+    const quota = /quota_exceeded|exceeds your quota|credits remaining/i.test(msg);
+    // limit tugagan — 6 soat ElevenLabs'ga so'rov yubormaymiz (keyin yana bir urinib ko'radi)
+    if (quota) pauseTts(6 * 3600_000);
     // egasiga bir marta: nega ElevenLabs ovozi ishlamayapti
-    if (!ttsWarned && BOT) {
+    if (quota && !ttsWarned && BOT) {
+      ttsWarned = true;
+      void BOT.api
+        .sendMessage(
+          OWNER,
+          "🔊 ElevenLabs'da oylik kredit tugadi — telefon hozircha o'z ovozida o'qiydi.\n" +
+            "Kredit yangilanganda (yoki tarifni oshirsangiz) ElevenLabs ovozi o'zi qaytadi. ARES 6 soatda bir tekshirib turadi.",
+        )
+        .catch(() => {});
+    }
+    if (!quota && !ttsWarned && BOT) {
       ttsWarned = true;
       void BOT.api
         .sendMessage(
