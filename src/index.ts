@@ -49,6 +49,8 @@ import { migrateAbuse, registerAbuseCommands } from "./jarvis/abuse.js";
 import { migrateStudioModule, registerStudioEarly, registerStudioOwner, startStudio } from "./studio/index.js";
 import { migrateStickersModule, registerStickersOwner, startStickers } from "./stickers/index.js";
 import { migratePcModule, registerPcOwner, startPc } from "./pc/index.js";
+import { migratePhone, startPhone } from "./phone/hub.js";
+import { registerPhoneOwner } from "./phone/telegram.js";
 import { registerRoomsEarly, registerRoomsOwner, roomOf } from "./rooms.js";
 import { migrateNeural } from "./neural/model.js";
 import { registerNeuralApi } from "./neural/api.js";
@@ -85,6 +87,7 @@ await migrateAbuse();
 await migrateStudioModule();
 await migrateStickersModule();
 await migratePcModule();
+await migratePhone();
 await migrateNeural();
 await migrateTools();
 await migrateChat();
@@ -193,6 +196,8 @@ registerStickersOwner(bot); // /stiker: matndan animatsiya, rasmdan video stiker
 startStickers();
 registerPcOwner(bot); // /kompyuter, /ochish, /ekran — Windows kompyuterdagi ARES Agent
 startPc(bot);
+registerPhoneOwner(bot); // /telefon — Android ilova: ulash, holat
+startPhone(core, bot, OWNER_ID);
 
 bot.command("start", (ctx) =>
   ctx.reply(
@@ -433,6 +438,7 @@ await bot.api.setMyCommands([
   { command: "seriya", description: "📦 Avto: butun emoji/stiker paketi" },
   { command: "uslub", description: "🎯 Stikerlar uchun yagona uslub" },
   { command: "kompyuter", description: "💻 Kompyuterni ulash va boshqarish" },
+  { command: "telefon", description: "📱 Telefonni ulash (ARES ilovasi)" },
   { command: "kanal", description: "📢 Ish kanallari: Kompyuter, Stiker" },
   { command: "ochish", description: "💻 Kompyuterda ilova/sayt ochish" },
   { command: "ekran", description: "📸 Kompyuter ekrani" },

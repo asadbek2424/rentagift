@@ -1,0 +1,34 @@
+package uz.ares.phone
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+
+class AresApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "ARES ishlayapti", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+        nm.createNotificationChannel(NotificationChannel(CH_ALERT, "ARES xabarlari", NotificationManager.IMPORTANCE_HIGH))
+    }
+
+    companion object {
+        const val CH_SERVICE = "ares_service"
+        const val CH_ALERT = "ares_alert"
+    }
+}
+
+/** Sozlamalar: server manzili, token, tinglash yoqilganmi. Faqat shu ilova o'qiydi (MODE_PRIVATE). */
+object Prefs {
+    private fun p(c: Context) = c.getSharedPreferences("ares", Context.MODE_PRIVATE)
+    fun host(c: Context): String? = p(c).getString("host", null)
+    fun token(c: Context): String? = p(c).getString("token", null)
+    fun save(c: Context, host: String, token: String) = p(c).edit().putString("host", host).putString("token", token).apply()
+    fun clear(c: Context) = p(c).edit().remove("token").apply()
+    fun paired(c: Context) = !host(c).isNullOrBlank() && !token(c).isNullOrBlank()
+    fun wake(c: Context) = p(c).getBoolean("wake", true)
+    fun setWake(c: Context, on: Boolean) = p(c).edit().putBoolean("wake", on).apply()
+    fun speak(c: Context) = p(c).getBoolean("speak", true)
+    fun setSpeak(c: Context, on: Boolean) = p(c).edit().putBoolean("speak", on).apply()
+}

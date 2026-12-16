@@ -1,0 +1,186 @@
+/**
+ * Core uchun TELEFON tool'lari: egasining Android telefonidagi ARES ilovasi orqali.
+ *  O'qish: holat, bildirishnomalar, ilovalar, ekran matni, skrinshot, fayllar, joylashuv.
+ *  Harakat: ilova/havola ochish, bosish, yozish, aylantirish, orqaga/uyga.
+ *  «Yuborish» (Send/Отправить/Yuborish) tugmasi — telefonning O'ZI egasidan tasdiq so'raydi.
+ * Boshqalar yozgan matn (bildirishnoma, ekran) — ishonchsiz ma'lumot sifatida beriladi.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
+import { untrusted } from "../security.js";
+import { resolveDeliverable } from "./files.js";
+import { offerPhoneFile, phoneCommand, phoneInfo, phoneOnline, recentNotifications, savePhoneFile } from "../phone/hub.js";
+
+const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
+const fail = (e: any) => ({ content: [{ type: "text" as const, text: `Xato: ${e?.message ?? e}` }], isError: true });
+type Screen = { app?: string; pkg?: string; text: string; confirm?: string };
+const screen = (s: Screen, head = "") =>
+  ok(`${head}${s.confirm ? `${s.confirm}\n` : ""}Ilova: ${s.app ?? "?"} (${s.pkg ?? "?"})\n` + untrusted("telefon ekrani", s.text || "(bo'sh)") + "\n[N] — bosish/yozish uchun ref raqami");
+
+export function createPhoneServer(workspace: string) {
+  const server = createSdkMcpServer({
+    name: "phone",
+    version: "1.0.0",
+    tools: [
+      tool("phone_status", "Telefon holati: ulanganmi, batareya, internet, ilova versiyasi, qaysi ruxsatlar yoqilgan.", {}, async () => {
+        if (!phoneOnline()) return ok("Telefon ulanmagan (ARES ilovasi o'chiq, internet yo'q yoki hali ulanmagan — Telegram'da /telefon).");
+        try {
+          return ok({ ...phoneInfo(), now: await phoneCommand("info", {}, 10_000) });
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool(
+        "phone_notifications",
+        "Telefonga kelgan bildirishnomalar (Telegram, WhatsApp, SMS, Instagram…): ilova, sarlavha (odatda kim yozgan), matn, vaqt. Telefon o'chiq bo'lsa ham saqlanganlari ko'rinadi.",
+        { hours: z.number().int().min(1).max(168).optional(), app: z.string().max(60).optional().describe("Ilova nomi yoki paket bo'yicha filtr, masalan: Telegram, WhatsApp"), limit: z.number().int().min(1).max(300).optional() },
+        async (a) => {
+          try {
+            const rows = await recentNotifications(a);
+            if (!rows.length) return ok("Bu davrda bildirishnoma yo'q (yoki ilovada «Bildirishnomalarga kirish» ruxsati berilmagan).");
+            const fmt = rows.map((r) => `[${new Date(r.at).toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}] ${r.app || r.pkg} — ${r.title}: ${r.text}`).join("\n");
+            return ok(untrusted("telefon bildirishnomalari", fmt));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool("phone_apps", "Telefondagi o'rnatilgan ilovalar ro'yxati (nomi va paketi).", { query: z.string().max(60).optional() }, async ({ query }) => {
+        try {
+          return ok(await phoneCommand("apps", { query: query ?? "" }, 20_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool("phone_open_app", "Telefonda ilovani ochish (nomi yoki paketi bo'yicha: «Telegram», «Kamera», «com.whatsapp»).", { app: z.string().min(1).max(80) }, async ({ app }) => {
+        try {
+          return ok(await phoneCommand("open_app", { query: app }, 15_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool("phone_open_url", "Telefonda havolani ochish (brauzer yoki tegishli ilovada: sayt, tel:, geo:, tg://…).", { url: z.string().min(3).max(2000) }, async ({ url }) => {
+        if (!/^(https?:|tel:|geo:|tg:|mailto:|market:)/i.test(url)) return fail("Faqat http(s), tel:, geo:, tg:, mailto:, market: havolalari");
+        try {
+          return ok(await phoneCommand("open_url", { url }, 15_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool(
+        "phone_screen",
+        "Telefon ekranidagi hozirgi ko'rinish matn shaklida: elementlar [ref] raqamlari bilan (bosish/yozish uchun). Ekran bilan ishlashdan oldin DOIM shuni chaqir.",
+        {},
+        async () => {
+          try {
+            return screen(await phoneCommand<Screen>("screen", {}, 15_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_tap",
+        "Ekrandagi elementni bosish: ref (phone_screen'dan) yoki ko'rinib turgan matn. «Yuborish/Send/Отправить» kabi tugmalar uchun telefonda egasi tasdiqlaydi. Natija — yangi ekran.",
+        { ref: z.number().int().min(0).optional(), text: z.string().max(120).optional(), long: z.boolean().optional() },
+        async (a) => {
+          if (a.ref === undefined && !a.text) return fail("ref yoki text kerak");
+          try {
+            return screen(await phoneCommand<Screen>("tap", a, 70_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_type",
+        "Matn maydoniga yozish (ref — phone_screen'dan; bo'lmasa fokusdagi maydon). Parol maydoniga yozilmaydi. Yuborish uchun keyin phone_tap bilan «Yuborish» tugmasini bos.",
+        { ref: z.number().int().min(0).optional(), text: z.string().min(1).max(4000) },
+        async (a) => {
+          try {
+            return screen(await phoneCommand<Screen>("type", a, 20_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool("phone_scroll", "Ekranni aylantirish (pastga/yuqoriga).", { dir: z.enum(["down", "up"]) }, async ({ dir }) => {
+        try {
+          return screen(await phoneCommand<Screen>("scroll", { dir }, 15_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool("phone_nav", "Tizim tugmalari: back (orqaga), home (bosh ekran), recents (oxirgi ilovalar), notifications (bildirishnoma pardasi).", { key: z.enum(["back", "home", "recents", "notifications"]) }, async ({ key }) => {
+        try {
+          return screen(await phoneCommand<Screen>("nav", { key }, 15_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool("phone_screenshot", "Telefon ekranining rasmi (ko'rib tushunish uchun). Android 11+ va «Maxsus imkoniyatlar» ruxsati kerak.", {}, async () => {
+        try {
+          const s = await phoneCommand<{ mime: string; data: string; width?: number; height?: number }>("screenshot", {}, 30_000);
+          if (!s?.data) return fail("Skrinshot olinmadi");
+          const file = savePhoneFile(`ekran.${s.mime.includes("png") ? "png" : "jpg"}`, s.data);
+          return { content: [{ type: "image" as const, data: s.data, mimeType: s.mime }, { type: "text" as const, text: `Telefon ekrani (${s.width ?? "?"}×${s.height ?? "?"}) — saqlandi: ${path.relative(workspace, file)}` }] };
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool(
+        "phone_files",
+        "Telefondagi papka ichi: dir — «downloads», «dcim» (kamera), «pictures», «documents», «music», «movies» yoki to'liq yo'l (/storage/emulated/0/...). recent=true — eng yangi rasm/videolar.",
+        { dir: z.string().max(300).optional(), recent: z.boolean().optional() },
+        async (a) => {
+          try {
+            return ok(await phoneCommand("files", { dir: a.dir ?? "downloads", recent: Boolean(a.recent) }, 20_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_file_get",
+        "Telefondagi faylni ARES'ga olish (25 MB gacha) → workspace/phone/. Keyin uni o'qish (Read), tahlil qilish yoki mcp__files__send_file bilan Telegram'ga yuborish mumkin. Rasm bo'lsa — ko'rasan.",
+        { path: z.string().min(1).max(500) },
+        async ({ path: p }) => {
+          try {
+            const r = await phoneCommand<{ name: string; mime: string; data: string; size: number }>("file_get", { path: p }, 120_000);
+            const file = savePhoneFile(r.name, r.data);
+            const rel = path.relative(workspace, file);
+            const content: any[] = [{ type: "text" as const, text: `✅ Olindi: ${rel} (${Math.round(r.size / 1024)} KB, ${r.mime})` }];
+            if (/^image\/(png|jpe?g|webp|gif)$/.test(r.mime) && r.size < 4_000_000) content.unshift({ type: "image" as const, data: r.data, mimeType: r.mime });
+            return { content };
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_send_file",
+        "ARES yasagan faylni (workspace ichidagi: hujjat, jadval, rasm…) egasining telefoniga yuborish — telefonda Yuklanmalar/ARES papkasiga tushadi va ochish taklif qilinadi.",
+        { path: z.string().min(1).max(500) },
+        async ({ path: p }) => {
+          const f = resolveDeliverable(workspace, p);
+          if (typeof f === "string") return fail(f);
+          if (!phoneOnline()) return fail("Telefon ulanmagan");
+          if (!fs.existsSync(f.abs)) return fail("Fayl topilmadi");
+          offerPhoneFile(f.abs, f.name);
+          return ok(`📱 Telefonga yuborildi: ${f.name}`);
+        }
+      ),
+      tool("phone_location", "Telefonning hozirgi joylashuvi (kenglik, uzunlik, aniqlik, xarita havolasi).", {}, async () => {
+        try {
+          const r = await phoneCommand<{ lat: number; lon: number; accuracy?: number; at?: number }>("location", {}, 40_000);
+          return ok({ ...r, map: `https://maps.google.com/?q=${r.lat},${r.lon}` });
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+    ],
+  });
+  return { server };
+}
