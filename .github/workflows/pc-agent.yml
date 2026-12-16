@@ -71,11 +71,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             gh release create pc-agent --title "ARES Agent (Windows)" --latest=false --notes "Kompyuterni ARES'ga ulash uchun dastur. Telegram: /kompyuter → «Yangi kompyuter ulash»."
           }
-          gh release upload pc-agent pc-agent/ares-agent.exe --clobber
-          # kod-faqat yangilanish uchun: xom agent.cjs ni ham chiqaramiz (bir necha yuz KB)
+          # 1) AVVAL version.json tayyorlanadi va imzolanadi — imzo bo'lmasa HECH NARSA yuklanmaydi
+          #    (exe/kod ham — aks holda version.json'dagi SHA bilan mos kelmay qoladi)
           Copy-Item pc-agent/agent.cjs agent-code.cjs -Force
-          gh release upload pc-agent agent-code.cjs --clobber
-          # avtomatik yangilanish uchun: versiya va SHA-256 (exe/kod'dan KEYIN yuklanadi — agent faqat tayyorini ko'radi)
           $ver = ((& pc-agent/ares-agent.exe --version) -replace '^ARES Agent\s+', '').Trim()
           $sha = (Get-FileHash pc-agent/ares-agent.exe -Algorithm SHA256).Hash.ToLower()
           $size = (Get-Item pc-agent/ares-agent.exe).Length
@@ -83,9 +81,13 @@ jobs:
           $runtime = (Select-String -Path pc-agent/agent.cjs -Pattern '^const RUNTIME = "([^"]+)"').Matches[0].Groups[1].Value
           $repo = "${{ github.repository }}"
           @{ version = $ver; sha256 = $sha; size = $size; url = "https://github.com/$repo/releases/download/pc-agent/ares-agent.exe"; code_sha256 = $codeSha; code_url = "https://github.com/$repo/releases/download/pc-agent/agent-code.cjs"; runtime_version = $runtime } | ConvertTo-Json | Set-Content -Encoding utf8 version.json
-          # ed25519 imzo qo'shamiz (agent 1.6.9+ imzosiz yangilanishni rad etadi).
-          # Private key — ARES_UPDATE_PRIVKEY secret; yo'q bo'lsa bu yerda to'xtaydi va version.json YUKLANMAYDI
-          # (eski imzolanmagan version.json o'rnida qolmaydi — begona kod tarqatilmaydi).
+          # ed25519 imzo (agent 1.6.9+ imzosiz yangilanishni rad etadi). Secret yo'q bo'lsa — shu yerda TO'XTAYMIZ.
           node pc-agent/sign-version.mjs version.json
+          if ($LASTEXITCODE -ne 0) { throw "version.json imzolanmadi (ARES_UPDATE_PRIVKEY secret yo'q?) — hech narsa yuklanmadi" }
           Get-Content version.json
+          # 2) Endi yuklaymiz: exe, kod, oxirida version.json (agent faqat tayyorini ko'radi)
+          gh release upload pc-agent pc-agent/ares-agent.exe --clobber
+          if ($LASTEXITCODE -ne 0) { throw "exe yuklanmadi" }
+          gh release upload pc-agent agent-code.cjs --clobber
+          if ($LASTEXITCODE -ne 0) { throw "kod yuklanmadi" }
           gh release upload pc-agent version.json --clobber
