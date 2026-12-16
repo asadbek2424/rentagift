@@ -35,4 +35,7 @@ object Prefs {
     /** «ARES» deganda qisqa «Aha» deb javob berish */
     fun aha(c: Context) = p(c).getBoolean("aha", true)
     fun setAha(c: Context, on: Boolean) = p(c).edit().putBoolean("aha", on).apply()
+    /** Serverdan olingan ElevenLabs «Aha» faylining versiyasi */
+    fun ahaId(c: Context): String = p(c).getString("aha_id", "") ?: ""
+    fun setAhaId(c: Context, id: String) = p(c).edit().putString("aha_id", id).apply()
 }

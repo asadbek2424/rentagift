@@ -105,13 +105,8 @@ object Overlay {
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(c, 16), dp(c, 6), dp(c, 16), dp(c, 12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(c, 26).toFloat()
-                setColor(Color.argb(225, 6, 10, 20))
-                setStroke(dp(c, 1), Color.argb(90, 56, 198, 255))
-            }
-            elevation = dp(c, 10).toFloat()
+            // fon yo'q — faqat ARES logosi va matn (Siri kabi)
+            setPadding(dp(c, 8), 0, dp(c, 8), dp(c, 4))
             setOnClickListener {
                 // ish ketayotgan bo'lsa — bosish uni to'xtatadi; aks holda ilova ochiladi
                 if (mode != Mode.SHOW && AresService.busy) {
@@ -128,7 +123,7 @@ object Overlay {
         val img = ImageView(c).apply {
             setImageResource(R.drawable.ares_orb)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(c, 150), dp(c, 64))
+            layoutParams = LinearLayout.LayoutParams(dp(c, 190), dp(c, 84))
         }
         val t = TextView(c).apply {
             textSize = 14f
@@ -137,6 +132,8 @@ object Overlay {
             maxLines = 3
             ellipsize = TextUtils.TruncateAt.END
             setLineSpacing(0f, 1.1f)
+            // har qanday (oq yoki qora) ekranda o'qilsin — qora soya
+            setShadowLayer(dp(c, 4).toFloat(), 0f, dp(c, 1).toFloat(), Color.argb(230, 0, 0, 0))
         }
         box.addView(img)
         box.addView(t)

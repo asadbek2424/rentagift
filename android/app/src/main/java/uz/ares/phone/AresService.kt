@@ -145,7 +145,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         val req = Request.Builder().url("wss://$host/phone/ws").build()
         ws = http.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(JSONObject().put("type", "auth").put("token", token).put("info", deviceInfo()).toString())
+                webSocket.send(JSONObject().put("type", "auth").put("token", token).put("info", deviceInfo()).put("aha", if (ahaFile().exists()) Prefs.ahaId(this@AresService) else "").toString())
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -245,6 +245,15 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 if (data.isNotEmpty()) main.post { play(data) } else main.post { speak(lastReply) }
             }
             "file" -> pool.execute { Downloads.fetch(this, m.getString("id"), m.optString("name", "fayl")) }
+            "aha" -> {
+                // ElevenLabs «Aha» — telefonda saqlanadi, keyin internetsiz ijro etiladi
+                try {
+                    ahaFile().writeBytes(Base64.decode(m.getString("data"), Base64.DEFAULT))
+                    Prefs.setAhaId(this, m.optString("id"))
+                } catch (e: Exception) {
+                    Log.w(TAG, "aha: ${e.message}")
+                }
+            }
             "ping" -> {}
         }
     }
@@ -302,7 +311,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         Overlay.listening(this)
         pool.execute {
             // «Aha» — tinglayotganini bildiradi; tugashini kutamiz (aks holda o'z ovozi yozuvga tushadi)
-            if (Prefs.aha(this) && ttsReady) sayAha() else Thread.sleep(350) // «ARES» tinglagichi mikrofonni bo'shatishini kutamiz
+            if (Prefs.aha(this)) sayAha() else Thread.sleep(350) // «ARES» tinglagichi mikrofonni bo'shatishini kutamiz
             val wav = try {
                 Recorder.record()
             } catch (e: Exception) {
@@ -405,8 +414,35 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     @Volatile private var ahaLatch: java.util.concurrent.CountDownLatch? = null
 
+    private fun ahaFile() = java.io.File(filesDir, "aha.mp3")
+
     private fun sayAha() {
-        val t = tts ?: return
+        // avval ElevenLabs ovozi (saqlangan fayl), bo'lmasa — telefon ovozi
+        val f = ahaFile()
+        if (f.exists() && f.length() > 500) {
+            val l = java.util.concurrent.CountDownLatch(1)
+            try {
+                val mp = android.media.MediaPlayer()
+                mp.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                mp.setDataSource(f.path)
+                mp.setOnCompletionListener { l.countDown() }
+                mp.setOnErrorListener { _, _, _ -> l.countDown(); true }
+                mp.prepare()
+                mp.start()
+                l.await(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                try { mp.stop() } catch (_: Exception) {}
+                mp.release()
+                Thread.sleep(120)
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "aha play: ${e.message}")
+            }
+        }
+        val t = tts
+        if (!ttsReady || t == null) {
+            Thread.sleep(350) // mikrofon bo'shashini kutamiz
+            return
+        }
         val l = java.util.concurrent.CountDownLatch(1)
         ahaLatch = l
         t.setPitch(1.15f)

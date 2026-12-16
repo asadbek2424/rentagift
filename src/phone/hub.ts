@@ -15,7 +15,7 @@ import crypto from "node:crypto";
 import type { Bot } from "grammy";
 import { WebSocketServer, WebSocket } from "ws";
 import { externalRoute, HttpError, publicBase, wsRoute } from "../server.js";
-import { sql } from "../db.js";
+import { kvGet, kvSet, sql } from "../db.js";
 import { audit } from "../security/audit.js";
 import { emitEvent } from "../events.js";
 import { transcribe, synthesize, speechText, ttsEnabled, pauseTts } from "../jarvis/voice.js";
@@ -184,6 +184,28 @@ async function ask(rid: string, text: string, voice = false) {
   void job.done.finally(() => jobs.delete(rid));
 }
 
+/**
+ * «ARES» deganda telefon aytadigan «Aha» — ElevenLabs ayol ovozida, bir marta yasalib bazada saqlanadi (~3 kredit).
+ * Telefon uni o'zida saqlaydi va internetsiz darhol ijro etadi. Ovoz: ELEVENLABS_AHA_VOICE_ID (standart — Sarah).
+ */
+async function ahaAudio(): Promise<{ id: string; data: string } | null> {
+  if (!ttsEnabled()) return null;
+  const voice = process.env.ELEVENLABS_AHA_VOICE_ID || "EXAVITQu4vr4xnSDxMaL";
+  const word = process.env.ARES_AHA_TEXT || "Aha?";
+  const id = crypto.createHash("sha1").update(`${voice}|${word}`).digest("hex").slice(0, 12);
+  const cached = await kvGet<{ id: string; data: string } | null>("phone_aha", null).catch(() => null);
+  if (cached?.id === id) return cached;
+  try {
+    const mp3 = await synthesize(word, { voice, model: "eleven_multilingual_v2" });
+    const v = { id, data: mp3.toString("base64") };
+    await kvSet("phone_aha", v).catch(() => {});
+    return v;
+  } catch (e: any) {
+    console.warn("[phone] aha:", e?.message ?? e);
+    return null;
+  }
+}
+
 /** Javobni ElevenLabs ovozida telefonga yuborish (xato bo'lsa telefon o'z ovozida o'qiydi) */
 async function speak(rid: string, text: string) {
   try {
@@ -305,6 +327,10 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
         conn = me;
         await sql(`UPDATE phone_devices SET last_seen=now(), info=$2 WHERE id=$1`, [dev.id, JSON.stringify(info)]).catch(() => {});
         ws.send(JSON.stringify({ type: "ready", name: dev.name, tts: ttsEnabled() }));
+        // telefonda «Aha» eskirgan bo'lsa — yangisini yuboramiz
+        void ahaAudio().then((a) => {
+          if (a && a.id !== String(m.aha ?? "") && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "aha", id: a.id, data: a.data }));
+        });
         void emitEvent("result", "core", "core", `📱 Telefon ulandi: ${dev.name}`, undefined, undefined, { status: "ok" });
         return;
       }

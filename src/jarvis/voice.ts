@@ -156,9 +156,9 @@ export function speechText(t: string, max = Number(process.env.ELEVENLABS_TTS_MA
  * ElevenLabs TTS → mp3. O'zbek tilini eleven_v3 modeli qo'llaydi.
  * ELEVENLABS_VOICE_ID — ovoz (ElevenLabs → Voices → ID), ELEVENLABS_TTS_MODEL — model.
  */
-export async function synthesize(text: string): Promise<Buffer> {
-  const voice = process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
-  const model = process.env.ELEVENLABS_TTS_MODEL || "eleven_v3";
+export async function synthesize(text: string, opts: { voice?: string; model?: string } = {}): Promise<Buffer> {
+  const voice = opts.voice || process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+  const model = opts.model || process.env.ELEVENLABS_TTS_MODEL || "eleven_v3";
   const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, {
     method: "POST",
     headers: { "xi-api-key": ELEVEN, "content-type": "application/json", accept: "audio/mpeg" },
