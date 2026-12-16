@@ -1,0 +1,253 @@
+package uz.ares.phone
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.util.Base64
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Ekranni o'qish va boshqarish (Maxsus imkoniyatlar). Faqat ARES buyrug'i bilan ishlaydi.
+ * Parol maydonlari o'qilmaydi va ularga yozilmaydi; «yuborish» turidagi tugmalar egasi tasdiqlagandan keyin bosiladi.
+ */
+class AresAccessibility : AccessibilityService() {
+    override fun onServiceConnected() {
+        instance = this
+        MainActivity.refresh()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    // ------------------------------------------------------------ ekranni matnga aylantirish
+    private val refs = ArrayList<AccessibilityNodeInfo>()
+
+    @Synchronized
+    fun dump(): JSONObject {
+        refs.clear()
+        val root = rootInActiveWindow ?: throw IllegalStateException("Ekran o'qilmadi (ekran qulflangan bo'lishi mumkin)")
+        val sb = StringBuilder()
+        walk(root, 0, sb)
+        val pkg = root.packageName?.toString() ?: ""
+        val app = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: Exception) {
+            pkg
+        }
+        var text = sb.toString()
+        if (text.length > 14_000) text = text.take(14_000) + "\n… (qisqartirildi — phone_scroll bilan davomini ko'ring)"
+        return JSONObject().put("app", app).put("pkg", pkg).put("text", text.ifBlank { "(ekranda o'qiladigan matn yo'q)" })
+    }
+
+    private fun walk(n: AccessibilityNodeInfo, depth: Int, sb: StringBuilder) {
+        if (!n.isVisibleToUser) return
+        if (depth > 40 || refs.size > 400) return
+        val label = when {
+            n.isPassword -> "••• (parol maydoni)"
+            else -> listOfNotNull(n.text?.toString(), n.contentDescription?.toString(), if (n.isEditable) n.hintText?.toString() else null)
+                .map { it.trim().replace('\n', ' ') }.filter { it.isNotEmpty() }.distinct().joinToString(" · ").take(300)
+        }
+        val act = n.isClickable || n.isLongClickable || n.isEditable || n.isCheckable || n.isScrollable
+        if (label.isNotEmpty() || act) {
+            val kind = when {
+                n.isEditable -> "maydon"
+                n.isCheckable -> if (n.isChecked) "☑" else "☐"
+                n.isScrollable -> "ro'yxat"
+                n.isClickable -> "tugma"
+                else -> ""
+            }
+            if (act) {
+                refs.add(n)
+                sb.append("  ".repeat(depth.coerceAtMost(8))).append('[').append(refs.size - 1).append("] ")
+            } else sb.append("  ".repeat(depth.coerceAtMost(8)))
+            if (kind.isNotEmpty()) sb.append('(').append(kind).append(") ")
+            sb.append(label.ifEmpty { n.viewIdResourceName?.substringAfter('/') ?: "" }).append('\n')
+        }
+        for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1, sb) }
+    }
+
+    @Synchronized
+    private fun node(ref: Int?, text: String?): AccessibilityNodeInfo {
+        if (ref != null) return refs.getOrNull(ref) ?: throw IllegalArgumentException("[$ref] topilmadi — avval phone_screen chaqiring")
+        val root = rootInActiveWindow ?: throw IllegalStateException("Ekran o'qilmadi")
+        val found = root.findAccessibilityNodeInfosByText(text ?: "").filter { it.isVisibleToUser }
+        return found.firstOrNull { clickableOf(it) != null } ?: found.firstOrNull() ?: throw IllegalArgumentException("«$text» ekranda topilmadi")
+    }
+
+    private fun clickableOf(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var c: AccessibilityNodeInfo? = n
+        var i = 0
+        while (c != null && i < 6) {
+            if (c.isClickable) return c
+            c = c.parent
+            i++
+        }
+        return null
+    }
+
+    private fun labelOf(n: AccessibilityNodeInfo): String {
+        val own = listOfNotNull(n.text, n.contentDescription, n.viewIdResourceName?.substringAfterLast('/')).joinToString(" ")
+        if (own.isNotBlank()) return own
+        val sb = StringBuilder()
+        for (i in 0 until n.childCount) n.getChild(i)?.let { sb.append(' ').append(it.text ?: "").append(' ').append(it.contentDescription ?: "") }
+        return sb.toString()
+    }
+
+    // ------------------------------------------------------------ amallar
+    fun tap(ref: Int?, text: String?, long: Boolean): JSONObject {
+        val n = node(ref, text)
+        val target = clickableOf(n) ?: n
+        val label = labelOf(target).trim()
+        val pkg = rootInActiveWindow?.packageName?.toString() ?: ""
+        if (SEND.containsMatchIn(label.lowercase())) {
+            val ok = ConfirmActivity.ask(this, "ARES «${label.take(60)}» tugmasini bosmoqchi", "Ilova: ${appName(pkg)}\n\nRuxsat berasizmi?")
+            if (!ok) throw SecurityException("Egasi rad etdi — bosilmadi")
+        }
+        val done = target.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK) || gestureTap(target, long)
+        if (!done) throw IllegalStateException("Bosib bo'lmadi")
+        return settle()
+    }
+
+    fun type(ref: Int?, text: String): JSONObject {
+        val n = if (ref != null) node(ref, null) else rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: throw IllegalArgumentException("Fokusdagi maydon yo'q — ref bering")
+        if (n.isPassword) throw SecurityException("Parol maydoniga ARES yozmaydi")
+        if (!n.isEditable) throw IllegalArgumentException("Bu matn maydoni emas")
+        n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val b = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+        if (!n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) throw IllegalStateException("Yozib bo'lmadi")
+        return settle(400)
+    }
+
+    fun scroll(dir: String): JSONObject {
+        val root = rootInActiveWindow ?: throw IllegalStateException("Ekran o'qilmadi")
+        val s = findScrollable(root)
+        val act = if (dir == "up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        if (s == null || !s.performAction(act)) swipe(dir)
+        return settle(700)
+    }
+
+    private fun findScrollable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (n.isScrollable && n.isVisibleToUser) return n
+        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> findScrollable(c)?.let { return it } }
+        return null
+    }
+
+    fun nav(key: String): JSONObject {
+        val a = when (key) {
+            "back" -> GLOBAL_ACTION_BACK
+            "home" -> GLOBAL_ACTION_HOME
+            "recents" -> GLOBAL_ACTION_RECENTS
+            "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
+            else -> throw IllegalArgumentException("Noma'lum tugma: $key")
+        }
+        performGlobalAction(a)
+        return settle(900)
+    }
+
+    /** Ilovani ochish — maxsus imkoniyat xizmati fondan ilova ochishi mumkin */
+    fun launch(i: Intent) {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(i)
+    }
+
+    private fun settle(ms: Long = 1200): JSONObject {
+        Thread.sleep(ms)
+        return dump()
+    }
+
+    private fun appName(pkg: String) = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        pkg
+    }
+
+    private fun gestureTap(n: AccessibilityNodeInfo, long: Boolean): Boolean {
+        val r = Rect()
+        n.getBoundsInScreen(r)
+        if (r.isEmpty) return false
+        val p = Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }
+        return gesture(GestureDescription.StrokeDescription(p, 0, if (long) 800 else 60))
+    }
+
+    private fun swipe(dir: String) {
+        val dm = resources.displayMetrics
+        val x = dm.widthPixels / 2f
+        val (y1, y2) = if (dir == "up") dm.heightPixels * 0.3f to dm.heightPixels * 0.75f else dm.heightPixels * 0.75f to dm.heightPixels * 0.3f
+        val p = Path().apply { moveTo(x, y1); lineTo(x, y2) }
+        gesture(GestureDescription.StrokeDescription(p, 0, 350))
+    }
+
+    private fun gesture(s: GestureDescription.StrokeDescription): Boolean {
+        val latch = CountDownLatch(1)
+        var ok = false
+        dispatchGesture(GestureDescription.Builder().addStroke(s).build(), object : GestureResultCallback() {
+            override fun onCompleted(g: GestureDescription?) {
+                ok = true
+                latch.countDown()
+            }
+
+            override fun onCancelled(g: GestureDescription?) = latch.countDown()
+        }, null)
+        latch.await(3, TimeUnit.SECONDS)
+        return ok
+    }
+
+    fun screenshot(): JSONObject {
+        if (Build.VERSION.SDK_INT < 30) throw UnsupportedOperationException("Skrinshot Android 11+ da ishlaydi")
+        val latch = CountDownLatch(1)
+        var out: JSONObject? = null
+        var err: String? = null
+        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+            override fun onSuccess(r: ScreenshotResult) {
+                try {
+                    val hw = Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace) ?: throw IllegalStateException("rasm yo'q")
+                    var bmp = hw.copy(Bitmap.Config.ARGB_8888, false)
+                    r.hardwareBuffer.close()
+                    val maxSide = 1600
+                    if (maxOf(bmp.width, bmp.height) > maxSide) {
+                        val k = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
+                        bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt(), (bmp.height * k).toInt(), true)
+                    }
+                    val bo = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, bo)
+                    out = JSONObject().put("mime", "image/jpeg").put("data", Base64.encodeToString(bo.toByteArray(), Base64.NO_WRAP)).put("width", bmp.width).put("height", bmp.height)
+                } catch (e: Exception) {
+                    err = e.message
+                }
+                latch.countDown()
+            }
+
+            override fun onFailure(code: Int) {
+                err = "Skrinshot olinmadi (kod $code)"
+                latch.countDown()
+            }
+        })
+        latch.await(10, TimeUnit.SECONDS)
+        return out ?: throw IllegalStateException(err ?: "Skrinshot vaqti tugadi")
+    }
+
+    companion object {
+        @Volatile var instance: AresAccessibility? = null
+
+        /** Bularni bosish xabar/pul/post yuboradi — har safar egasidan so'raladi */
+        private val SEND = Regex("send|post|publish|submit|share|pay|buy|order|confirm|transfer|reply|tweet|yubor|jo'nat|jonat|tasdiq|to'la|tola|sotib|ulash|joyla|e'lon|отправ|опубликов|подтверд|оплат|купить|заказ|перевест|поделит|ответ")
+
+        fun need(): AresAccessibility = instance ?: throw IllegalStateException("«Maxsus imkoniyatlar»da ARES yoqilmagan — ilovani ochib yoqing")
+    }
+}

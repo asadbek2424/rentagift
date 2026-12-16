@@ -1,0 +1,329 @@
+/**
+ * TELEFON (Android, ARES ilovasi) — faqat egasining o'z telefoni.
+ *   Telegram: /telefon → bir martalik kalit  ARES-XXXX@host  (10 daqiqa)
+ *   POST /phone/pair   { code, name, info } → { token }   (token bazada faqat SHA-256 xeshi bilan)
+ *   WS   /phone/ws     birinchi xabar { type:"auth", token }
+ *        telefon → server: { type:"ask", text? , audio?(base64), mime? }  — «ARES, …» buyrug'i
+ *                          { type:"notif", items:[{pkg, app, title, text, at}] }  — kelgan bildirishnomalar
+ *                          { type:"result", id, ok, data | error }
+ *        server → telefon: { type:"cmd", id, action, args } · { type:"reply", rid, text, ok } · { type:"status", rid, text } · { type:"file", id, name, size }
+ *   GET  /phone/file/:id  ARES yasagan faylni telefonga yuklash (token bilan, bir martalik)
+ */
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import type { Bot } from "grammy";
+import { WebSocketServer, WebSocket } from "ws";
+import { externalRoute, HttpError, publicBase, wsRoute } from "../server.js";
+import { sql } from "../db.js";
+import { audit } from "../security/audit.js";
+import { emitEvent } from "../events.js";
+import { transcribe } from "../jarvis/voice.js";
+import type { CoreSink, CoreJob } from "../core.js";
+
+type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob };
+export type PhoneDevice = { id: number; name: string; info: Record<string, unknown> | null; last_seen: Date | null };
+
+const DATA_DIR = process.env.DATA_DIR ?? path.resolve("data");
+const WORKSPACE = path.join(DATA_DIR, "workspace");
+export const PHONE_DIR = path.join(WORKSPACE, "phone");
+
+export async function migratePhone() {
+  await sql(`
+    CREATE TABLE IF NOT EXISTS phone_devices (
+      id          SERIAL PRIMARY KEY,
+      name        TEXT NOT NULL DEFAULT 'Telefon',
+      token_hash  TEXT NOT NULL UNIQUE,
+      info        JSONB,
+      revoked     BOOLEAN NOT NULL DEFAULT false,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_seen   TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS phone_notifications (
+      id      BIGSERIAL PRIMARY KEY,
+      pkg     TEXT NOT NULL,
+      app     TEXT,
+      title   TEXT,
+      text    TEXT,
+      at      TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS phone_notifications_at ON phone_notifications (at DESC);
+  `);
+}
+
+const hash = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
+
+// ---------------------------------------------------------------- ulash kaliti (bir martalik, 10 daqiqa)
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const codes = new Map<string, number>();
+export function newPhoneCode() {
+  for (const [k, exp] of codes) if (exp < Date.now()) codes.delete(k);
+  const code = Array.from(crypto.randomBytes(8), (x) => ALPHABET[x % ALPHABET.length]).join("");
+  codes.set(code, Date.now() + 10 * 60_000);
+  const host = (publicBase() ?? "").replace(/^https?:\/\//, "");
+  return host ? `ARES-${code}@${host}` : null;
+}
+async function redeem(code: string, name: string, info: Record<string, unknown>) {
+  const c = code.toUpperCase().replace(/^ARES-/, "").replace(/@.*$/, "").replace(/[^A-Z0-9]/g, "");
+  const exp = codes.get(c);
+  if (!exp || exp < Date.now()) return null;
+  codes.delete(c);
+  const token = crypto.randomBytes(32).toString("base64url");
+  const [r] = await sql<{ id: number }>(`INSERT INTO phone_devices (name, token_hash, info, last_seen) VALUES ($1,$2,$3,now()) RETURNING id`, [
+    name.slice(0, 60) || "Telefon",
+    hash(token),
+    JSON.stringify(info ?? {}),
+  ]);
+  return { id: r.id, token };
+}
+async function byToken(token: string): Promise<PhoneDevice | null> {
+  if (!token || token.length < 20) return null;
+  const [r] = await sql<PhoneDevice & { revoked: boolean }>(`SELECT id, name, info, last_seen, revoked FROM phone_devices WHERE token_hash=$1`, [hash(token)]);
+  return r && !r.revoked ? r : null;
+}
+export async function phoneDevices() {
+  const list = await sql<PhoneDevice>(`SELECT id, name, info, last_seen FROM phone_devices WHERE NOT revoked ORDER BY id DESC`);
+  return list.map((d) => ({ ...d, online: isOpen(conn) && conn!.device.id === d.id }));
+}
+export async function revokePhone(id: number) {
+  await sql(`UPDATE phone_devices SET revoked=true WHERE id=$1`, [id]);
+  if (conn?.device.id === id) conn.ws.close(4003, "revoked");
+}
+
+// ---------------------------------------------------------------- ulanish (bitta telefon — egasiniki)
+type Conn = { ws: WebSocket; device: PhoneDevice; info: Record<string, unknown>; since: number; alive: boolean };
+let conn: Conn | null = null;
+const waiting = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+const isOpen = (c: Conn | null): c is Conn => Boolean(c && c.ws.readyState === WebSocket.OPEN);
+export const phoneOnline = () => isOpen(conn);
+export const phoneInfo = (): Record<string, unknown> | null => (isOpen(conn) ? { ...conn.info, name: conn.device.name, since: new Date(conn.since).toISOString() } : null);
+const send = (o: unknown) => isOpen(conn) && conn.ws.send(JSON.stringify(o));
+
+export function phoneCommand<T = any>(action: string, args: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<T> {
+  if (!isOpen(conn)) return Promise.reject(new Error("Telefon ulanmagan (ARES ilovasi o'chiq yoki internet yo'q)"));
+  const id = crypto.randomBytes(6).toString("hex");
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      reject(new Error("Telefon javob bermadi (vaqt tugadi)"));
+    }, timeoutMs);
+    waiting.set(id, { resolve, reject, timer });
+    send({ type: "cmd", id, action, args });
+  });
+}
+
+// ---------------------------------------------------------------- telefonga fayl (bir martalik havola)
+const outbox = new Map<string, { file: string; name: string; exp: number }>();
+export function offerPhoneFile(file: string, name = path.basename(file)) {
+  for (const [k, v] of outbox) if (v.exp < Date.now()) outbox.delete(k);
+  const id = crypto.randomBytes(16).toString("base64url");
+  outbox.set(id, { file, name, exp: Date.now() + 15 * 60_000 });
+  const size = fs.existsSync(file) ? fs.statSync(file).size : 0;
+  send({ type: "file", id, name, size });
+  return id;
+}
+
+/** Telefondan kelgan fayl (base64) → workspace/phone/ */
+export function savePhoneFile(name: string, b64: string) {
+  fs.mkdirSync(PHONE_DIR, { recursive: true });
+  const safe = path.basename(name).replace(/[^\p{L}\p{N}._ -]+/gu, "_").slice(-80) || "fayl";
+  const file = path.join(PHONE_DIR, `${Date.now().toString(36)}-${safe}`);
+  fs.writeFileSync(file, Buffer.from(b64, "base64"));
+  return file;
+}
+
+// ---------------------------------------------------------------- «ARES, …» — telefondan buyruq
+let core: Core | null = null;
+let OWNER = 0;
+let phoneSession: string | null = null;
+let lastAskAt = 0;
+
+async function ask(rid: string, text: string) {
+  if (!core) return send({ type: "reply", rid, ok: false, text: "ARES hali tayyor emas" });
+  // 30 daqiqa jimlikdan keyin yangi suhbat
+  if (Date.now() - lastAskAt > 30 * 60_000) phoneSession = null;
+  lastAskAt = Date.now();
+  void emitEvent("notify", "core", "core", `📱 Telefondan: ${text.slice(0, 80)}`);
+  const sink: CoreSink = {
+    source: "web",
+    approvalChatId: OWNER,
+    timeoutMs: 10 * 60_000,
+    extraSystem:
+      "JAVOB KANALI: egasining TELEFONI (ARES ilovasi). Javob ovoz bilan o'qib beriladi va ekranda chiqadi — " +
+      "qisqa, oddiy gaplar bilan yoz (1–4 gap), markdown, jadval, havola va emoji ishlatma. " +
+      "Telefonda biror ish so'ralsa (ilova ochish, ekranni o'qish, bosish, yozish, bildirishnomalar, fayl, joylashuv) — mcp__phone__* tool'lari bilan O'ZING bajar. " +
+      "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining tasdig'idan o'tadi.",
+    getSession: async () => phoneSession,
+    saveSession: async (id) => void (phoneSession = id),
+    onAgent: ({ agent, title, phase }) => {
+      if (phase === "start" && agent !== "core") send({ type: "status", rid, text: title.slice(0, 80) });
+    },
+    onFile: async (f) => {
+      try {
+        offerPhoneFile(f.abs, f.name);
+        return null;
+      } catch (e: any) {
+        return String(e?.message ?? e);
+      }
+    },
+    onFinal: async (t, ok) => void send({ type: "reply", rid, ok, text: t.slice(0, 4000) }),
+    onError: async (m) => void send({ type: "reply", rid, ok: false, text: m.slice(0, 500) }),
+  };
+  core.enqueue(text, sink);
+}
+
+// ---------------------------------------------------------------- yordamchilar
+const tries = new Map<string, number[]>();
+const ipOf = (req: import("node:http").IncomingMessage) => String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0].trim();
+const bearer = (req: import("node:http").IncomingMessage) => String(req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
+async function readJson(req: import("node:http").IncomingMessage, max = 16 * 1024): Promise<any> {
+  let size = 0;
+  const parts: Buffer[] = [];
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > max) throw new HttpError(413, "katta");
+    parts.push(c as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts).toString() || "{}");
+  } catch {
+    throw new HttpError(400, "json");
+  }
+}
+const json = (res: import("node:http").ServerResponse, status: number, o: unknown) => {
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(o));
+};
+
+export function startPhone(c: Core, bot: Bot, ownerId: number) {
+  core = c;
+  OWNER = ownerId;
+
+  externalRoute("POST", /^\/phone\/pair$/, async ({ req, res }) => {
+    const ip = ipOf(req);
+    const list = (tries.get(ip) ?? []).filter((t) => Date.now() - t < 10 * 60_000);
+    tries.set(ip, list);
+    if (list.length >= 8) return json(res, 429, { error: "Juda ko'p urinish — 10 daqiqadan keyin qayta urining" });
+    const body = await readJson(req);
+    const r = await redeem(String(body?.code ?? ""), String(body?.name ?? ""), typeof body?.info === "object" && body.info ? body.info : {});
+    if (!r) {
+      list.push(Date.now());
+      audit("phone", "Telefon ulash rad etildi", { decision: "kalit noto'g'ri yoki eskirgan", detail: ip });
+      return json(res, 401, { error: "Kalit noto'g'ri yoki eskirgan. Telegram'da /telefon bilan yangisini oling." });
+    }
+    audit("phone", "Telefon ulandi", { target: String(body?.name ?? ""), decision: "kalit to'g'ri", detail: ip });
+    void bot.api.sendMessage(ownerId, `📱 Telefon ulandi: <b>${String(body?.name ?? "Telefon").replace(/[<>&]/g, "")}</b>\nEndi «ARES» deb gapirsangiz yoki ilovada yozsangiz, men bajaraman.`, { parse_mode: "HTML" }).catch(() => {});
+    return json(res, 200, { token: r.token, id: r.id });
+  });
+
+  externalRoute("GET", /^\/phone\/file\/([\w-]{16,})$/, async ({ req, res, params }) => {
+    if (!(await byToken(bearer(req)))) return json(res, 401, { error: "token" });
+    const f = outbox.get(params[0]);
+    outbox.delete(params[0]);
+    if (!f || f.exp < Date.now() || !fs.existsSync(f.file)) return json(res, 404, { error: "fayl yo'q" });
+    res.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "content-length": String(fs.statSync(f.file).size),
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+      "cache-control": "no-store",
+    });
+    fs.createReadStream(f.file).pipe(res);
+  });
+
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 40 * 1024 * 1024 });
+  wsRoute("/phone/ws", (req, socket, head) => wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req)));
+  wss.on("connection", (ws: WebSocket) => {
+    let me: Conn | null = null;
+    const authTimer = setTimeout(() => ws.close(4001, "auth"), 5000);
+    ws.on("message", async (raw) => {
+      let m: any;
+      try {
+        m = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      if (!me) {
+        if (m?.type !== "auth") return ws.close(4001, "auth");
+        const dev = await byToken(String(m.token ?? ""));
+        clearTimeout(authTimer);
+        if (!dev) {
+          ws.send(JSON.stringify({ type: "auth_failed", error: "Telefon uzilgan yoki token noto'g'ri — /telefon bilan qayta ulang" }));
+          return ws.close(4003, "revoked");
+        }
+        const info = typeof m.info === "object" && m.info ? m.info : {};
+        if (conn && conn.ws !== ws) conn.ws.close(4000, "qayta ulanish");
+        me = { ws, device: dev, info, since: Date.now(), alive: true };
+        conn = me;
+        await sql(`UPDATE phone_devices SET last_seen=now(), info=$2 WHERE id=$1`, [dev.id, JSON.stringify(info)]).catch(() => {});
+        ws.send(JSON.stringify({ type: "ready", name: dev.name }));
+        void emitEvent("result", "core", "core", `📱 Telefon ulandi: ${dev.name}`, undefined, undefined, { status: "ok" });
+        return;
+      }
+      if (m?.type === "result" && typeof m.id === "string") {
+        const w = waiting.get(m.id);
+        if (!w) return;
+        waiting.delete(m.id);
+        clearTimeout(w.timer);
+        if (m.ok) w.resolve(m.data);
+        else w.reject(new Error(String(m.error ?? "Telefonda xato").slice(0, 400)));
+        return;
+      }
+      if (m?.type === "ask" && typeof m.rid === "string") {
+        try {
+          let text = String(m.text ?? "").trim();
+          if (!text && typeof m.audio === "string" && m.audio.length > 100) {
+            send({ type: "status", rid: m.rid, text: "Eshitdim, tushunyapman…" });
+            text = (await transcribe(Buffer.from(m.audio, "base64"), `ares.${String(m.ext ?? "m4a").replace(/\W/g, "")}`, String(m.mime ?? "audio/mp4"))).trim();
+            send({ type: "heard", rid: m.rid, text });
+          }
+          if (!text) return send({ type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
+          await ask(m.rid, text.slice(0, 4000));
+        } catch (e: any) {
+          send({ type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
+        }
+        return;
+      }
+      if (m?.type === "notif" && Array.isArray(m.items)) {
+        const items = m.items.slice(0, 50).filter((n: any) => n && typeof n.pkg === "string");
+        for (const n of items)
+          await sql(`INSERT INTO phone_notifications (pkg, app, title, text, at) VALUES ($1,$2,$3,$4,coalesce(to_timestamp($5::double precision / 1000), now()))`, [
+            String(n.pkg).slice(0, 120),
+            String(n.app ?? "").slice(0, 80),
+            String(n.title ?? "").slice(0, 300),
+            String(n.text ?? "").slice(0, 2000),
+            Number(n.at) || null,
+          ]).catch(() => {});
+      }
+    });
+    ws.on("pong", () => me && (me.alive = true));
+    ws.on("close", () => {
+      clearTimeout(authTimer);
+      if (me && conn === me) {
+        conn = null;
+        for (const [id, w] of waiting) (clearTimeout(w.timer), w.reject(new Error("Telefon uzildi")), waiting.delete(id));
+        void sql(`UPDATE phone_devices SET last_seen=now() WHERE id=$1`, [me.device.id]).catch(() => {});
+      }
+    });
+    ws.on("error", () => {});
+  });
+
+  setInterval(() => {
+    if (!conn) return;
+    if (!conn.alive) return void conn.ws.terminate();
+    conn.alive = false;
+    conn.ws.ping();
+    send({ type: "ping", t: Date.now() });
+  }, 25_000).unref();
+  // bildirishnomalar 14 kun saqlanadi
+  setInterval(() => void sql(`DELETE FROM phone_notifications WHERE at < now() - interval '14 days'`).catch(() => {}), 6 * 3600_000).unref();
+  console.log("📱 Telefon markazi tayyor (/phone/ws)");
+}
+
+export async function recentNotifications(o: { hours?: number; app?: string; limit?: number }) {
+  return sql<{ app: string; pkg: string; title: string; text: string; at: Date }>(
+    `SELECT app, pkg, title, text, at FROM phone_notifications
+      WHERE at > now() - ($1::int * interval '1 hour') AND ($2::text IS NULL OR app ILIKE '%'||$2||'%' OR pkg ILIKE '%'||$2||'%')
+      ORDER BY at DESC LIMIT $3`,
+    [Math.min(168, Math.max(1, o.hours ?? 24)), o.app?.trim() || null, Math.min(300, o.limit ?? 80)]
+  );
+}
