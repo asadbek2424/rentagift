@@ -13,6 +13,7 @@ import { NodeCard } from "./ui/NodeCard";
 import { DevPanel } from "./ui/DevPanel";
 import { Studio, useStudioRoute } from "./ui/studio/Studio";
 import { Stickers, useStickersRoute } from "./ui/stickers/Stickers";
+import { CommandCenter, useCommandRoute } from "./ui/command/CommandCenter";
 import { EventCard, LinkCard } from "./ui/Neural";
 import { useStore } from "./lib/store";
 import { useAres } from "./lib/useAres";
@@ -23,8 +24,10 @@ function App() {
   useAres();
   useStudioRoute();
   useStickersRoute();
+  useCommandRoute();
   const stickersOpen = useStore((s) => s.stickersOpen);
   const studio = useStore((s) => s.studio);
+  const command = useStore((s) => s.command);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setState({ selected: null, drawer: null, selectedNode: null, selectedEvent: null, selectedLink: null });
     window.addEventListener("keydown", onKey);
@@ -61,6 +64,7 @@ function App() {
       )}
       {!locked && studio && <Studio />}
       {!locked && stickersOpen && <Stickers />}
+      {!locked && command && <CommandCenter />}
     </>
   );
 }

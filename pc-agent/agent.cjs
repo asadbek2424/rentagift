@@ -12,6 +12,8 @@
  *                   ares-agent.exe --autostart / --no-autostart
  * Avtomatik yangilanish (1.3.0+): ishga tushganda va har 6 soatda Releases'dagi version.json tekshiriladi;
  * yangi versiya bo'lsa yuklab olinadi, SHA-256 va --version bilan tekshiriladi, almashtirilib qayta ishga tushadi.
+ * 1.6.9+: version.json ed25519 imzo bilan tekshiriladi (UPDATE_PUBKEY). Imzo noto'g'ri bo'lsa yangilanish bekor —
+ * repo/reliz buzilsa ham kompyuterlarga begona kod yubora olmaydi (private key faqat egasida).
  * Avtomatik ishga tushish: HKCU\...\CurrentVersion\Run "ARES Agent" (1.2.0 dan; eski Startup .vbs o'chiriladi —
  * antivirus yashirin VBS ishga tushirgichni troyan deb belgilashi mumkin edi).
  */
@@ -23,7 +25,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.8";
+const VERSION = "1.6.9";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -2003,6 +2005,23 @@ Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, dia
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";
+// Yangilanish imzosi (ed25519, SPKI DER base64). version.json shu kalit bilan imzolanadi.
+// Private key faqat egasida (GitHub secret ARES_UPDATE_PRIVKEY) — repo buzilsa ham kod push qilib bo'lmaydi.
+// Bo'sh qoldirilsa imzo tekshirilmaydi (faqat sinov uchun).
+const UPDATE_PUBKEY = "MCowBQYDK2VwAyEAzpYRiQChJ+ObjsaemNL0VEGK9OUpmjnrUv1t+AFV/Ig=";
+/** version.json ni ed25519 imzo bilan tekshiradi. Imzo yo'q yoki noto'g'ri bo'lsa — yangilanish bekor qilinadi. */
+function verifyUpdateSig(v) {
+  if (!UPDATE_PUBKEY) return; // kalit o'rnatilmagan — tekshiruvsiz (sinov rejimi)
+  if (!v || typeof v.sig !== "string" || !v.sig) throw new Error("Yangilanish imzosi yo'q — bekor qilindi (xavfsizlik)");
+  const f = (x) => (x === undefined || x === null ? "" : String(x));
+  const msg = Buffer.from(["ARES-UPDATE-v1", f(v.version), f(v.sha256), f(v.size), f(v.code_sha256), f(v.runtime_version), f(v.url), f(v.code_url)].join("\n"), "utf8");
+  let ok = false;
+  try {
+    const key = crypto.createPublicKey({ key: Buffer.from(UPDATE_PUBKEY, "base64"), format: "der", type: "spki" });
+    ok = crypto.verify(null, msg, key, Buffer.from(v.sig, "base64"));
+  } catch { ok = false; }
+  if (!ok) throw new Error("Yangilanish imzosi noto'g'ri — bekor qilindi (xavfsizlik)");
+}
 const vnum = (v) => String(v || "0").split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
 let updating = false;
 /** Yangi versiya bo'lsa: yuklash → tekshirish → almashtirish → qayta ishga tushish. */
@@ -2015,6 +2034,7 @@ async function checkUpdate(reason = "tekshiruv") {
     if (!r.ok) throw new Error(`version.json: ${r.status}`);
     const v = JSON.parse((await r.text()).replace(/^\uFEFF/, ""));
     if (!v || !v.version || vnum(v.version) <= vnum(VERSION)) return { current: VERSION, latest: v && v.version, status: "eng yangi versiya" };
+    verifyUpdateSig(v); // imzo noto'g'ri bo'lsa — bu yerda to'xtaydi, hech narsa yuklanmaydi
     // faqat version.json turgan joyning o'zidan (shu repo, shu reliz) — boshqa manzildan yuklanmaydi
     const base = UPDATE_URL.slice(0, UPDATE_URL.lastIndexOf("/") + 1);
     // KOD-FAQAT yangilanish: exe (runtime) yetarli bo'lsa — faqat kichik kod faylini yuklaymiz (87 MB emas)

@@ -216,6 +216,17 @@ Loglardan xatoni topsang — sababini va tuzatish yo'lini (qaysi fayl/sozlama) a
   },
 };
 
+/**
+ * Qobiliyat (og'ir) agentlari kuchli modelda ishlaydi — standart Opus 4.8 (claude-opus-4-8).
+ * Railway'da ARES_AGENT_MODEL bilan o'zgartirish mumkin (masalan boshqa model id yoki "inherit").
+ * Yengil suhbat agentlari (telegram, business, secretary, social, browser) markaziy modelni meros oladi.
+ */
+export const HEAVY_MODEL = process.env.ARES_AGENT_MODEL || "claude-opus-4-8";
+const HEAVY_AGENTS = ["developer", "research", "computer", "data", "security", "devops", "ops", "planner", "critic"];
+for (const k of HEAVY_AGENTS) {
+  if (agents[k]) agents[k].model = HEAVY_MODEL;
+}
+
 export const ORCHESTRATOR_PROMPT = `Sen "ARES" — Yusufbekning markaziy boshqaruvchi agentisan.
 Yusufbek full-stack dasturchi (web, mobile, Telegram botlar), kiberxavfsizlikni o'rganmoqda.
 
