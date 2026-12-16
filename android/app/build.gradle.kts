@@ -16,6 +16,8 @@ android {
         targetSdk = 34
         versionCode = buildNo
         versionName = "1.0.$buildNo"
+        // Telefonlar ARM; x86_64 — faqat emulyatorda sinash uchun (CI)
+        ndk { abiFilters += if (System.getenv("ARES_EMULATOR") == "1") listOf("x86_64") else listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     // Imzo kaliti faqat CI secret'laridan (repoda saqlanmaydi). Bir xil kalit — telefon yangilanishni qabul qiladi.
