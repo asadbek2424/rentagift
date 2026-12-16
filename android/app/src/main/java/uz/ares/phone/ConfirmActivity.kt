@@ -24,7 +24,7 @@ class ConfirmActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setFinishOnTouchOutside(false)
+        setFinishOnTouchOutside(true) // tashqariga bosilsa — «Yo'q»
         id = intent.getStringExtra("id")
         val dp = { v: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt() }
         val box = LinearLayout(this).apply {
@@ -83,6 +83,15 @@ class ConfirmActivity : Activity() {
 
         /** Fon oqimidan chaqiriladi: oyna ochib, javobni kutadi */
         fun ask(c: Context, title: String, body: String): Boolean {
+            // avval ARES panelida (har qanday ekran ustida, Xiaomi'da ham chiqadi)
+            run {
+                val latch = CountDownLatch(1)
+                val res = booleanArrayOf(false)
+                if (Overlay.confirm(title, body) { v -> res[0] = v; latch.countDown() }) {
+                    latch.await(65, TimeUnit.SECONDS)
+                    return res[0]
+                }
+            }
             val id = UUID.randomUUID().toString()
             val latch = CountDownLatch(1)
             val res = booleanArrayOf(false)
