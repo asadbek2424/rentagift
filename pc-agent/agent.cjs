@@ -23,7 +23,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.4";
+const VERSION = "1.6.5";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -2036,6 +2036,21 @@ actions.version = async () => ({ version: VERSION });
 
 // ---------------------------------------------------------------- server bilan aloqa
 let backoff = 2000;
+// Ulanish holati (internet bor-yo'qligini bilish uchun) va tarmoqni o'z-o'zini tiklash
+let online = false;
+let lastHealAt = 0;
+async function selfHealNet() {
+  if (!WIN || DRY) return;
+  if (Date.now() - lastHealAt < 10 * 60_000) return; // 10 daqiqada bir marta
+  lastHealAt = Date.now();
+  try {
+    log("🌐 Serverga ulanib bo'lmayapti — internetni tiklashga urinyapman (DNS/DHCP yangilash)…");
+    await psRun("ipconfig /flushdns | Out-Null; ipconfig /renew | Out-Null; Write-Output OK", {}, 60_000);
+    log("🌐 Tarmoq yangilandi — qayta ulanishga urinaman.");
+  } catch (e) {
+    try { log("Tarmoq tiklash:", cleanPsErr(e && e.message)); } catch {}
+  }
+}
 function connect() {
   const wsUrl = conf.server.replace(/^http/, "ws") + "/pc/ws";
   let ws;
@@ -2051,6 +2066,7 @@ function connect() {
   const restart = (why) => {
     if (dead) return;
     dead = true;
+    online = false;
     clearInterval(watch);
     log(`${why} — qayta ulanaman…`);
     try {
@@ -2082,6 +2098,7 @@ function connect() {
     if (m.type === "ping") return;
     if (m.type === "ready") {
       ready = true;
+      online = true;
       backoff = 2000;
       clearCodeTries(); // yangi kod barqaror ishladi — qulash hisoblagichini tozalaymiz
       log(`✓ ARES'ga ulandi${m.name ? ` — bu kompyuter: «${m.name}»` : ""} (${conf.server}). Buyruqlarni kutyapman… (chiqish: oynani yoping)`);
@@ -2110,6 +2127,7 @@ function connect() {
   });
   ws.addEventListener("close", async (ev) => {
     clearInterval(watch);
+    online = false;
     if (dead) return; // qayta ulanish allaqachon boshlangan
     dead = true;
     if (ev.code === 4003) {
@@ -2235,6 +2253,11 @@ async function main() {
   }
   if (!HIDDEN) console.log(`  ARES Agent ${VERSION} · ${conf.name} · ${conf.server}\n  Bu oyna ochiq tursa — ARES kompyuteringizda buyruq bajara oladi.\n`);
   connect();
+  // internet yo'q bo'lsa (60+ soniya ulanmasa) — o'zini tarmog'ini tiklashga urinadi
+  const startedAt = Date.now();
+  setInterval(() => {
+    if (!online && Date.now() - startedAt > 60_000) void selfHealNet();
+  }, 60_000).unref?.();
   // avtomatik yangilanish: ishga tushgandan 1 daqiqa keyin va har 30 daqiqada
   setTimeout(() => void checkUpdate("ishga tushish"), 60_000);
   setInterval(() => void checkUpdate("davriy"), 30 * 60_000);
