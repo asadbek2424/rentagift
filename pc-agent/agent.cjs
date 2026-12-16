@@ -25,7 +25,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.6.9";
+const VERSION = "1.7.0";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -2008,7 +2008,7 @@ const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek242
 // Yangilanish imzosi (ed25519, SPKI DER base64). version.json shu kalit bilan imzolanadi.
 // Private key faqat egasida (GitHub secret ARES_UPDATE_PRIVKEY) — repo buzilsa ham kod push qilib bo'lmaydi.
 // Bo'sh qoldirilsa imzo tekshirilmaydi (faqat sinov uchun).
-const UPDATE_PUBKEY = "MCowBQYDK2VwAyEAzpYRiQChJ+ObjsaemNL0VEGK9OUpmjnrUv1t+AFV/Ig=";
+const UPDATE_PUBKEY = "MCowBQYDK2VwAyEAoI+1dTpMOc45hoeR8aU/+4h+uTnP0kPNoC3cIw25gX8=";
 /** version.json ni ed25519 imzo bilan tekshiradi. Imzo yo'q yoki noto'g'ri bo'lsa — yangilanish bekor qilinadi. */
 function verifyUpdateSig(v) {
   if (!UPDATE_PUBKEY) return; // kalit o'rnatilmagan — tekshiruvsiz (sinov rejimi)
