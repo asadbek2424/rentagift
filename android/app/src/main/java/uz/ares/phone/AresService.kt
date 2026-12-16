@@ -301,8 +301,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         hotword?.pause()
         Overlay.listening(this)
         pool.execute {
-            // «ARES» tinglagichi mikrofonni to'liq bo'shatishini kutamiz
-            Thread.sleep(350)
+            // «Aha» — tinglayotganini bildiradi; tugashini kutamiz (aks holda o'z ovozi yozuvga tushadi)
+            if (Prefs.aha(this) && ttsReady) sayAha() else Thread.sleep(350) // «ARES» tinglagichi mikrofonni bo'shatishini kutamiz
             val wav = try {
                 Recorder.record()
             } catch (e: Exception) {
@@ -345,6 +345,24 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             val r = t.setLanguage(loc)
             if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) break
         }
+        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) {
+                if (id == "aha") ahaLatch?.countDown()
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) {
+                if (id == "aha") ahaLatch?.countDown()
+            }
+        })
+        // ayol ovozi bo'lsa — shuni tanlaymiz («Aha» uchun)
+        try {
+            t.voices?.filter { it.locale.language == t.voice?.locale?.language && !it.isNetworkConnectionRequired }
+                ?.firstOrNull { it.name.contains("female", true) || it.features?.any { f -> f.contains("female", true) } == true }
+                ?.let { t.voice = it }
+        } catch (_: Exception) {
+        }
         ttsReady = true
     }
 
@@ -383,6 +401,21 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             p.release()
             hotword?.resume()
         }
+    }
+
+    @Volatile private var ahaLatch: java.util.concurrent.CountDownLatch? = null
+
+    private fun sayAha() {
+        val t = tts ?: return
+        val l = java.util.concurrent.CountDownLatch(1)
+        ahaLatch = l
+        t.setPitch(1.15f)
+        t.setSpeechRate(1.1f)
+        t.speak("Aha", TextToSpeech.QUEUE_FLUSH, null, "aha")
+        l.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        t.setPitch(1f)
+        t.setSpeechRate(1f)
+        Thread.sleep(120)
     }
 
     private fun speak(text: String) {

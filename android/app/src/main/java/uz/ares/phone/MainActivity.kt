@@ -273,7 +273,13 @@ class MainActivity : Activity() {
             else -> "Ovoz: telefon ovozi (serverda ElevenLabs kaliti yo'q)"
         }, 12f, DIM)
         c.addView(Switch(this).apply {
-            text = "Javobni ovoz bilan o'qish"
+            text = "«ARES» deganda «Aha» deyish"
+            setTextColor(Color.WHITE)
+            isChecked = Prefs.aha(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> Prefs.setAha(this@MainActivity, on) }
+        })
+        c.addView(Switch(this).apply {
+            text = "Javobni ovoz bilan o'qish (o'chiq — faqat ekranda)"
             setTextColor(Color.WHITE)
             isChecked = Prefs.speak(this@MainActivity)
             setOnCheckedChangeListener { _, on -> Prefs.setSpeak(this@MainActivity, on) }

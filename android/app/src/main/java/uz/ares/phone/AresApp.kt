@@ -29,6 +29,10 @@ object Prefs {
     fun paired(c: Context) = !host(c).isNullOrBlank() && !token(c).isNullOrBlank()
     fun wake(c: Context) = p(c).getBoolean("wake", true)
     fun setWake(c: Context, on: Boolean) = p(c).edit().putBoolean("wake", on).apply()
-    fun speak(c: Context) = p(c).getBoolean("speak", true)
-    fun setSpeak(c: Context, on: Boolean) = p(c).edit().putBoolean("speak", on).apply()
+    /** Javobni ovoz bilan o'qish — standart: o'chiq (javob faqat ekranda) */
+    fun speak(c: Context) = p(c).getBoolean("speak_v2", false)
+    fun setSpeak(c: Context, on: Boolean) = p(c).edit().putBoolean("speak_v2", on).apply()
+    /** «ARES» deganda qisqa «Aha» deb javob berish */
+    fun aha(c: Context) = p(c).getBoolean("aha", true)
+    fun setAha(c: Context, on: Boolean) = p(c).edit().putBoolean("aha", on).apply()
 }
