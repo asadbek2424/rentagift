@@ -132,6 +132,8 @@ let ttsPausedUntil = 0;
 export const ttsEnabled = () => Boolean(ELEVEN) && process.env.ELEVENLABS_TTS !== "off" && Date.now() > ttsPausedUntil;
 /** Limit tugaganda: ma'lum vaqt ElevenLabs'ga umuman so'rov yubormaymiz (kutish va xatolarsiz telefon ovozi) */
 export const pauseTts = (ms: number) => void (ttsPausedUntil = Date.now() + ms);
+/** Serverdagi kalitni tanib olish uchun: faqat oxirgi 4 belgisi */
+export const elevenKeyHint = () => (ELEVEN ? `…${ELEVEN.slice(-4)}` : null);
 
 /** Ovoz uchun matnni tozalash: markdown, havola, emoji olib tashlanadi */
 export function speechText(t: string, max = Number(process.env.ELEVENLABS_TTS_MAX ?? 280)): string {

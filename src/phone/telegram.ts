@@ -4,7 +4,9 @@
  */
 import { InlineKeyboard, type Bot } from "grammy";
 import { audit } from "../security/audit.js";
+import { InputFile } from "grammy";
 import { newPhoneCode, phoneDevices, phoneInfo, revokePhone } from "./hub.js";
+import { elevenKeyHint, pauseTts, speechText, synthesize } from "../jarvis/voice.js";
 
 export const PHONE_APK_URL = process.env.PHONE_APK_URL ?? "https://github.com/asadbek2424/rentagift/releases/download/phone-app/ares.apk";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -15,6 +17,7 @@ export function registerPhoneOwner(bot: Bot) {
     const info = phoneInfo();
     const kb = new InlineKeyboard().text("🔗 Ulash kaliti", "ph:pair").row();
     for (const d of list) kb.text(`⛔ Uzish: ${d.name}`, `ph:rq:${d.id}`).row();
+    kb.text("🔊 ElevenLabs'ni tekshirish", "ph:tts").row();
     const lines = list.length
       ? list.map((d) => `${d.online ? "🟢" : "⚪"} <b>${esc(d.name)}</b>${d.online && info?.app ? ` · ilova ${esc(String(info.app))}` : ""}${d.online && info?.battery != null ? ` · 🔋${info.battery}%` : ""}`).join("\n")
       : "Hali telefon ulanmagan.";
@@ -55,6 +58,28 @@ export function registerPhoneOwner(bot: Bot) {
     audit("phone", "Telefon uzildi", { decision: "egasi" });
     await ctx.editMessageText("⛔ Telefon uzildi. Qayta ulash uchun /telefon.");
   });
+  // ElevenLabs kalitini sinash: qisqa ovoz yasab yuboradi (~25 kredit)
+  bot.callbackQuery("ph:tts", async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const hint = elevenKeyHint();
+    if (!hint) return ctx.reply("🔊 Serverda ELEVENLABS_API_KEY yo'q. Railway → Variables'ga qo'shing (saqlangach server o'zi qayta ishga tushadi).");
+    try {
+      const mp3 = await synthesize(speechText("Salom! Men ARES. Ovoz ishlayapti."));
+      pauseTts(0);
+      await ctx.replyWithAudio(new InputFile(mp3, "ares-ovoz.mp3"), { caption: `✅ ElevenLabs ishlayapti (serverdagi kalit: ${hint}).` });
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      const why = /quota|credits/i.test(msg)
+        ? "Bu kalitning hisobida kredit tugagan. Agar yangi kalit qo'ygan bo'lsangiz — yuqoridagi oxirgi 4 belgi yangi kalitniki ekanini tekshiring: bo'lmasa Railway hali eski kalit bilan ishlayapti."
+        : /401|invalid_api_key|unauthorized/i.test(msg)
+          ? "Kalit noto'g'ri yoki o'chirilgan. Yoki kalitda «Text to Speech» ruxsati yo'q (elevenlabs.io → API Keys → tahrirlash)."
+          : /voice/i.test(msg)
+            ? "Ovoz topilmadi: yangi akkauntda bu ovoz yo'q bo'lishi mumkin — ELEVENLABS_VOICE_ID'ni o'zgartiring yoki o'chiring."
+            : "Xatoni o'qib ko'ring.";
+      await ctx.reply(`❌ ElevenLabs ishlamadi (serverdagi kalit: ${hint}).\n\nXato: ${msg.slice(0, 300)}\n\n${why}`);
+    }
+  });
+
   bot.callbackQuery("ph:no", async (ctx) => {
     await ctx.answerCallbackQuery();
     await ctx.deleteMessage().catch(() => {});
