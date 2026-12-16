@@ -249,6 +249,8 @@ type State = {
   studioTick: number;
   /** Sticker Studio sahifasi (#stickers) */
   stickersOpen: boolean;
+  /** ARES Command Center sahifasi (#command) — to'liq ekran 2D boshqaruv markazi */
+  command: boolean;
   stickerLive: Record<number, StickerLive>;
   stickerTick: number;
   /** NEURAL ENERGY NETWORK: agent tool'lari va ularning jonli signali */
@@ -302,6 +304,7 @@ let state: State = {
   studioLive: {},
   studioTick: 0,
   stickersOpen: false,
+  command: location.hash.startsWith("#command"),
   stickerLive: {},
   stickerTick: 0,
   tools: [],

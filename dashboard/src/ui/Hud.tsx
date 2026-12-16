@@ -48,6 +48,10 @@ export function Header() {
           {LINK_LABEL[link]}
         </span>
         <ControlBar>
+          <button className="tab command-tab" onClick={() => (location.hash = "#command")} title="ARES Command Center">
+            <Icon path="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" size={18} />
+            Command
+          </button>
           <button className="tab chat-tab" onClick={() => (getChat().open && !getChat().minimized ? closeChat() : void openChat())} title={`ARES Neural Chat (${SHORTCUT})`}>
             <Icon path={IC.chat} size={18} />
             Chat
