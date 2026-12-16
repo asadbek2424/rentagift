@@ -80,6 +80,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         stopped = true
         instance = null
         hotword?.stop()
+        stopVoice()
         ws?.close(1000, "stop")
         tts?.shutdown()
         main.removeCallbacksAndMessages(null)
@@ -221,7 +222,19 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 Overlay.reply(this, t, m.optBoolean("ok", true))
                 lastReply = t
                 MainActivity.refresh()
-                speak(t)
+                if (m.optBoolean("voice")) {
+                    // server ElevenLabs ovozini yuboradi; 25 s kelmasa — telefonning o'z ovozi
+                    val rid = m.optString("rid")
+                    pendingVoice = rid
+                    main.postDelayed({ if (pendingVoice == rid) { pendingVoice = null; speak(t) } }, 25_000)
+                } else speak(t)
+            }
+            "speech" -> {
+                val rid = m.optString("rid")
+                if (rid != pendingVoice) return
+                pendingVoice = null
+                val data = m.optString("data")
+                if (data.isNotEmpty()) main.post { play(data) } else main.post { speak(lastReply) }
             }
             "file" -> pool.execute { Downloads.fetch(this, m.getString("id"), m.optString("name", "fayl")) }
             "ping" -> {}
@@ -244,13 +257,13 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     fun askText(text: String) {
         val rid = UUID.randomUUID().toString().take(8)
         Overlay.heard(this, text)
-        if (!send(JSONObject().put("type", "ask").put("rid", rid).put("text", text))) Overlay.reply(this, "Server bilan aloqa yo'q. Internetni tekshiring.", false)
+        if (!send(JSONObject().put("type", "ask").put("rid", rid).put("text", text).put("speak", Prefs.speak(this)))) Overlay.reply(this, "Server bilan aloqa yo'q. Internetni tekshiring.", false)
     }
 
     private fun askAudio(wav: ByteArray) {
         val rid = UUID.randomUUID().toString().take(8)
         Overlay.status(this, "Tushunyapman…")
-        val o = JSONObject().put("type", "ask").put("rid", rid).put("audio", Base64.encodeToString(wav, Base64.NO_WRAP)).put("mime", "audio/wav").put("ext", "wav")
+        val o = JSONObject().put("type", "ask").put("rid", rid).put("audio", Base64.encodeToString(wav, Base64.NO_WRAP)).put("mime", "audio/wav").put("ext", "wav").put("speak", Prefs.speak(this))
         if (!send(o)) Overlay.reply(this, "Server bilan aloqa yo'q. Internetni tekshiring.", false)
     }
 
@@ -261,9 +274,13 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             return
         }
         tts?.stop()
+        pendingVoice = null
+        stopVoice()
         hotword?.pause()
         Overlay.listening(this)
         pool.execute {
+            // «ARES» tinglagichi mikrofonni to'liq bo'shatishini kutamiz
+            Thread.sleep(350)
             val wav = try {
                 Recorder.record()
             } catch (e: Exception) {
@@ -307,6 +324,43 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) break
         }
         ttsReady = true
+    }
+
+    @Volatile private var pendingVoice: String? = null
+    private var player: android.media.MediaPlayer? = null
+
+    /** ElevenLabs mp3 ni ijro etish (o'qib bo'lguncha «ARES» tinglash to'xtatiladi — o'z ovozini eshitmasin) */
+    private fun play(b64: String) {
+        if (!Prefs.speak(this)) return
+        try {
+            stopVoice()
+            val f = java.io.File(cacheDir, "javob.mp3")
+            f.writeBytes(Base64.decode(b64, Base64.DEFAULT))
+            hotword?.pause()
+            player = android.media.MediaPlayer().apply {
+                setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                setDataSource(f.path)
+                setOnCompletionListener { stopVoice() }
+                setOnErrorListener { _, _, _ -> stopVoice(); true }
+                prepare()
+                Overlay.keep(duration.toLong() + 2500)
+                start()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "play: ${e.message}")
+            stopVoice()
+            speak(lastReply)
+        }
+    }
+
+    private fun stopVoice() {
+        val p = player
+        player = null
+        if (p != null) {
+            try { p.stop() } catch (_: Exception) {}
+            p.release()
+            hotword?.resume()
+        }
     }
 
     private fun speak(text: String) {

@@ -1,57 +1,90 @@
 package uz.ares.phone
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.method.ScrollingMovementMethod
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Siri kabi ekran paneli: pastda chiqadi — «Eshityapman…», eshitilgan gap, ARES javobi.
- * Maxsus imkoniyatlar yoqilgan bo'lsa — uning oynasi (ruxsatsiz ishlaydi), bo'lmasa «boshqa ilovalar ustida» ruxsati bilan.
+ * Siri kabi kichik panel: ekran pastida ARES orbi (tinglayotganda «nafas oladi») va qisqa matn (ko'pi bilan 3 qator).
+ * To'liq javob — ilovaning o'zida (panelni bossangiz ochiladi).
  */
 object Overlay {
     private val main = Handler(Looper.getMainLooper())
     private var root: LinearLayout? = null
-    private var title: TextView? = null
-    private var body: TextView? = null
+    private var orb: ImageView? = null
+    private var label: TextView? = null
     private var wm: WindowManager? = null
+    private var anim: ValueAnimator? = null
     private val hide = Runnable { remove() }
 
-    fun listening(c: Context) = show(c, "🎤 Eshityapman…", "Gapiring", Color.parseColor("#38c6ff"), 20_000)
-    fun status(c: Context, text: String) = show(c, "⏳ ARES", text, Color.parseColor("#ffc54d"), 120_000)
-    fun heard(c: Context, text: String) = show(c, "Siz:", text, Color.parseColor("#9aa4b2"), 120_000)
+    private enum class Mode { LISTEN, THINK, SHOW }
+
+    fun listening(c: Context) = show(c, "Eshityapman…", Mode.LISTEN, 20_000)
+    fun status(c: Context, text: String) = show(c, text, Mode.THINK, 120_000)
+    fun heard(c: Context, text: String) = show(c, "«$text»", Mode.THINK, 120_000)
     fun reply(c: Context, text: String, ok: Boolean) {
         val shown = text.trim().ifEmpty { "Bajarildi." }
-        val ms = (6_000 + shown.length * 60L).coerceAtMost(45_000)
-        show(c, if (ok) "ARES" else "ARES ⚠", shown, if (ok) Color.parseColor("#ffb547") else Color.parseColor("#ff6b6b"), ms)
+        val ms = (5_000 + shown.length * 55L).coerceIn(5_000, 25_000)
+        show(c, if (ok) shown else "⚠ $shown", Mode.SHOW, ms)
+    }
+
+    /** Ovoz o'qilayotganda panel yopilib qolmasin */
+    fun keep(ms: Long) = main.post {
+        if (root == null) return@post
+        main.removeCallbacks(hide)
+        main.postDelayed(hide, ms)
     }
 
     private fun dp(c: Context, v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
 
-    private fun show(c: Context, head: String, text: String, accent: Int, ms: Long) = main.post {
+    private fun show(c: Context, text: String, mode: Mode, ms: Long) = main.post {
         try {
             ensure(c)
-            title?.text = head
-            title?.setTextColor(accent)
-            body?.text = text
-            body?.scrollTo(0, 0)
-            (root?.background as? GradientDrawable)?.setStroke(dp(c, 1), accent)
+            label?.text = text
+            label?.setTextColor(if (text.startsWith("⚠")) Color.parseColor("#ff8a8a") else Color.WHITE)
+            animate(mode)
             main.removeCallbacks(hide)
             main.postDelayed(hide, ms)
         } catch (_: Exception) {
-            // ruxsat yo'q — panel chiqmaydi, lekin javob baribir ovozda va ilovada ko'rinadi
+            // ruxsat yo'q — panel chiqmaydi, javob baribir ovozda va ilovada
+        }
+    }
+
+    private fun animate(mode: Mode) {
+        val o = orb ?: return
+        anim?.cancel()
+        o.scaleX = 1f
+        o.scaleY = 1f
+        o.alpha = 1f
+        if (mode == Mode.SHOW) return
+        val (to, dur) = if (mode == Mode.LISTEN) 1.18f to 520L else 1.07f to 1100L
+        anim = ObjectAnimator.ofFloat(1f, to).apply {
+            duration = dur
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener {
+                val v = it.animatedValue as Float
+                o.scaleX = v
+                o.scaleY = v
+                o.alpha = 0.75f + (v - 1f) * 1.4f
+            }
+            start()
         }
     }
 
@@ -67,59 +100,65 @@ object Overlay {
         val w = c.getSystemService(WindowManager::class.java)
         val box = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(c, 18), dp(c, 14), dp(c, 18), dp(c, 16))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(c, 16), dp(c, 6), dp(c, 16), dp(c, 12))
             background = GradientDrawable().apply {
-                cornerRadius = dp(c, 22).toFloat()
-                setColor(Color.argb(238, 10, 14, 24))
+                cornerRadius = dp(c, 26).toFloat()
+                setColor(Color.argb(225, 6, 10, 20))
+                setStroke(dp(c, 1), Color.argb(90, 56, 198, 255))
             }
-            elevation = dp(c, 8).toFloat()
-            setOnClickListener { remove() }
+            elevation = dp(c, 10).toFloat()
+            setOnClickListener {
+                remove()
+                try {
+                    c0.applicationContext.startActivity(Intent(c0.applicationContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                }
+            }
+        }
+        val img = ImageView(c).apply {
+            setImageResource(R.drawable.ares_orb)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(c, 150), dp(c, 64))
         }
         val t = TextView(c).apply {
-            textSize = 13f
-            typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
-        }
-        val b = TextView(c).apply {
-            textSize = 16f
+            textSize = 14f
             setTextColor(Color.WHITE)
-            maxLines = 9
-            isVerticalScrollBarEnabled = true
-            movementMethod = ScrollingMovementMethod()
-            setPadding(0, dp(c, 6), 0, 0)
+            gravity = Gravity.CENTER
+            maxLines = 3
+            ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(0f, 1.1f)
         }
+        box.addView(img)
         box.addView(t)
-        box.addView(b)
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            dp(c, 320).coerceAtMost(c.resources.displayMetrics.widthPixels - dp(c, 24)),
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM
-            x = 0
-            y = dp(c, 28)
-            horizontalMargin = 0.03f
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(c, 36)
         }
-        if (Build.VERSION.SDK_INT >= 31) lp.blurBehindRadius = 0
         w.addView(box, lp)
         wm = w
         root = box
-        title = t
-        body = b
+        orb = img
+        label = t
     }
 
     fun remove() = main.post {
+        anim?.cancel()
+        anim = null
         val r = root ?: return@post
         try {
             wm?.removeView(r)
         } catch (_: Exception) {
         }
         root = null
-        title = null
-        body = null
+        orb = null
+        label = null
         wm = null
     }
-
 }

@@ -6,7 +6,7 @@
  *        telefon → server: { type:"ask", text? , audio?(base64), mime? }  — «ARES, …» buyrug'i
  *                          { type:"notif", items:[{pkg, app, title, text, at}] }  — kelgan bildirishnomalar
  *                          { type:"result", id, ok, data | error }
- *        server → telefon: { type:"cmd", id, action, args } · { type:"reply", rid, text, ok } · { type:"status", rid, text } · { type:"file", id, name, size }
+ *        server → telefon: { type:"cmd", id, action, args } · { type:"reply", rid, text, ok, voice } · { type:"speech", rid, data|error } · { type:"status", rid, text } · { type:"file", id, name, size }
  *   GET  /phone/file/:id  ARES yasagan faylni telefonga yuklash (token bilan, bir martalik)
  */
 import fs from "node:fs";
@@ -18,7 +18,7 @@ import { externalRoute, HttpError, publicBase, wsRoute } from "../server.js";
 import { sql } from "../db.js";
 import { audit } from "../security/audit.js";
 import { emitEvent } from "../events.js";
-import { transcribe } from "../jarvis/voice.js";
+import { transcribe, synthesize, speechText, ttsEnabled } from "../jarvis/voice.js";
 import type { CoreSink, CoreJob } from "../core.js";
 
 type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob };
@@ -138,7 +138,7 @@ let OWNER = 0;
 let phoneSession: string | null = null;
 let lastAskAt = 0;
 
-async function ask(rid: string, text: string) {
+async function ask(rid: string, text: string, voice = false) {
   if (!core) return send({ type: "reply", rid, ok: false, text: "ARES hali tayyor emas" });
   // 30 daqiqa jimlikdan keyin yangi suhbat
   if (Date.now() - lastAskAt > 30 * 60_000) phoneSession = null;
@@ -166,10 +166,25 @@ async function ask(rid: string, text: string) {
         return String(e?.message ?? e);
       }
     },
-    onFinal: async (t, ok) => void send({ type: "reply", rid, ok, text: t.slice(0, 4000) }),
+    onFinal: async (t, ok) => {
+      const say = voice && ok && ttsEnabled() ? speechText(t) : "";
+      send({ type: "reply", rid, ok, text: t.slice(0, 4000), voice: Boolean(say) });
+      if (say) void speak(rid, say);
+    },
     onError: async (m) => void send({ type: "reply", rid, ok: false, text: m.slice(0, 500) }),
   };
   core.enqueue(text, sink);
+}
+
+/** Javobni ElevenLabs ovozida telefonga yuborish (xato bo'lsa telefon o'z ovozida o'qiydi) */
+async function speak(rid: string, text: string) {
+  try {
+    const mp3 = await synthesize(text);
+    send({ type: "speech", rid, mime: "audio/mpeg", data: mp3.toString("base64") });
+  } catch (e: any) {
+    console.warn("[phone] tts:", e?.message ?? e);
+    send({ type: "speech", rid, error: String(e?.message ?? e).slice(0, 200) });
+  }
 }
 
 // ---------------------------------------------------------------- yordamchilar
@@ -277,7 +292,7 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
             send({ type: "heard", rid: m.rid, text });
           }
           if (!text) return send({ type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
-          await ask(m.rid, text.slice(0, 4000));
+          await ask(m.rid, text.slice(0, 4000), m.speak === true);
         } catch (e: any) {
           send({ type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
         }

@@ -45,7 +45,8 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
     private fun listen() {
         val m = model ?: return
         try {
-            val rec = Recognizer(m, 16000f)
+            // faqat kerakli so'zlar: shunda «ARES» ancha aniq taniladi, boshqa gap [unk] bo'ladi
+            val rec = Recognizer(m, 16000f, GRAMMAR)
             service = SpeechService(rec, 16000f).also { it.startListening(listener) }
             running = true
             state = "«ARES» deb chaqirishingizni kutyapman"
@@ -102,8 +103,10 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
     }
 
     companion object {
-        // «ARES» rus modelida turlicha yozilishi mumkin: арес, арэс, орес, арис, ares
-        private val WAKE = Regex("(^|\\s)(а|о)р(е|э|и)(с|сь|з)(\\s|$)|(^|\\s)ares(\\s|$)")
+        // «ARES» rus modelida turlicha chiqishi mumkin: арес, арест, орес, орест, арис, арэс.
+        // Lug'atda yo'q so'zlarni Vosk o'zi tashlab yuboradi — shuning uchun bir nechta yaqin variant.
+        private const val GRAMMAR = "[\"арес\", \"арест\", \"орес\", \"орест\", \"арис\", \"арэс\", \"ares\", \"салам\", \"салом\", \"привет\", \"эй\", \"[unk]\"]"
+        private val WAKE = Regex("(^|\\s)((а|о)р(е|э|и)ст?|ares)(\\s|$)")
         private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
         @Volatile var state: String = "O'chiq"
 

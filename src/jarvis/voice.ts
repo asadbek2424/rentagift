@@ -125,3 +125,41 @@ export function voiceLine(kind: "voice" | "video_note" | "audio", seconds: numbe
   return text ? `[${icon} ${fmtDur(seconds)}, matnga o'girildi] «${text}»` : `[${icon} ${fmtDur(seconds)}]`;
 }
 export const voiceKind = (m: Message): "voice" | "video_note" | "audio" | null => (m.voice ? "voice" : m.video_note ? "video_note" : m.audio ? "audio" : null);
+
+// ---------------------------------------------------------------- matn → ovoz (ElevenLabs)
+/** ElevenLabs bilan o'qitish mumkinmi (kalit bor va o'chirilmagan) */
+export const ttsEnabled = () => Boolean(ELEVEN) && process.env.ELEVENLABS_TTS !== "off";
+
+/** Ovoz uchun matnni tozalash: markdown, havola, emoji olib tashlanadi */
+export function speechText(t: string, max = 700): string {
+  let s = t
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/https?:\/\/\S+/g, "havola")
+    .replace(/[*_`#>|~\[\]]/g, " ")
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (s.length > max) {
+    const cut = s.slice(0, max);
+    const dot = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+    s = dot > max * 0.5 ? cut.slice(0, dot + 1) : cut + "…";
+  }
+  return s;
+}
+
+/**
+ * ElevenLabs TTS → mp3. O'zbek tilini eleven_v3 modeli qo'llaydi.
+ * ELEVENLABS_VOICE_ID — ovoz (ElevenLabs → Voices → ID), ELEVENLABS_TTS_MODEL — model.
+ */
+export async function synthesize(text: string): Promise<Buffer> {
+  const voice = process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+  const model = process.env.ELEVENLABS_TTS_MODEL || "eleven_v3";
+  const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, {
+    method: "POST",
+    headers: { "xi-api-key": ELEVEN, "content-type": "application/json", accept: "audio/mpeg" },
+    body: JSON.stringify({ text, model_id: model, ...(model === "eleven_v3" ? {} : { language_code: process.env.VOICE_LANG ?? "uz" }) }),
+    signal: AbortSignal.timeout(40_000),
+  });
+  if (!r.ok) throw new Error(`ElevenLabs ovoz xatosi (${r.status}): ${(await r.text()).slice(0, 200)}`);
+  return Buffer.from(await r.arrayBuffer());
+}
