@@ -44,7 +44,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     private var retryMs = 2000L
     private var stopped = false
     private var tts: TextToSpeech? = null
-    private var ttsReady = false
+    @Volatile private var ttsReady = false
     private var micInFg = false
     private var lastServerMsg = System.currentTimeMillis()
 
@@ -395,11 +395,6 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
         val t = tts ?: return
-        // o'zbekcha ovoz bo'lmasa — turkcha (lotin yozuvini eng yaqin o'qiydi), u ham bo'lmasa — standart
-        for (loc in listOf(Locale("uz", "UZ"), Locale("tr", "TR"), Locale.getDefault())) {
-            val r = t.setLanguage(loc)
-            if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) break
-        }
         t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
             // ARES gapirayotganda «Hey ARES» tinglanmaydi — o'z ovozidan uyg'onmasin
             override fun onStart(id: String?) {
@@ -417,14 +412,23 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 if (id == "ares") WakeService.resume()
             }
         })
-        // ayol ovozi bo'lsa — shuni tanlaymiz («Aha» uchun)
-        try {
-            t.voices?.filter { it.locale.language == t.voice?.locale?.language && !it.isNetworkConnectionRequired }
-                ?.firstOrNull { it.name.contains("female", true) || it.features?.any { f -> f.contains("female", true) } == true }
-                ?.let { t.voice = it }
-        } catch (_: Exception) {
+        // ayol ovozi bo'lsa — shuni tanlaymiz («Aha» uchun). Ovozlar ro'yxati sekin keladi —
+        // asosiy oqimni band qilmaslik uchun fonda va faqat bir marta so'raymiz.
+        pool.execute {
+            // o'zbekcha ovoz bo'lmasa — turkcha (lotin yozuvini eng yaqin o'qiydi), u ham bo'lmasa — standart
+            for (loc in listOf(Locale("uz", "UZ"), Locale("tr", "TR"), Locale.getDefault())) {
+                val r = try { t.setLanguage(loc) } catch (_: Exception) { TextToSpeech.LANG_NOT_SUPPORTED }
+                if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) break
+            }
+            try {
+                val lang = t.voice?.locale?.language
+                t.voices?.filter { it.locale.language == lang && !it.isNetworkConnectionRequired }
+                    ?.firstOrNull { it.name.contains("female", true) || it.features?.any { f -> f.contains("female", true) } == true }
+                    ?.let { t.voice = it }
+            } catch (_: Exception) {
+            }
+            ttsReady = true
         }
-        ttsReady = true
     }
 
     @Volatile private var pendingVoice: String? = null
