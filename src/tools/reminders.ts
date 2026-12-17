@@ -44,6 +44,10 @@ export const remindersServer = createSdkMcpServer({
   ],
 });
 
+/** Eslatma vaqti kelganda qo'shimcha kanallar (masalan telefon ilovasi) */
+const reminderHooks: ((text: string) => void)[] = [];
+export const onReminder = (fn: (text: string) => void) => void reminderHooks.push(fn);
+
 /** Har 30 soniyada vaqti kelgan eslatmalarni yuboradi. */
 export function startReminderLoop(send: (msg: string) => Promise<unknown>) {
   setInterval(async () => {
@@ -52,6 +56,11 @@ export function startReminderLoop(send: (msg: string) => Promise<unknown>) {
       for (const r of due) {
         await send(`⏰ Eslatma: ${r.text}`).catch(() => {});
         void emitEvent("reminder", "secretary", "core", r.text);
+        for (const h of reminderHooks) {
+          try {
+            h(r.text);
+          } catch {}
+        }
         if (r.repeat) {
           const step = r.repeat === "daily" ? "1 day" : "7 days";
           // keyingi kelajakdagi vaqtga suramiz

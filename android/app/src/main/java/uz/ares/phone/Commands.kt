@@ -39,6 +39,13 @@ object Commands {
         "contacts" -> Messaging.contactsJson(Messaging.find(c, a.getString("query")))
         "message" -> Messaging.send(c, a)
         "dial" -> Messaging.dial(c, a)
+        "media" -> Device.media(c, a.optString("action", "status"))
+        "volume" -> Device.volume(c, a)
+        "alarm" -> Device.alarm(c, a)
+        "timer" -> Device.timer(c, a)
+        "flashlight" -> Device.flashlight(c, a.optBoolean("on", true))
+        "brightness" -> Device.brightness(c, a)
+        "settings" -> Device.settings(c, a.optString("panel", "main"))
         else -> throw IllegalArgumentException("Noma'lum buyruq: $action")
     }
 

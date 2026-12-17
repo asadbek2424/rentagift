@@ -273,6 +273,12 @@ class MainActivity : Activity() {
             else -> "Ovoz: telefon ovozi (serverda ElevenLabs kaliti yo'q)"
         }, 12f, DIM)
         c.addView(Switch(this).apply {
+            text = "Suhbat rejimi (javobdan keyin «ARES»siz tinglash)"
+            setTextColor(Color.WHITE)
+            isChecked = Prefs.follow(this@MainActivity)
+            setOnCheckedChangeListener { _, on -> Prefs.setFollow(this@MainActivity, on) }
+        })
+        c.addView(Switch(this).apply {
             text = "«ARES» deganda «Aha» deyish"
             setTextColor(Color.WHITE)
             isChecked = Prefs.aha(this@MainActivity)
@@ -342,6 +348,9 @@ class MainActivity : Activity() {
             },
             Perm("Joylashuv — har doim", "ilova yopiq bo'lsa ham", has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
                 if (!locOk) toastLike("Avval «Joylashuv»ni yoqing") else requestPermissions(arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), 4)
+            },
+            Perm("Tizim sozlamalari", "ekran yorqinligini o'zgartirish", Settings.System.canWrite(this)) {
+                open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
             },
             Perm("Boshqa ilovalar ustida", "ARES paneli (Maxsus imkoniyatlar yoqilsa shart emas)", Settings.canDrawOverlays(this)) {
                 open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))

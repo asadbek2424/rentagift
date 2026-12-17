@@ -27,7 +27,25 @@ class AresAccessibility : AccessibilityService() {
         MainActivity.refresh()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    private var lastCheck = 0L
+
+    /**
+     * Telefon ishlatilayotganini shu yerda bilamiz: ARES xizmati yoki «ARES» tinglagichi o'lib qolgan bo'lsa — tiklaymiz.
+     * (Maxsus imkoniyatlar xizmatini tizim o'zi doim ushlab turadi.)
+     */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastCheck < 60_000) return
+        lastCheck = now
+        if (!Prefs.paired(this)) return
+        val s = AresService.instance
+        try {
+            if (s == null) AresService.start(this)
+            else if (s.wakeBroken()) s.notifyWakeBroken()
+            else s.checkWake()
+        } catch (_: Exception) {
+        }
+    }
     override fun onInterrupt() {}
 
     override fun onDestroy() {

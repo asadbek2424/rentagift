@@ -223,6 +223,82 @@ export function createPhoneServer(workspace: string) {
           }
         }
       ),
+      tool(
+        "phone_media",
+        "Telefondagi musiqa/video: play, pause, toggle, next (keyingi qo'shiq), prev (oldingi), stop, status (hozir nima chalinyapti, qaysi ilovada).",
+        { action: z.enum(["play", "pause", "toggle", "next", "prev", "stop", "status"]) },
+        async ({ action }) => {
+          try {
+            return ok(untrusted("telefon media holati", JSON.stringify(await phoneCommand("media", { action }, 15_000), null, 1)));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_volume",
+        "Telefon ovoz balandligi: level 0–100 yoki change (up/down/mute/unmute). stream: music (standart), ring, alarm, notification.",
+        {
+          level: z.number().int().min(0).max(100).optional(),
+          change: z.enum(["up", "down", "mute", "unmute"]).optional(),
+          stream: z.enum(["music", "ring", "alarm", "notification"]).optional(),
+        },
+        async (a) => {
+          if (a.level === undefined && !a.change) return fail("level yoki change kerak");
+          try {
+            return ok(await phoneCommand("volume", a, 10_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_alarm",
+        "Telefonda BUDILNIK qo'yish (soat ilovasi orqali). hour 0–23, minute; days — takrorlash (1=yakshanba … 7=shanba). Belgilangan vaqtda eslatish uchun ham shu (telefon jiringlaydi).",
+        { hour: z.number().int().min(0).max(23), minute: z.number().int().min(0).max(59).optional(), label: z.string().max(60).optional(), days: z.array(z.number().int().min(1).max(7)).max(7).optional() },
+        async (a) => {
+          try {
+            return ok(await phoneCommand("alarm", a, 15_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool("phone_timer", "Telefonda TAYMER (masalan «10 daqiqaga taymer»): seconds.", { seconds: z.number().int().min(1).max(86400), label: z.string().max(60).optional() }, async (a) => {
+        try {
+          return ok(await phoneCommand("timer", a, 15_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool("phone_flashlight", "Telefon chirog'ini (fonar) yoqish/o'chirish.", { on: z.boolean() }, async ({ on }) => {
+        try {
+          return ok(await phoneCommand("flashlight", { on }, 10_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool("phone_brightness", "Ekran yorqinligi: level 1–100 yoki auto=true.", { level: z.number().int().min(1).max(100).optional(), auto: z.boolean().optional() }, async (a) => {
+        if (a.level === undefined && !a.auto) return fail("level yoki auto kerak");
+        try {
+          return ok(await phoneCommand("brightness", a, 10_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool(
+        "phone_settings",
+        "Telefon sozlama oynasini ochish: wifi, internet, bluetooth, volume, location, display, sound, battery, airplane, dnd, nfc, hotspot, apps. " +
+          "Android Wi-Fi/Bluetooth/samolyot rejimini ilovaga o'zi yoqishga ruxsat bermaydi — oyna ochiladi, tugmani egasi bosadi (shuni ayt).",
+        { panel: z.enum(["wifi", "internet", "bluetooth", "volume", "location", "display", "sound", "battery", "airplane", "dnd", "nfc", "hotspot", "apps", "main"]) },
+        async ({ panel }) => {
+          try {
+            return ok(await phoneCommand("settings", { panel }, 10_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
       tool("phone_location", "Telefonning hozirgi joylashuvi (kenglik, uzunlik, aniqlik, xarita havolasi).", {}, async () => {
         try {
           const r = await phoneCommand<{ lat: number; lon: number; accuracy?: number; at?: number }>("location", {}, 40_000);

@@ -3,6 +3,7 @@ package uz.ares.phone
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,6 +28,23 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
         private set
     @Volatile private var paused = false
     private var lastWake = 0L
+    /** Tinglagich «tirikmi»: Vosk har ~0.1 s natija beradi; uzoq jimlik — to'xtab qolgan */
+    @Volatile var beat = 0L
+        private set
+
+    /** Ishlashi kerak, lekin 20 s dan beri natija yo'q yoki to'xtagan */
+    fun stuck(): Boolean = !paused && model != null && (!running || SystemClock.elapsedRealtime() - beat > 20_000)
+
+    /** Mikrofonni qaytadan ochish (uyqudan keyin) */
+    fun restart() {
+        main.post {
+            service?.stop()
+            service?.shutdown()
+            service = null
+            running = false
+            if (!paused) listen()
+        }
+    }
 
     fun start() {
         thread(name = "ares-hotword") {
@@ -49,6 +67,7 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
             val rec = Recognizer(m, 16000f, GRAMMAR)
             service = SpeechService(rec, 16000f).also { it.startListening(listener) }
             running = true
+            beat = SystemClock.elapsedRealtime()
             state = "«ARES» deb chaqirishingizni kutyapman"
         } catch (e: Exception) {
             running = false
@@ -79,9 +98,9 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
     }
 
     private val listener = object : RecognitionListener {
-        override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
-        override fun onResult(hypothesis: String?) = check(hypothesis, "text")
-        override fun onFinalResult(hypothesis: String?) = check(hypothesis, "text")
+        override fun onPartialResult(hypothesis: String?) { beat = SystemClock.elapsedRealtime(); check(hypothesis, "partial") }
+        override fun onResult(hypothesis: String?) { beat = SystemClock.elapsedRealtime(); check(hypothesis, "text") }
+        override fun onFinalResult(hypothesis: String?) { beat = SystemClock.elapsedRealtime(); check(hypothesis, "text") }
         override fun onError(exception: Exception?) {
             running = false
             main.postDelayed({ if (!paused) { service?.shutdown(); service = null; listen() } }, 2000)

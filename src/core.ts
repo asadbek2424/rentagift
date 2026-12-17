@@ -400,7 +400,7 @@ export function createCore(bot: Bot, workspace: string) {
                 const detail = resultText(block.content).slice(0, 600);
                 void recordTool(call.agent, call.tool, err ? "error" : "ok", err ? detail || "tool xatosi" : undefined);
                 void call.log?.then((id) => logToolEnd(id, !err, resultText(block.content)));
-                if (!err) skillFromTool(call.name);
+                if (!err) skillFromTool(call.name, call.input);
                 if (!err) void observeTool({ actor: call.by, owner: call.agent, tool: call.tool, toolName: call.name, input: call.input, result: resultText(block.content).slice(0, 20000), workspace, services: serviceRefs(call.agent, call.tool) });
                 else observeToolError({ actor: call.by, owner: call.agent, tool: call.tool });
                 sink.onTool?.({ id: block.tool_use_id, agent: call.agent, tool: call.tool, name: call.name, by: call.by, phase: err ? "error" : "ok", detail });

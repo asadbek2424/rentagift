@@ -1,0 +1,174 @@
+package uz.ares.phone
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.SystemClock
+import android.provider.AlarmClock
+import android.provider.Settings
+import android.view.KeyEvent
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Telefonning o'zini boshqarish: musiqa, ovoz, budilnik, taymer, chiroq, yorqinlik, sozlamalar oynalari. */
+object Device {
+    // ------------------------------------------------------------ musiqa / media
+    private fun sessions(c: Context) = try {
+        c.getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(c, AresNotificationListener::class.java))
+    } catch (e: SecurityException) {
+        null // «Bildirishnomalarga kirish» berilmagan — faol musiqa ilovasini bilib bo'lmaydi
+    }
+
+    private fun appName(c: Context, pkg: String) = try {
+        c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        pkg
+    }
+
+    fun nowPlaying(c: Context): JSONObject {
+        val list = sessions(c) ?: return JSONObject().put("note", "Faol musiqa ilovasini bilish uchun «Bildirishnomalarga kirish» ruxsati kerak")
+        val arr = JSONArray()
+        for (s in list) {
+            val st = s.playbackState?.state
+            val md = s.metadata
+            arr.put(
+                JSONObject().put("app", appName(c, s.packageName)).put("pkg", s.packageName)
+                    .put("playing", st == PlaybackState.STATE_PLAYING)
+                    .put("title", md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) ?: JSONObject.NULL)
+                    .put("artist", md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST) ?: JSONObject.NULL)
+            )
+        }
+        val am = c.getSystemService(AudioManager::class.java)
+        return JSONObject().put("sessions", arr).put("music_active", am.isMusicActive)
+    }
+
+    fun media(c: Context, action: String): JSONObject {
+        val key = when (action) {
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
+            "toggle" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
+            "prev", "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
+            "status" -> return nowPlaying(c)
+            else -> throw IllegalArgumentException("Noma'lum amal: $action")
+        }
+        val am = c.getSystemService(AudioManager::class.java)
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+        SystemClock.sleep(900)
+        return nowPlaying(c).put("done", action)
+    }
+
+    // ------------------------------------------------------------ ovoz balandligi
+    private fun stream(name: String) = when (name) {
+        "ring", "qo'ng'iroq" -> AudioManager.STREAM_RING
+        "alarm", "budilnik" -> AudioManager.STREAM_ALARM
+        "notification", "bildirishnoma" -> AudioManager.STREAM_NOTIFICATION
+        "call", "voice" -> AudioManager.STREAM_VOICE_CALL
+        else -> AudioManager.STREAM_MUSIC
+    }
+
+    fun volume(c: Context, a: JSONObject): JSONObject {
+        val am = c.getSystemService(AudioManager::class.java)
+        val s = stream(a.optString("stream", "music"))
+        val max = am.getStreamMaxVolume(s)
+        try {
+            when {
+                a.has("level") -> am.setStreamVolume(s, (a.getInt("level").coerceIn(0, 100) * max + 50) / 100, AudioManager.FLAG_SHOW_UI)
+                a.optString("change") == "up" -> am.adjustStreamVolume(s, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                a.optString("change") == "down" -> am.adjustStreamVolume(s, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                a.optString("change") == "mute" -> am.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
+                a.optString("change") == "unmute" -> am.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
+            }
+        } catch (e: SecurityException) {
+            throw SecurityException("«Bezovta qilmang» rejimi tufayli bu ovozni o'zgartirib bo'lmadi")
+        }
+        val cur = am.getStreamVolume(s)
+        return JSONObject().put("level", if (max > 0) cur * 100 / max else 0).put("steps", "$cur/$max")
+    }
+
+    // ------------------------------------------------------------ budilnik / taymer (soat ilovasi orqali)
+    private fun start(c: Context, i: Intent) {
+        val acc = AresAccessibility.instance
+        if (acc != null) acc.launch(i) else c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun alarm(c: Context, a: JSONObject): JSONObject {
+        val i = Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, a.getInt("hour").coerceIn(0, 23))
+            .putExtra(AlarmClock.EXTRA_MINUTES, a.optInt("minute", 0).coerceIn(0, 59))
+            .putExtra(AlarmClock.EXTRA_MESSAGE, a.optString("label", "ARES").take(60))
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        val days = a.optJSONArray("days")
+        if (days != null && days.length() > 0) {
+            // 1 = yakshanba … 7 = shanba (Android Calendar)
+            val list = ArrayList<Int>()
+            for (k in 0 until days.length()) list.add(days.getInt(k).coerceIn(1, 7))
+            i.putExtra(AlarmClock.EXTRA_DAYS, list)
+        }
+        if (i.resolveActivity(c.packageManager) == null) throw IllegalStateException("Telefonda soat (budilnik) ilovasi topilmadi")
+        start(c, i)
+        return JSONObject().put("ok", true).put("alarm", "%02d:%02d".format(a.getInt("hour"), a.optInt("minute", 0)))
+    }
+
+    fun timer(c: Context, a: JSONObject): JSONObject {
+        val sec = a.getInt("seconds").coerceIn(1, 24 * 3600)
+        val i = Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, sec)
+            .putExtra(AlarmClock.EXTRA_MESSAGE, a.optString("label", "ARES").take(60))
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        if (i.resolveActivity(c.packageManager) == null) throw IllegalStateException("Telefonda taymer ilovasi topilmadi")
+        start(c, i)
+        return JSONObject().put("ok", true).put("seconds", sec)
+    }
+
+    // ------------------------------------------------------------ chiroq, yorqinlik
+    fun flashlight(c: Context, on: Boolean): JSONObject {
+        val cm = c.getSystemService(CameraManager::class.java)
+        val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            ?: throw IllegalStateException("Telefonda chiroq (flesh) yo'q")
+        cm.setTorchMode(id, on)
+        return JSONObject().put("flashlight", on)
+    }
+
+    fun brightness(c: Context, a: JSONObject): JSONObject {
+        if (!Settings.System.canWrite(c)) throw SecurityException("Yorqinlikni o'zgartirish uchun ARES ilovasida «Tizim sozlamalari» ruxsatini bering")
+        val cr = c.contentResolver
+        if (a.optBoolean("auto")) {
+            Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
+            return JSONObject().put("auto", true)
+        }
+        val level = a.getInt("level").coerceIn(1, 100)
+        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+        Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, level * 255 / 100)
+        return JSONObject().put("level", level)
+    }
+
+    // ------------------------------------------------------------ sozlamalar oynalari (yoqish/o'chirishni egasi o'zi bosadi)
+    fun settings(c: Context, panel: String): JSONObject {
+        val action = when (panel) {
+            "wifi" -> if (android.os.Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+            "internet", "mobile_data" -> if (android.os.Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIRELESS_SETTINGS
+            "volume" -> if (android.os.Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_VOLUME else Settings.ACTION_SOUND_SETTINGS
+            "nfc" -> if (android.os.Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_NFC else Settings.ACTION_NFC_SETTINGS
+            "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
+            "location" -> Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            "display", "brightness" -> Settings.ACTION_DISPLAY_SETTINGS
+            "sound" -> Settings.ACTION_SOUND_SETTINGS
+            "battery" -> Intent.ACTION_POWER_USAGE_SUMMARY
+            "airplane" -> Settings.ACTION_AIRPLANE_MODE_SETTINGS
+            "dnd" -> Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS
+            "hotspot" -> Settings.ACTION_WIRELESS_SETTINGS
+            "apps" -> Settings.ACTION_APPLICATION_SETTINGS
+            else -> Settings.ACTION_SETTINGS
+        }
+        start(c, Intent(action))
+        return JSONObject().put("opened", panel).put("note", "Sozlama oynasi ochildi — Android ilovalarga Wi-Fi/Bluetooth'ni o'zi yoqishga ruxsat bermaydi, tugmani egasi bosadi")
+    }
+}

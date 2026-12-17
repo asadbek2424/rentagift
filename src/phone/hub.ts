@@ -16,6 +16,7 @@ import type { Bot } from "grammy";
 import { WebSocketServer, WebSocket } from "ws";
 import { externalRoute, HttpError, publicBase, wsRoute } from "../server.js";
 import { kvGet, kvSet, sql } from "../db.js";
+import { onReminder } from "../tools/reminders.js";
 import { audit } from "../security/audit.js";
 import { emitEvent } from "../events.js";
 import { transcribe, synthesize, speechText, ttsEnabled, pauseTts } from "../jarvis/voice.js";
@@ -156,7 +157,9 @@ async function ask(rid: string, text: string, voice = false) {
       "qisqa, oddiy gaplar bilan yoz (1–4 gap), markdown, jadval, havola va emoji ishlatma. " +
       "MUHIM — BU BUYRUQ TELEFONDAN KELDI: «yoz», «xabar yubor», «och», «qo'ng'iroq», «ko'r», «tekshir» kabi barcha amallarni TELEFONDA, " +
       "mcp__phone__* tool'lari bilan bajar. KIMGADIR XABAR (Telegram/WhatsApp/SMS) — FAQAT mcp__phone__phone_message {to: kontakt nomi, text, app}: " +
-      "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
+      "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call. " +
+      "Musiqa — phone_media, ovoz — phone_volume, budilnik — phone_alarm, taymer — phone_timer, chiroq — phone_flashlight, yorqinlik — phone_brightness, " +
+      "Wi-Fi/Bluetooth — phone_settings (oyna ochiladi), vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
       "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining tasdig'idan o'tadi.",
     getSession: async () => phoneSession,
@@ -267,6 +270,8 @@ const json = (res: import("node:http").ServerResponse, status: number, o: unknow
 
 export function startPhone(c: Core, bot: Bot, ownerId: number) {
   BOT = bot;
+  // eslatma vaqti kelganda — telefonda ham chiqsin
+  onReminder((text) => send({ type: "remind", text: text.slice(0, 1000) }));
   core = c;
   OWNER = ownerId;
 

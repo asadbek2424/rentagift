@@ -14,7 +14,8 @@ object Recorder {
     private const val RATE = 16000
 
     @SuppressLint("MissingPermission")
-    fun record(maxMs: Int = 15_000): ByteArray? {
+    /** strict=true (suhbat davomi): gap aniqlanmasa — hech narsa yuborilmaydi; waitMs — gap boshlanishini kutish */
+    fun record(maxMs: Int = 15_000, strict: Boolean = false, waitMs: Int = 7000): ByteArray? {
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE))
         val pcm = ByteArrayOutputStream()
@@ -43,7 +44,7 @@ object Recorder {
                 for (i in 0 until n) bytes.putShort(buf[i])
                 pcm.write(bytes.array(), 0, n * 2)
                 if (spoke && silentMs > 1300) break
-                if (!spoke && total > 7000) break // 7 s hech narsa demadi
+                if (!spoke && total > waitMs) break // 7 s hech narsa demadi
             }
         } finally {
             try { rec.stop() } catch (_: Exception) {}
@@ -51,7 +52,7 @@ object Recorder {
         }
         val raw = pcm.toByteArray()
         // ovoz aniqlanmasa ham, biror tovush bo'lsa — serverga yuboramiz (u yerda aniqroq tekshiriladi)
-        if (raw.size < RATE || (!spoke && peakLevel < 60)) return null
+        if (raw.size < RATE || (!spoke && (strict || peakLevel < 60))) return null
         return wav(normalize(raw))
     }
 
