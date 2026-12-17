@@ -132,7 +132,7 @@ void main() {
   float dirn = sign(vH.w), kind = abs(vH.w);
   float x = (vL.y - vH.x) * dirn * vL.z;         // impuls boshigacha masofa
   float run = step(-1.0, vH.x) * (x > 0.0 ? exp(-x * x * 0.5) : exp(x * 0.06));
-  vec3 hot = kind > 2.5 ? vec3(1.0, 0.16, 0.16) : kind > 1.5 ? vec3(1.0, 0.82, 0.32) : vec3(0.45, 1.0, 0.62);
+  vec3 hot = kind > 2.5 ? vec3(1.0, 0.3, 0.5) : kind > 1.5 ? vec3(0.85, 0.55, 1.0) : vec3(0.55, 0.85, 1.0);
   vec3 c = vCol * (0.08 + 0.3 * vL.w) * (0.35 + 0.65 * face);
   c += vCol * vH.y * 0.9;                        // yaqinda ishlatilgan ip iliq turadi
   c += vCol * step(1.5, vH.z) * 0.8;             // tanlangan tugun iplari
