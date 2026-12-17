@@ -86,6 +86,7 @@ export function ownerOf(actor: AgentId, toolId: string): AgentId {
   if (toolId.startsWith("devops_")) return "devops";
   if (toolId.startsWith("cs2_")) return "cs2";
   if (toolId.startsWith("image_")) return "research";
+  if (toolId.startsWith("media_")) return "social";
   return actor;
 }
 
@@ -94,6 +95,7 @@ const EXTRA: Record<string, [string, string, string]> = {
   image_search: ["Rasm qidirish", "Wikipedia va Wikimedia Commons'dan rasm (litsenziya, muallif bilan)", "ruxsatsiz (faqat o'qish)"],
   image_from_page: ["Sahifadagi rasm", "Veb-sahifaning asosiy rasmlari (og:image, img)", "ruxsatsiz (ichki tarmoq taqiqlangan)"],
   image_download: ["Rasm yuklash", "Rasmni output/images ga yuklaydi, keyin Telegramga yuboriladi", "ruxsatsiz: faqat image/*, 15 MB gacha, ichki tarmoq taqiqlangan"],
+  media_download: ["Video yuklash", "TikTok/Instagram/YouTube havolasidan video yoki mp3 → output/media, keyin Telegramga", "ruxsatsiz: faqat ro'yxatdagi saytlar, login'siz, 48 MB dan kattasi siqiladi"],
   plan: ["Reja (ARES BRAIN)", "Topshiriqni agentlarga bo'lib reja tuzish (mcp__brain__plan)", "ruxsatsiz"],
   ops_status: ["Tizim holati", "Xizmatlar, xatolar, AI sarfi, xarajat, limitlar, server", "faqat o'qish"],
   ops_errors: ["Xatolar jurnali", "error_log bo'yicha so'nggi xatolar", "faqat o'qish"],

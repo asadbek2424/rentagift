@@ -99,7 +99,14 @@ export const pcOnline = (device?: string | null) => {
   }
 };
 type Info = Record<string, unknown> & { device: string; id: number; since: string; default: boolean };
-const infoOf = (c: Conn): Info => ({ ...c.info, device: c.device.name, id: c.device.id, since: new Date(c.since).toISOString(), default: c.device.id === defaultId });
+const infoOf = (c: Conn): Info => ({
+  ...c.info,
+  device: c.device.name,
+  id: c.device.id,
+  since: new Date(c.since).toISOString(),
+  default: c.device.id === defaultId,
+  ...(updateStuck(c) ? { update_note: `Agent ${String(c.info?.agent)} da qolib ketdi (yangilanish o'tmadi) — kompyuterda ares-agent.exe ni yangisiga almashtirish kerak` } : {}),
+});
 /** Buyruq boradigan kompyuter ma'lumoti (yo'q/aniq emas bo'lsa null) */
 export const pcInfo = (device?: string | null): Info | null => {
   try {
@@ -118,7 +125,7 @@ export function pcDevices() {
 
 /** Kompyuterga buyruq yuborib natijani kutish */
 /** Eng yangi agent versiyasi (pc-agent/agent.cjs VERSION bilan bir xil bo'lsin) */
-export const AGENT_LATEST = "1.7.0";
+export const AGENT_LATEST = "1.7.1";
 const verNum = (v: string) => v.split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
 
 const lastUpdateAsk = new Map<number, number>();
@@ -134,8 +141,54 @@ export function requestAgentUpdate(device?: string | null): { updating: boolean;
   if (verNum(v) < verNum("1.3.0") || verNum(v) >= verNum(AGENT_LATEST)) return { updating: false };
   if (Date.now() - (lastUpdateAsk.get(c.device.id) ?? 0) < 60_000) return { updating: true, from: v };
   lastUpdateAsk.set(c.device.id, Date.now());
-  if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ type: "cmd", id: `up${Date.now().toString(36)}`, action: "update", args: {} }));
+  sendUpdate(c, true);
   return { updating: true, from: v };
+}
+
+/**
+ * Yangilanish buyrug'i agentni qayta ishga tushiradi — shuning uchun:
+ *  - kompyuterda buyruq bajarilayotgan paytda HECH QACHON yuborilmaydi (aks holda u «uzildi» bilan tugaydi);
+ *  - agent shu eski versiyada qolib ketsa (yangilanish o'tmagan), har ulanishda qayta-qayta so'ralmaydi:
+ *    15 daqiqa, 15 daqiqa, keyin 6 soatda bir marta. Aks holda ulanish → yangilash → qayta ishga tushish halqasi bo'ladi.
+ */
+const updateTries = new Map<number, { from: string; at: number; tries: number }>();
+const busy = (devId: number) => [...waiting.values()].some((w) => w.dev === devId);
+function sendUpdate(c: Conn, manual = false): boolean {
+  const v = String(c.info?.agent ?? "0");
+  if (verNum(v) < verNum("1.3.0") || verNum(v) >= verNum(AGENT_LATEST)) return false;
+  if (busy(c.device.id) || c.ws.readyState !== c.ws.OPEN) return false;
+  const u = updateTries.get(c.device.id);
+  const same = u && u.from === v;
+  if (same && !manual) {
+    const gap = u.tries >= 3 ? 6 * 3600_000 : 15 * 60_000;
+    if (Date.now() - u.at < gap) return false;
+  }
+  const tries = same ? u.tries + 1 : 1;
+  updateTries.set(c.device.id, { from: v, at: Date.now(), tries });
+  if (tries === 3)
+    audit("pc", "Agent yangilanmayapti", { target: c.device.name, decision: `${v} → ${AGENT_LATEST} 3 marta o'tmadi`, detail: "endi 6 soatda bir so'raladi; ares-agent.exe ni qo'lda yangilash kerak bo'lishi mumkin" });
+  c.ws.send(JSON.stringify({ type: "cmd", id: `up${Date.now().toString(36)}`, action: "update", args: {} }));
+  return true;
+}
+/** Agent eski versiyada qolib ketganmi (yangilanish 2+ marta o'tmagan) */
+const updateStuck = (c: Conn) => {
+  const u = updateTries.get(c.device.id);
+  return Boolean(u && u.tries >= 2 && u.from === String(c.info?.agent ?? "0"));
+};
+/** Bir xil kompyuterning eski ulanishi hali tirikmi — ping yuborib pong kutamiz */
+function probe(ws: WebSocket, ms = 4000): Promise<boolean> {
+  if (ws.readyState !== ws.OPEN) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => (ws.off("pong", ok), resolve(false)), ms);
+    const ok = () => (clearTimeout(t), resolve(true));
+    ws.once("pong", ok);
+    try {
+      ws.ping();
+    } catch {
+      clearTimeout(t);
+      resolve(false);
+    }
+  });
 }
 
 export function pcCommand<T = any>(action: string, args: Record<string, unknown> = {}, timeoutMs = 30_000, device?: string | null): Promise<T> {
@@ -253,9 +306,20 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
           return ws.close(4003, "revoked");
         }
         const info = typeof m.info === "object" && m.info ? m.info : {};
-        // xuddi shu kompyuterning eski ulanishi bo'lsa yopamiz (boshqa kompyuterlarga tegmaymiz)
+        // Xuddi shu kompyuterning eski ulanishi bor. Ikki holat:
+        //  1) eski ulanish o'lik (Wi-Fi almashdi, uxlab uyg'ondi) — uni yopib, yangisini olamiz;
+        //  2) eski ulanish TIRIK — demak kompyuterda agent IKKI nusxada ishlayapti (masalan, admin rejim + qo'lda ochilgan).
+        //     Ular bir-birini navbat bilan itarib, bajarilayotgan buyruqlarni «uzildi» bilan uzib yuborardi.
+        //     Endi ishlab turganini qoldiramiz, yangisini rad etamiz (1.7.1+ agent bunda o'zi yopiladi).
         const old = conns.get(dev.id);
-        if (old && old.ws !== ws) old.ws.close(4000, "qayta ulanish");
+        if (old && old.ws !== ws) {
+          if (await probe(old.ws)) {
+            clearTimeout(authTimer);
+            audit("pc", "Takroriy agent rad etildi", { target: dev.name, decision: "shu kompyuterda ARES Agent allaqachon ishlayapti", detail: String(info.agent ?? "") });
+            return ws.close(4000, "takror");
+          }
+          old.ws.close(4000, "qayta ulanish");
+        }
         me = { ws, device: dev, info, since: Date.now(), alive: true };
         conns.set(dev.id, me);
         if (!known.some((k) => k.id === dev.id)) await refreshDevices();
@@ -263,12 +327,8 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
         ws.send(JSON.stringify({ type: "ready", name: dev.name }));
         void emitEvent("result", "pc", "core", `💻 Kompyuter ulandi: ${dev.name}`, undefined, `int:pc:${dev.id}`, { status: "ok" });
         onChange(true, dev.name);
-        // eski agent (1.3.0+ o'zi yangilana oladi) — darhol yangi versiyaga o'tkazamiz: unda uzilishni o'zi sezib qayta ulanadi
-        const v = String(info.agent ?? "0");
-        if (verNum(v) >= verNum("1.3.0") && verNum(v) < verNum(AGENT_LATEST)) {
-          const id = `up${Date.now().toString(36)}`;
-          ws.send(JSON.stringify({ type: "cmd", id, action: "update", args: {} }));
-        }
+        // eski agent (1.3.0+ o'zi yangilana oladi) — yangi versiyaga o'tkazamiz (cheklov bilan — sendUpdate'ga qarang)
+        sendUpdate(me);
         return;
       }
       if (m?.type === "result" && typeof m.id === "string") {
@@ -295,15 +355,8 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
 
   // Eski agentlarni yangilash: yangi exe GitHub'da deploy'dan 2–3 daqiqa keyin paydo bo'ladi —
   // ulanish paytidagi so'rov "eng yangi" deb qaytishi mumkin. Shuning uchun har 3 daqiqada qayta so'raymiz.
-  const askedAt = new Map<WebSocket, number>();
   setInterval(() => {
-    for (const c of conns.values()) {
-      const v = String(c.info?.agent ?? "0");
-      if (verNum(v) < verNum("1.3.0") || verNum(v) >= verNum(AGENT_LATEST)) continue;
-      if (Date.now() - (askedAt.get(c.ws) ?? 0) < 6 * 60_000) continue;
-      askedAt.set(c.ws, Date.now());
-      if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify({ type: "cmd", id: `up${Date.now().toString(36)}`, action: "update", args: {} }));
-    }
+    for (const c of conns.values()) sendUpdate(c);
   }, 3 * 60_000).unref();
 
   // jonlilik tekshiruvi

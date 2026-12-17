@@ -25,7 +25,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.7.0";
+const VERSION = "1.7.1";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -117,11 +117,19 @@ function singleInstance() {
     } catch {}
     const pid = Number(lk && lk.pid);
     if (pid && pid !== process.pid && Math.abs(Number(lk.boot) - BOOT) <= 2) {
+      // EPERM — jarayon BOR, lekin u administrator huquqida (admin rejim) va biz uni tekshira olmaymiz.
+      // Oldin bu "o'lik" deb hisoblanib, ikkinchi nusxa ishga tushardi va ikkalasi bir-birini serverdan itarardi.
+      let alive = false;
       try {
         process.kill(pid, 0);
+        alive = true;
+      } catch (e) {
+        alive = Boolean(e && e.code === "EPERM");
+      }
+      if (alive) {
         if (HIDDEN) process.exit(0);
         return pid; // interaktiv: main() so'raydi — eskisini almashtiraymi?
-      } catch {}
+      }
     }
   } catch {}
   fs.writeFileSync(LOCK, JSON.stringify({ pid: process.pid, boot: BOOT, version: VERSION }));
@@ -2108,7 +2116,21 @@ async function checkUpdate(reason = "tekshiruv") {
     updating = false;
   }
 }
-actions.update = async () => checkUpdate("ARES buyrug'i");
+// Yangilanish agentni qayta ishga tushiradi — bajarilayotgan buyruq bo'lsa, u tugashini kutamiz (aks holda natija yo'qoladi)
+let running = 0;
+async function whenIdle(maxMs = 15 * 60_000) {
+  const t0 = Date.now();
+  while (running > 0 && Date.now() - t0 < maxMs) await sleep(2000);
+  return running === 0;
+}
+actions.update = async () => {
+  // shu "update" buyrug'ining o'zi ham running ichida — shuning uchun 1 dan ko'p bo'lsa kutamiz
+  if (running > 1) {
+    setTimeout(() => void (async () => (await whenIdle()) && checkUpdate("ARES buyrug'i (kutilgan)"))(), 0);
+    return { current: VERSION, status: "buyruq bajarilmoqda — tugagach yangilanadi" };
+  }
+  return checkUpdate("ARES buyrug'i");
+};
 actions.version = async () => ({ version: VERSION });
 
 // ---------------------------------------------------------------- server bilan aloqa
@@ -2192,6 +2214,7 @@ function connect() {
     if (m.type === "cmd") {
       const fn = actions[m.action];
       log(`→ ${m.action} ${m.args ? m.args.target || m.args.path || m.args.name || m.args.url || (m.args.id ? `[${m.args.id}]` : "") || m.args.key || "" : ""}`);
+      running++;
       try {
         if (!fn) throw new Error(`Noma'lum buyruq: ${m.action}`);
         const data = await fn(m.args || {});
@@ -2199,6 +2222,8 @@ function connect() {
       } catch (e) {
         log(`  ✗ ${e.message}`);
         ws.send(JSON.stringify({ type: "result", id: m.id, ok: false, error: e.message }));
+      } finally {
+        running--;
       }
     }
   });
@@ -2215,6 +2240,12 @@ function connect() {
       } catch {}
       if (!HIDDEN) await ask("Enter…");
       return process.exit(2);
+    }
+    if (ev.code === 4000 && ev.reason === "takror") {
+      // server: shu kompyuterda ARES Agent allaqachon ulangan va ishlayapti — ikkinchi nusxa kerak emas
+      log("ℹ️ Bu kompyuterda ARES Agent allaqachon ishlayapti — bu nusxa yopiladi.");
+      if (!HIDDEN) await ask("Enter…");
+      return process.exit(0);
     }
     if (ev.code === 4000) {
       // boshqa kompyuter ulandi (bir vaqtda bittasi faol) — bir-birini itarmaslik uchun kech qaytamiz
@@ -2336,8 +2367,8 @@ async function main() {
     if (!online && Date.now() - startedAt > 60_000) void selfHealNet();
   }, 60_000).unref?.();
   // avtomatik yangilanish: ishga tushgandan 1 daqiqa keyin va har 30 daqiqada
-  setTimeout(() => void checkUpdate("ishga tushish"), 60_000);
-  setInterval(() => void checkUpdate("davriy"), 30 * 60_000);
+  setTimeout(() => void (async () => (await whenIdle()) && checkUpdate("ishga tushish"))(), 60_000);
+  setInterval(() => void (async () => (await whenIdle()) && checkUpdate("davriy"))(), 30 * 60_000);
 }
 
 process.on("uncaughtException", (e) => log("Xato:", e && e.stack ? e.stack : e));

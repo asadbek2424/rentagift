@@ -9,6 +9,10 @@ RUN apt-get update \
     chromium fonts-dejavu-core fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
 
+# yt-dlp — video yuklash (TikTok/Instagram/YouTube). Rasmiy GitHub reliz; ishlash vaqtida o'zi yangilanadi (-U).
+ADD https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp /usr/local/bin/yt-dlp
+RUN chmod a+rx /usr/local/bin/yt-dlp && yt-dlp --version
+
 WORKDIR /app
 
 # 1) Backend bog'liqliklari
