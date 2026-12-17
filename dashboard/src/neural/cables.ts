@@ -122,21 +122,26 @@ uniform float uOn[${TRUNKS}];
 uniform float uLevel[${TRUNKS}];
 uniform float uHit[${TRUNKS}];
 uniform float uBorn[${TRUNKS}];
+uniform float uScale;
+uniform vec2 uRun[${TRUNKS}];
 attribute vec4 aD;
 attribute float aLvl;
 varying vec3 vN, vP;
 varying vec4 vD;
 varying float vOn, vLevel, vHit, vBorn;
+varying vec2 vRun;
 void main() {
   int ti = int(aD.z + 0.5);
   vD = aD;
   vOn = uOn[ti];
   vLevel = uLevel[ti];
   vHit = uHit[ti];
+  vRun = aLvl < 0.5 ? uRun[ti] : vec2(-999.0, 1.0);
   vBorn = uBorn[ti] > 0.0 ? (uTime - uBorn[ti]) * 45.0 : 1e4;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vP = mv.xyz;
   vN = normalMatrix * normal;
+  mv.xyz += vN * 0.4 * max(-mv.z, 0.0) / uScale; // uzoqdan tola piksel orasida uzilib qolmaydi
+  vP = mv.xyz;
   gl_Position = projectionMatrix * mv;
   // mayda shoxlar juda uzoqdan ko'rinmaydi (miltillash bo'lmasin)
   if (aLvl > 2.5 && -mv.z > ${(lenAt(3) * 30).toFixed(1)}) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -150,6 +155,7 @@ uniform float uDim;
 varying vec3 vN, vP;
 varying vec4 vD;
 varying float vOn, vLevel, vHit, vBorn;
+varying vec2 vRun;
 void main() {
   float d = vD.x, s = vD.y, ang = vD.w * 6.2832;
   if (d > vBorn) discard;                                   // yangi agent — shoxi o'sib chiqadi
@@ -175,14 +181,18 @@ void main() {
   float x = d * 0.0135 - uTime * mix(0.07, 0.3, vLevel) + s * 7.3;
   float f = fract(x);
   float head = pow(f, 9.0) * smoothstep(1.0, 0.95, f);
-  float gate = step(1.0 - mix(0.1, 0.9, vLevel), fract(s * 91.7 + floor(x) * 0.37));
+  float gate = step(1.0 - mix(0.04, 0.9, vLevel), fract(s * 91.7 + floor(x) * 0.37));
   vec3 green = vec3(0.02, 1.0, 0.28), gold = vec3(0.85, 1.0, 0.42);
   float on = alive * vOn;
-  c += mix(green, gold, head * head) * head * gate * on * uFlow * mix(2.6, 3.6, vLevel) * (0.35 + 0.4 * groove + 1.2 * thread);
+  c += mix(green, gold, head * head) * head * gate * on * uFlow * mix(1.5, 3.6, vLevel) * (0.35 + 0.4 * groove + 1.2 * thread);
   float vein = 0.75 + 0.25 * sin(d * 1.5 + s * 40.0);
   c += green * on * vein * (0.06 + 0.26 * vLevel * vLevel) * (0.15 + 2.2 * thread) * (0.5 + step(0.55, s));
   c += mix(green, gold, 0.6) * front * 2.6 * (0.25 + 0.75 * vOn) * (0.5 + 0.5 * groove);
   c += mix(green, gold, 0.25) * vHit * vOn * (0.12 + 1.6 * thread);
+  // real hodisa: impuls yadro ↔ agent kabeli bo'ylab yuradi
+  float rx = (d - vRun.x) * vRun.y;
+  float run = step(-500.0, vRun.x) * (rx > 0.0 ? exp(-rx * rx * 0.15) : exp(rx * 0.07));
+  c += mix(green, gold, 0.55) * run * (1.6 + 2.0 * thread + groove);
   // uzoqdagisi tumanga kiradi
   float fog = 1.0 - exp(-max(-vP.z - 240.0, 0.0) * 0.0032);
   c = mix(c, vec3(0.005, 0.035, 0.04), fog * 0.85);

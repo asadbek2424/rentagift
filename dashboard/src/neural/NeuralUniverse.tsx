@@ -114,6 +114,13 @@ export function NeuralUniverse() {
           const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
           select(pick(e.clientX - r.left, e.clientY - r.top, r));
         }}
+        onPointerMove={(e) => {
+          if (e.pointerType !== "mouse" || e.buttons) return;
+          const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+          nu.hover = pick(e.clientX - r.left, e.clientY - r.top, r);
+          e.currentTarget.style.cursor = nu.hover ? "pointer" : "";
+        }}
+        onPointerLeave={() => (nu.hover = null)}
         onDoubleClick={(e) => {
           const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
           const id = pick(e.clientX - r.left, e.clientY - r.top, r);

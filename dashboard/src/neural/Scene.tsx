@@ -12,6 +12,7 @@ import { agentSlots, hash, layoutReal } from "./layout";
 import { HOME, nu, nuGet, nuSet, useNu, type Filter } from "./state";
 import * as S from "./shaders";
 import { buildCables, cableFrag, cableVert, skyFrag, skyVert } from "./cables";
+import { buildLinks, fiberFrag, fiberVert, linkPoint, makeHeat, type LinkSpec } from "./links";
 
 /** Agent holati → rang (o'ng paneldagi "Holatlar" bilan bir xil) */
 export const STATUS = {
@@ -55,6 +56,8 @@ const U = {
   uFlow: { value: 1 },
   uLevel: { value: new Array(TRUNKS).fill(0) as number[] },
   uHit: { value: new Array(TRUNKS).fill(0) as number[] },
+  /** kabeldagi real impuls: x — yadrodan yo'l, y — yo'nalish */
+  uRun: { value: Array.from({ length: TRUNKS }, () => new THREE.Vector2(-999, 1)) },
 };
 /** Holat → tola yorqinligi */
 const LEVEL: Record<StatusKey, number> = { working: 1, online: 0.7, idle: 0.3, off: 0 };
@@ -87,10 +90,6 @@ export function NeuralScene({ tree, low }: { tree: Tree; low: boolean }) {
     }
   }, [slot, ver]);
 
-  useEffect(() => {
-    U.uDim.value = filter === "koinot" ? 1 : 0.4;
-  }, [filter]);
-
   return (
     <>
       <Driver tree={tree} slot={slot} low={low} />
@@ -100,7 +99,8 @@ export function NeuralScene({ tree, low }: { tree: Tree; low: boolean }) {
       {layers.yadro && <Core />}
       {layers.zarracha && <Stars count={low ? 1800 : 4000} />}
       <RealNodes ver={ver} filter={filter} agentsRt={agentsRt} visible={layers.tugun} />
-      <Links ver={ver} visible={layers.aloqa} />
+      <Links visible={layers.aloqa} />
+      <Pulses tree={tree} slot={slot} />
       {layers.oqim && <Sparks />}
     </>
   );
@@ -129,6 +129,9 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
     U.uGrow.value = 260 * (1 - Math.pow(1 - g, 3));
     // uyg'onish: avval qorong'i tolalar, keyin yadrodan yorug'lik to'lqini
     U.uWave.value = Math.min(600, Math.max(0, (now - t0.current) / 1000 - 0.8) * 62 - 20);
+    // filtr yoki tanlangan tugun bo'lsa — qolgan olam xiralashadi
+    const dim = (nuGet().filter === "koinot" ? 1 : 0.4) * (focusId() ? 0.6 : 1);
+    U.uDim.value += (dim - U.uDim.value) * Math.min(1, dt * 8);
     const cam = camera as THREE.PerspectiveCamera;
     U.uScale.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan((cam.fov * Math.PI) / 360));
     nu.size = { w: size.width, h: size.height };
@@ -187,6 +190,8 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
     const show = nuGet().labels;
     const f = nuGet().filter;
     const cands: { id: string; d: number }[] = [];
+    const fid = focusId();
+    const near = fid ? neighborIds(fid) : null;
     if (show) {
       for (const [id, p] of nu.pos) {
         const n = graph.nodes.get(id);
@@ -194,9 +199,13 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
         if (!isAgent && !n) continue;
         if (n && !inFilter(n, f) && !isAgent) continue;
         const d = p.distanceTo(camera.position);
-        if (!isAgent && d > 45) continue;
+        if (id === fid) {
+          cands.push({ id, d: -2 });
+          continue;
+        }
+        if (!isAgent && d > 45 && !near?.has(id) && !nu.hubs.has(id)) continue;
         if (isAgent && d > 520) continue;
-        cands.push({ id, d: isAgent ? d * 0.25 : d });
+        cands.push({ id, d: near?.has(id) ? d * 0.01 : isAgent ? d * 0.25 : d });
       }
       cands.sort((a, b) => (a.id === "core" ? -1 : b.id === "core" ? 1 : a.d - b.d));
     }
@@ -222,7 +231,7 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
       const agent = AGENTS.find((a) => `agent:${a.id}` === c.id);
       const text = c.id === "core" ? "ARES Core" : (agent?.name ?? n?.label ?? c.id);
       if (el.textContent !== text) el.textContent = text;
-      el.style.opacity = c.id.startsWith("agent:") ? String(Math.max(0.35, Math.min(1, 1.6 - c.d * 4 / 420))) : "1";
+      el.style.opacity = c.id.startsWith("agent:") ? String(Math.max(0.35, Math.min(1, 1.6 - v.copy(nu.pos.get(c.id)!).distanceTo(camera.position) / 420))) : "1";
       el.className = `nu-label ${c.id.startsWith("agent:") || c.id === "core" ? "agent" : ""}`;
       const w = text.length * 7.4 + 14;
       if (used.some((u) => x < u[0] + u[2] && x + w > u[0] && Math.abs(y - u[1]) < 24)) {
@@ -356,7 +365,6 @@ function nodeColor(n: GNode) {
 function RealNodes({ ver, filter, agentsRt, visible }: { ver: number; filter: Filter; agentsRt: unknown; visible: boolean }) {
   const m = useMemo(() => new THREE.ShaderMaterial({ vertexShader: S.realVert, fragmentShader: S.realFrag, uniforms: { uTime: U.uTime, uScale: U.uScale }, ...blend }), []);
   const geo = useMemo(() => {
-    const ids: string[] = [];
     const all = new Map<string, GNode>(graph.nodes);
     // grafda hali bo'lmagan ma'lum agentlar ham ko'rinadi
     for (const a of AGENTS) {
@@ -369,13 +377,14 @@ function RealNodes({ ver, filter, agentsRt, visible }: { ver: number; filter: Fi
     const s = new Float32Array(n);
     const b = new Float32Array(n);
     const d = new Float32Array(n);
+    const idx = new Map<string, number>();
     let i = 0;
     for (const node of all.values()) {
       if (node.type === "core") continue;
       if (node.born_at && !visibleAt(node.born_at)) continue; // o'sish tarixi rejimi
       const pos = nu.pos.get(node.id);
       if (!pos) continue;
-      ids.push(node.id);
+      idx.set(node.id, i);
       p.set([pos.x, pos.y, pos.z], i * 3);
       const col = nodeColor(node);
       c.set([col.r, col.g, col.b], i * 3);
@@ -391,10 +400,29 @@ function RealNodes({ ver, filter, agentsRt, visible }: { ver: number; filter: Fi
     g.setAttribute("aSize", new THREE.BufferAttribute(s.subarray(0, i), 1));
     g.setAttribute("aBorn", new THREE.BufferAttribute(b.subarray(0, i), 1));
     g.setAttribute("aDim", new THREE.BufferAttribute(d.subarray(0, i), 1));
+    g.setAttribute("aFlash", new THREE.BufferAttribute(new Float32Array(i), 1).setUsage(THREE.DynamicDrawUsage));
+    g.userData.idx = idx;
     return g;
   }, [ver, filter, agentsRt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => geo.dispose(), [geo]);
   useEffect(() => () => m.dispose(), [m]);
+  // impuls yetib kelgan tugun chaqnaydi
+  useFrame(() => {
+    const at = geo.attributes.aFlash as THREE.BufferAttribute;
+    const arr = at.array as Float32Array;
+    const now = performance.now();
+    arr.fill(0);
+    for (const [id, f] of graph.flashAt) {
+      const k = Math.exp(-(now - f.t) / 700);
+      if (k < 0.01) {
+        graph.flashAt.delete(id);
+        continue;
+      }
+      const i = (geo.userData.idx as Map<string, number>).get(id);
+      if (i !== undefined) arr[i] = f.err ? -k : k;
+    }
+    at.needsUpdate = true;
+  });
   return <points geometry={geo} material={m} visible={visible} frustumCulled={false} />;
 }
 
@@ -402,72 +430,157 @@ function RealNodes({ ver, filter, agentsRt, visible }: { ver: number; filter: Fi
 const handoffs = new Map<string, number>();
 let handoffVer = 0;
 
-function arc(a: THREE.Vector3, b: THREE.Vector3, t: number, out: THREE.Vector3) {
-  // markazdan biroz tashqariga egilgan kvadratik yoy
-  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2;
-  const k = 1.12 + Math.min(0.25, a.distanceTo(b) / 900);
-  const mt = 1 - t;
-  return out.set(mt * mt * a.x + 2 * mt * t * mx * k + t * t * b.x, mt * mt * a.y + 2 * mt * t * my * k + t * t * b.y, mt * mt * a.z + 2 * mt * t * mz * k + t * t * b.z);
+/** Ajratib ko'rsatiladigan tugun: sichqoncha ostidagi yoki tanlangan */
+function focusId(): string | null {
+  if (nu.hover) return nu.hover;
+  const a = getState().selected;
+  if (a) return a === "core" ? "core" : `agent:${a}`;
+  const n = nuGet().selected;
+  return n && !n.startsWith("agent:") ? n : null;
+}
+let nbKey = "";
+let nbSet = new Set<string>();
+function neighborIds(id: string) {
+  const k = `${id}#${graph.structure}`;
+  if (k !== nbKey) {
+    nbKey = k;
+    nbSet = new Set();
+    for (const e of graph.edges.values()) {
+      if (nbSet.size >= 16) break;
+      if (e.src === id) nbSet.add(e.dst);
+      else if (e.dst === id) nbSet.add(e.src);
+    }
+  }
+  return nbSet;
 }
 
-/** Real bog'lanishlar (graf qirralari + agentlararo vazifa uzatishlar) */
-function Links({ ver, visible }: { ver: number; visible: boolean }) {
-  const m = useMemo(() => new THREE.ShaderMaterial({ vertexShader: S.linkVert, fragmentShader: S.linkFrag, uniforms: { uTime: U.uTime }, ...blend }), []);
+const HOP = 500; // graf impulsi: bitta bo'g'in, ms
+const EVENT_MS = 1600; // agentlararo hodisa, ms
+const KIND: Record<string, number> = { birth: 2, error: 3, heartbeat_err: 3 };
+/** Shu kadrda yo'lda bo'lgan real impulslar (Links, Cables va Sparks bir xil ro'yxatdan o'qiydi) */
+type Run = { a: string; b: string; t: number; kind: number; event: boolean };
+const runs: Run[] = [];
+const arrived = new WeakMap<object, number>();
+
+/** Real hodisalarni har kadrda iplar va kabellarga taqsimlaydi */
+function Pulses({ tree, slot }: { tree: Tree; slot: Map<string, number> }) {
+  const tip = useMemo(() => {
+    const a = new Array<number>(TRUNKS).fill(60);
+    for (const b of tree.branches) if (b.lvl === 0) a[b.trunk] = b.path1;
+    return a;
+  }, [tree]);
+  useFrame(() => {
+    const now = performance.now();
+    runs.length = 0;
+    for (const p of graph.pulses) {
+      const hop = (now - p.t0) / HOP;
+      if (hop < 0) continue;
+      const i = Math.floor(hop);
+      const kind = KIND[p.kind] ?? 1;
+      const last = arrived.get(p) ?? 0;
+      const reached = Math.min(i, p.path.length - 1);
+      if (reached > last) {
+        arrived.set(p, reached);
+        if (hop < p.path.length + 1) graph.flashAt.set(p.path[reached], { t: now, err: kind === 3 });
+      }
+      if (i < p.path.length - 1) runs.push({ a: p.path[i], b: p.path[i + 1], t: hop - i, kind, event: false });
+    }
+    for (const p of getState().pulses) {
+      const t = (now - p.born) / EVENT_MS;
+      if (t < 0 || t > 1 || p.from === p.to) continue;
+      const id = (x: string) => (x === "core" ? "core" : `agent:${x}`);
+      runs.push({ a: id(p.from), b: id(p.to), t, kind: p.status === "error" ? 3 : 1, event: true });
+    }
+    const R = U.uRun.value;
+    for (const v of R) v.set(-999, 1);
+    if (!nuGet().layers.oqim) return;
+    for (const r of runs) {
+      const out = r.a === "core";
+      if (!out && r.b !== "core") continue;
+      const s = slot.get(out ? r.b : r.a);
+      if (s !== undefined) R[s].set(tip[s] * (out ? r.t : 1 - r.t), out ? 1 : -1);
+    }
+  }, -1);
+  return null;
+}
+
+const MAX_LINKS = 2400;
+const HUB_MIN = 12;
+/** Real bog'lanishlar: graf qirralari + agentlararo vazifa uzatishlar */
+function Links({ visible }: { visible: boolean }) {
+  const m = useMemo(
+    () => new THREE.ShaderMaterial({ vertexShader: fiberVert, fragmentShader: fiberFrag, uniforms: { uHeat: { value: null as THREE.Texture | null }, uScale: U.uScale, uWave: U.uWave, uDim: U.uDim }, transparent: true, depthWrite: false }),
+    []
+  );
   const pulses = useStore((s) => s.pulses);
+  useGraphVersion();
   // yangi agent→agent uzatishlar
   for (const p of pulses) {
     if (p.from === p.to || p.from === "core" || p.to === "core") continue;
     const k = [p.from, p.to].sort().join("|");
     if (!handoffs.has(k)) (handoffs.set(k, performance.now()), handoffVer++);
   }
-  const hv = handoffVer;
-  const geo = useMemo(() => {
-    const SEG = 10;
-    const pos: number[] = [];
-    const col: number[] = [];
-    const al: number[] = [];
-    const tt: number[] = [];
-    const a = new THREE.Vector3();
+  // faqat tuzilish o'zgarganda qayta quriladi (har hodisada emas)
+  const { geo, heat, index } = useMemo(() => {
     const now = Date.now();
-    const add = (A: THREE.Vector3, B: THREE.Vector3, c: THREE.Color, alpha: number, seed: number) => {
-      for (let i = 0; i < SEG; i++) {
-        for (const k of [i, i + 1]) {
-          arc(A, B, k / SEG, a);
-          pos.push(a.x, a.y, a.z);
-          col.push(c.r, c.g, c.b);
-          al.push(alpha);
-          tt.push(k / SEG + seed);
-        }
-      }
+    const list: LinkSpec[] = [];
+    const index = new Map<string, number>();
+    const deg = new Map<string, number>();
+    const add = (a: string, b: string, color: THREE.Color, w: number) => {
+      const A = nu.pos.get(a);
+      const B = nu.pos.get(b);
+      if (!A || !B || index.has(`${a}>${b}`) || index.has(`${b}>${a}`)) return;
+      index.set(`${a}>${b}`, list.length);
+      list.push({ key: `${a}>${b}`, a: A, b: B, color, w });
     };
-    const edges = [...graph.edges.values()].map((e) => ({ e, w: effWeight(e, now) })).sort((x, y) => y.w - x.w).slice(0, 3000);
-    const c = new THREE.Color();
-    for (const { e, w } of edges) {
-      if (!visibleAt(e.born_at)) continue;
-      const A = nu.pos.get(e.src);
-      const B = nu.pos.get(e.dst);
-      if (!A || !B) continue;
-      const ag = e.src.startsWith("agent:") && e.dst.startsWith("agent:");
-      c.set(ag ? "#ffc94d" : "#5fe8ff");
-      add(A, B, c, Math.min(0.55, 0.08 + Math.log10(1 + w) * 0.18) * (ag ? 1.4 : 1), (hash(e.src + e.dst) % 100) / 100);
-    }
-    c.set("#ffc94d");
+    const gold = new THREE.Color("#ffb638");
+    const base = new THREE.Color("#22e08a");
     for (const k of handoffs.keys()) {
       const [x, y] = k.split("|");
-      const A = nu.pos.get(`agent:${x}`);
-      const B = nu.pos.get(`agent:${y}`);
-      if (A && B) add(A, B, c, 0.5, (hash(k) % 100) / 100);
+      add(`agent:${x}`, `agent:${y}`, gold, 0.7);
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute("aCol", new THREE.Float32BufferAttribute(col, 3));
-    g.setAttribute("aA", new THREE.Float32BufferAttribute(al, 1));
-    g.setAttribute("aT", new THREE.Float32BufferAttribute(tt, 1));
-    return g;
-  }, [ver, hv]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => geo.dispose(), [geo]);
+    const edges = [...graph.edges.values()].map((e) => ({ e, w: effWeight(e, now) })).sort((x, y) => y.w - x.w);
+    for (const { e, w } of edges) {
+      if (!visibleAt(e.born_at)) continue;
+      deg.set(e.src, (deg.get(e.src) ?? 0) + 1);
+      deg.set(e.dst, (deg.get(e.dst) ?? 0) + 1);
+      if (list.length >= MAX_LINKS) continue;
+      const ag = (id: string) => id.startsWith("agent:");
+      // yadro ↔ agent aloqasi — bu kabelning o'zi, ustidan ikkinchi ip chizilmaydi
+      if ((e.src === "core" && ag(e.dst)) || (e.dst === "core" && ag(e.src))) continue;
+      const leaf = graph.nodes.get(ag(e.dst) || e.dst === "core" ? e.src : e.dst);
+      const col = ag(e.src) && ag(e.dst) ? gold : base.clone().lerp(new THREE.Color(leaf ? (TYPE_INFO[leaf.type]?.color ?? "#22e08a") : "#22e08a"), 0.35);
+      add(e.src, e.dst, col, Math.min(1, 0.12 + Math.log10(1 + w) * 0.5));
+    }
+    nu.hubs = new Set([...deg].filter(([id, n]) => n >= HUB_MIN && id !== "core" && !id.startsWith("agent:")).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([id]) => id));
+    return { geo: buildLinks(list), heat: makeHeat(list.length), index };
+  }, [graph.structure, graph.loaded, handoffVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => (geo.dispose(), heat.tex.dispose()), [geo, heat]);
   useEffect(() => () => m.dispose(), [m]);
-  return <lineSegments geometry={geo} material={m} visible={visible} frustumCulled={false} />;
+  useFrame(() => {
+    m.uniforms.uHeat.value = heat.tex;
+    const D = heat.data;
+    const now = performance.now();
+    const fid = focusId();
+    for (const [k, i] of index) {
+      const hot = graph.hotAt.get(k);
+      D[i * 4] = -9;
+      D[i * 4 + 1] = hot ? Math.exp(-(now - hot) / 5000) : 0;
+      D[i * 4 + 2] = !fid ? 1 : k.startsWith(fid + ">") || k.endsWith(">" + fid) ? 2 : 0;
+      D[i * 4 + 3] = 1;
+    }
+    if (nuGet().layers.oqim)
+      for (const r of runs) {
+        const f = index.get(`${r.a}>${r.b}`);
+        const i = f ?? index.get(`${r.b}>${r.a}`);
+        if (i === undefined) continue;
+        D[i * 4] = f !== undefined ? r.t : 1 - r.t;
+        D[i * 4 + 3] = (f !== undefined ? 1 : -1) * r.kind;
+        graph.hotAt.set(f !== undefined ? `${r.a}>${r.b}` : `${r.b}>${r.a}`, now);
+      }
+    heat.tex.needsUpdate = true;
+  });
+  return <mesh geometry={geo} material={m} visible={visible} frustumCulled={false} />;
 }
 
 /** Harakatlanuvchi energiya impulslari: graf yo'llari va agentlararo hodisalar */
@@ -486,7 +599,6 @@ function Sparks() {
   const v = useMemo(() => new THREE.Vector3(), []);
   const c = useMemo(() => new THREE.Color(), []);
   useFrame(() => {
-    const now = performance.now();
     const P = geo.attributes.position.array as Float32Array;
     const C = geo.attributes.aCol.array as Float32Array;
     const Z = geo.attributes.aSize.array as Float32Array;
@@ -494,7 +606,7 @@ function Sparks() {
     let n = 0;
     const put = (a: THREE.Vector3, b: THREE.Vector3, t: number, col: string, size: number, alpha: number) => {
       if (n >= MAX_SPARK) return;
-      arc(a, b, t, v);
+      linkPoint(a, b, t, v);
       c.set(col);
       P.set([v.x, v.y, v.z], n * 3);
       C.set([c.r, c.g, c.b], n * 3);
@@ -502,25 +614,12 @@ function Sparks() {
       A[n] = alpha;
       n++;
     };
-    // graf impulslari: yo'l bo'ylab har bo'g'in ~0.5 s
-    for (const p of graph.pulses) {
-      const hop = (now - p.t0) / 500;
-      const i = Math.floor(hop);
-      if (hop < 0 || i >= p.path.length - 1) continue;
-      const a = nu.pos.get(p.path[i]);
-      const b = nu.pos.get(p.path[i + 1]);
-      if (a && b) put(a, b, hop - i, p.kind === "error" ? "#ff5a6e" : "#bfffe9", 1.6, 1);
-    }
-    // agentlararo hodisalar (vazifa uzatish, javob …)
-    for (const p of getState().pulses) {
-      const t = (now - p.born) / 1600;
-      if (t < 0 || t > 1) continue;
-      const a = nu.pos.get(p.from === "core" ? "core" : `agent:${p.from}`);
-      const b = nu.pos.get(p.to === "core" ? "core" : `agent:${p.to}`);
+    for (const r of runs) {
+      const a = nu.pos.get(r.a);
+      const b = nu.pos.get(r.b);
       if (!a || !b) continue;
-      const col = p.status === "error" ? "#ff5a6e" : p.from !== "core" && p.to !== "core" ? "#ffd97a" : "#9ff7ff";
-      put(a, b, t, col, 2.6, 1);
-      put(a, b, Math.max(0, t - 0.04), col, 1.6, 0.5);
+      const col = r.kind === 3 ? "#ff5a6e" : r.kind === 2 ? "#ffd97a" : "#bfffd9";
+      put(a, b, r.t, col, r.event ? 4.5 : 3.6, 1);
     }
     A.fill(0, n);
     geo.setDrawRange(0, Math.max(n, 1));
