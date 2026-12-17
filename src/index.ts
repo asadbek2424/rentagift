@@ -11,7 +11,8 @@ process.on("warning", (w: Error & { code?: string }) => {
 import { Bot, InlineKeyboard, InputFile } from "grammy";
 import fs from "node:fs";
 import path from "node:path";
-import { migrate, kvGet, kvSet, pool } from "./db.js";
+import { migrate, kvGet, kvSet, pool, sql } from "./db.js";
+import { getAutonomy, initAutonomy, setAutonomy } from "./autonomy.js";
 import { memorySummary } from "./tools/memory.js";
 import { startReminderLoop } from "./tools/reminders.js";
 import { registerApprovalHandlers } from "./permissions.js";
@@ -78,6 +79,8 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 }
 
 await migrate();
+// AVTO REJIM: holat bazadan (standart — avto)
+await initAutonomy({ get: () => kvGet<string | null>("autonomy", null), set: (v) => kvSet("autonomy", v) });
 await migrateAuth();
 await migrateFiles();
 await migrateNotifyMode();
@@ -204,7 +207,7 @@ startPhone(core, bot, OWNER_ID);
 bot.command("start", (ctx) =>
   ctx.reply(
     "🧠 ARES tayyor.\n\nTopshiriq yozing — kerakli agentga taqsimlayman.\n\n" +
-      "/new — yangi suhbat\n/memory — umumiy xotira\n/stop — joriy ishni to'xtatish\n" +
+      "/new — yangi suhbat\n/memory — umumiy xotira\n/stop — hamma ishni to'xtatish\n/avto on|off — avto rejim\n/jurnal — avtomatik amallar\n" +
       "/jarvis — Telegram avto-javobchi holati\n/settings — javob qoidalari\n/report — kunlik hisobot\n/groups — guruhlar\n/summary — guruh xulosasi\n/dashboard — 3D ARES Universe"
   )
 );
@@ -291,7 +294,40 @@ bot.command("new", async (ctx) => {
 bot.command("memory", async (ctx) => ctx.reply("🗂 Shared Memory:\n\n" + (await memorySummary())));
 
 bot.command("stop", async (ctx) => {
-  await ctx.reply(core.stopCurrent() ? "⏹ To'xtatildi." : "Hozir ish yo'q.");
+  const n = core.stopAll();
+  audit("control", "AVTO: /stop — barcha ishlar to'xtatildi", { decision: `${n} ta ish` });
+  await ctx.reply(n ? `⏹ To'xtatildi: ${n} ta ish (ishlayotgan va navbatdagi).` : "Hozir ish yo'q.");
+});
+
+// AVTO REJIM: /avto on | off — ruxsat so'ralmasin (avto) yoki har xavfli amalda so'ralsin (sora)
+bot.command("avto", async (ctx) => {
+  const arg = String(ctx.match ?? "").trim().toLowerCase();
+  if (arg === "on" || arg === "off") {
+    const v = arg === "on" ? "avto" : "sora";
+    await setAutonomy(v);
+    audit("control", `Avto rejim: ${v === "avto" ? "yoqildi" : "o'chirildi"}`, { decision: v });
+    return ctx.reply(
+      v === "avto"
+        ? "🤖 AVTO REJIM yoqildi. Ruxsat so'ralmaydi: ARES o'zi qaror qiladi, xavfli amallarni o'zi rad etadi, oxirida hisobot beradi.\n/jurnal — oxirgi avtomatik amallar"
+        : "🔐 SO'RA rejimi: xavfli amallardan oldin Telegram'da ruxsat tugmasi keladi."
+    );
+  }
+  return ctx.reply(`Hozirgi rejim: ${getAutonomy() === "avto" ? "🤖 AVTO" : "🔐 SO'RA"}\n/avto on — ruxsat so'ramasin\n/avto off — har xavfli amalda so'rasin`);
+});
+
+// /jurnal — oxirgi 20 ta avtomatik amal (audit logdan)
+bot.command("jurnal", async (ctx) => {
+  const rows = await sql<{ at: Date; action: string; decision: string | null; detail: string | null }>(
+    `SELECT at, action, decision, detail FROM security_audit WHERE action LIKE 'AVTO%' ORDER BY id DESC LIMIT 20`
+  ).catch(() => []);
+  if (!rows.length) return ctx.reply("Jurnal bo'sh — hali avtomatik amal bo'lmagan.");
+  const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const icon = (d: string | null) => (d === "rad" ? "⛔" : "✅");
+  const lines = rows.map((r) => {
+    const t = new Date(r.at).toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+    return `${icon(r.decision)} <b>${t}</b> ${esc(r.action.replace(/^AVTO:\s*/, ""))}${r.detail ? `\n   <i>${esc(r.detail.slice(0, 160))}</i>` : ""}`;
+  });
+  await ctx.reply(`📒 <b>Oxirgi ${rows.length} ta avtomatik amal</b>\n\n${lines.join("\n")}`.slice(0, 4000), { parse_mode: "HTML" });
 });
 
 // Ovozli buyruq: "🎤 «...»" deb ko'rsatib, matn sifatida bajaramiz
@@ -433,7 +469,9 @@ await bot.api.setMyCommands([
   { command: "summary", description: "Guruh xulosasi" },
   { command: "memory", description: "Umumiy xotira" },
   { command: "new", description: "Yangi suhbat" },
-  { command: "stop", description: "To'xtatish" },
+  { command: "stop", description: "⏹ Hamma ishni to'xtatish" },
+  { command: "avto", description: "🤖 Avto rejim: on / off" },
+  { command: "jurnal", description: "📒 Oxirgi 20 ta avtomatik amal" },
   { command: "studio", description: "🎬 Stick War Video Studio" },
   { command: "stiker", description: "🎨 Animatsiyali stiker yasash" },
   { command: "emoji", description: "😀 Animatsiyali custom emoji" },

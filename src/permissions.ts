@@ -4,6 +4,7 @@ import { InlineKeyboard, type Bot } from "grammy";
 import fs from "node:fs";
 import path from "node:path";
 import { emitScene } from "./events.js";
+import { decideAuto, denyText, getAutonomy } from "./autonomy.js";
 
 /**
  * Shaxsiy agent (faqat egasi buyruq beradi) uchun ruxsatlar:
@@ -34,7 +35,7 @@ export const TAINT_TOOLS = new Set([
 ]);
 
 /** grantAll: egasi "Shu ish oxirigacha" bosgan — sessiya (bitta ish, qayta urinish bilan) tugaguncha amal qiladi */
-export type AgentSession = { tainted: boolean; allowedDomains: Set<string>; grantAll?: boolean };
+export type AgentSession = { tainted: boolean; allowedDomains: Set<string>; grantAll?: boolean; /** egasining shu ishdagi buyrug'i (to'lov qoidasi uchun) */ ownerText?: string };
 
 /** "Shu ish oxirigacha" ruxsati bo'lsa ham har safar so'raladigan buyruqlar */
 const RISKY_BASH: [RegExp, string][] = [
@@ -284,6 +285,7 @@ async function ask(
     pending.set(id, done);
     emitScene("pending_approval", "core");
     t = setTimeout(() => done("no"), TIMEOUT_MS);
+    if (signal.aborted) return done("no"); // allaqachon bekor qilingan — 5 daqiqa kutmaymiz
     signal.addEventListener("abort", () => done("no"), { once: true });
   });
 }
@@ -304,6 +306,17 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
   };
 
   return async (toolName, input, { signal }) => {
+    // ---- AVTO REJIM: egasidan HECH QACHON so'ralmaydi — kod o'zi qaror qiladi (autonomy.ts) ----
+    if (getAutonomy() === "avto") {
+      const d = decideAuto(toolName, input, { ws, tainted: session.tainted, ownerText: session.ownerText });
+      const what =
+        toolName === "Bash" ? String(input.command ?? "") : toolName === "WebFetch" ? String(input.url ?? "") : String(input.file_path ?? input.path ?? JSON.stringify(input)).slice(0, 300);
+      // faqat o'qish (workspace ichida) jurnalni to'ldirib yubormasin
+      if (!(d.allow && ["Read", "Glob", "Grep", "LS"].includes(toolName)))
+        audit("permission", `AVTO: ${toolName}`, { decision: d.allow ? "ruxsat" : "rad", detail: `${d.allow ? d.why : d.reason} | ${what}`.slice(0, 480) });
+      return d.allow ? { behavior: "allow" } : { behavior: "deny", message: denyText(d.reason) };
+    }
+
     // ---- Fayl tool'lari ----
     if (FILE_TOOLS.has(toolName)) {
       const paths = filePaths(toolName, input, ws);

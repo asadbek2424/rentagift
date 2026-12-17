@@ -9,7 +9,8 @@
     "build:web": "npm --prefix dashboard run build",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "tg:login": "tsx scripts/tg-login.ts"
+    "tg:login": "tsx scripts/tg-login.ts",
+    "test": "node --import tsx --test --test-force-exit test/*.test.ts"
   },
   "license": "ISC",
   "dependencies": {
