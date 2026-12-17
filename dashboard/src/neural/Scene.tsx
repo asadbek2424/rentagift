@@ -204,7 +204,8 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
           continue;
         }
         if (!isAgent && d > 45 && !near?.has(id) && !nu.hubs.has(id)) continue;
-        if (isAgent && d > 520) continue;
+        if (isAgent && d > 900) continue;
+        if (!isAgent && d > 480) continue;
         cands.push({ id, d: near?.has(id) ? d * 0.01 : isAgent ? d * 0.25 : d });
       }
       cands.sort((a, b) => (a.id === "core" ? -1 : b.id === "core" ? 1 : a.d - b.d));
@@ -629,12 +630,49 @@ function Sparks() {
 }
 
 /** Kamera: drag — aylantirish, scroll/pinch — yaqinlashish (kursor tomon), o'ng tugma/ikki barmoq — siljitish */
+const tmpV = new THREE.Vector3();
+/** Ekranning shu nuqtasi atrofida (90px) real tugun bormi */
+function nodeNear(x: number, y: number, r: DOMRect) {
+  if (!nu.camera) return false;
+  for (const p of nu.pos.values()) {
+    tmpV.copy(p).project(nu.camera);
+    if (tmpV.z < 1 && Math.hypot(r.left + (tmpV.x * 0.5 + 0.5) * r.width - x, r.top + (-tmpV.y * 0.5 + 0.5) * r.height - y) < 90) return true;
+  }
+  return false;
+}
+
+/** Olam chegarasi: kamera nishoni bundan tashqariga chiqmaydi */
+const WORLD = new THREE.Box3(new THREE.Vector3(-260, -260, -260), new THREE.Vector3(260, 260, 260));
 export function Camera() {
   const ref = useRef<CameraControls>(null);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    // Yaqinlashish — kursor tomonga va nuqta ichidan o'tib ketadi; uzoqlashish — doim ARES markaziga qaytadi.
+    // (ikkalasida infinityDolly yoqiq tursa, uzoqlashganda nishonning o'zi olamdan uchib ketadi)
+    const box = gl.domElement.parentElement;
+    if (!box) return;
+    const t = new THREE.Vector3();
+    const onWheel = (e: WheelEvent) => {
+      const c = ref.current;
+      if (!c) return;
+      const zoomIn = e.deltaY < 0;
+      // kursor yonida tugun bo'lsagina o'sha tomonga; bo'sh joyda — joriy nishonga (bo'shliqqa uchib ketmaydi)
+      const aim = zoomIn && nodeNear(e.clientX, e.clientY, box.getBoundingClientRect());
+      c.infinityDolly = aim;
+      c.dollyToCursor = aim;
+      if (!zoomIn && c.distance > 60) {
+        c.getTarget(t).multiplyScalar(0.8);
+        void c.moveTo(t.x, t.y, t.z, true);
+      }
+    };
+    box.addEventListener("wheel", onWheel, { capture: true, passive: true });
+    return () => box.removeEventListener("wheel", onWheel, { capture: true });
+  }, [gl]);
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
     nu.controls = c;
+    c.setBoundary(WORLD);
     // kirish: uzoqdan olamga suzib kelish
     c.setLookAt(0, 160, 720, 0, 0, 0, false);
     c.setLookAt(HOME.pos.x, HOME.pos.y, HOME.pos.z, 0, 0, 0, true);
@@ -642,5 +680,5 @@ export function Camera() {
       if (nu.controls === c) nu.controls = null;
     };
   }, []);
-  return <CameraControls ref={ref} makeDefault minDistance={1.2} maxDistance={900} smoothTime={0.55} draggingSmoothTime={0.18} dollyToCursor infinityDolly dollySpeed={0.6} />;
+  return <CameraControls ref={ref} makeDefault minDistance={1.2} maxDistance={720} smoothTime={0.55} draggingSmoothTime={0.18} dollyToCursor dollySpeed={0.6} />;
 }
