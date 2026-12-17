@@ -142,6 +142,16 @@ const QUIET_TOOL = /__(memory_(search|recall|list|get)|.*_(status|list|overview|
 /** Tool allowedTools ro'yxatida bormi (ruxsat so'ralmay bajariladi — canUseTool'ga kelmaydi) */
 const preApprovedTool = (name: string, allowed: string[]) => allowed.some((a) => (a.endsWith("*") ? name.startsWith(a.slice(0, -1)) : name === a));
 
+/** TEZ YO'LAK: oddiy, bir marta qidirib javob beriladigan savol (kurs, narx, ob-havo, yangilik, qisqa fakt).
+ * Murakkab, ko'p qadamli yoki ish talab qiladigan topshiriqlar bunga kirmaydi — ular to'liq yo'ldan ketadi. */
+const FAST_BLOCK = /(jadval|fayl|hujjat|slayd|taqqos|ro['`‘’]?yxat|yubor|post\b|deploy|\bkod\b|rasm|video|o['`‘’]?chir|to['`‘’]?la|xarid|kompyuter|noutbuk|telefonim|telegram|guruh|kanal|stiker|workflow|eslatma|budilnik|\bword\b|excel|powerpoint|\boch\b|ochib|yozib ber|\bqo['`‘’]?sh\b|loyiha|github|repo|yoz(di|gan|ib)\b|mijoz|\bxabar|inbox|kontakt|yozishma|vazifa|hisobot|wordda|pochta|email|mail)/i;
+const FAST_LOOK = /(kurs|narx|qancha|ob[ -]?havo|weather|price|\brate\b|yangilik|news|\bkim\b|qachon|nech(a|ta|chi)|eng (yangi|so['`‘’]?nggi|arzon|qimmat)|poytaxt|ma['`‘’]?nosi|kurslar)/i;
+export function isFastLookup(p: string): boolean {
+  const t = p.trim();
+  if (t.length > 170 || /\n/.test(t) || FAST_BLOCK.test(t)) return false;
+  return FAST_LOOK.test(t) || (/\?\s*$/.test(t) && t.split(/\s+/).length <= 14);
+}
+
 export function createCore(bot: Bot, workspace: string) {
   let chain = Promise.resolve();
   let seq = 0;
@@ -150,7 +160,77 @@ export function createCore(bot: Bot, workspace: string) {
   let running = 0;
   let queued = 0;
 
+  /** Oddiy savol: bitta qidiruv bilan darhol javob (reja, subagent, tekshiruv yo'q — tez). */
+  async function runFast(prompt: string, sink: CoreSink, abort: AbortController): Promise<void> {
+    const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
+    const coreTask = await beginTask("core", "command", prompt);
+    const flowId = `cmd:${coreTask}`;
+    const origin: AgentId = sink.source === "telegram" ? "telegram" : "core";
+    void emitEvent("task", origin, "core", prompt, undefined, undefined, { taskId: coreTask, flowId, status: "running", size: Buffer.byteLength(prompt) });
+    emitScene("ai_thinking", "core", { active: true });
+    await sink.onStart?.({ taskId: coreTask, flowId });
+    let finalText = "";
+    let segment = -1;
+    let failed: string | null = null;
+    try {
+      const session = await sink.getSession();
+      const ctx = await sink.context?.(!!session);
+      if (ctx?.tainted) agentSession.tainted = true;
+      const q = query({
+        prompt: ctx?.text ? `${ctx.text}\n\n[EGASINING HOZIRGI SAVOLI]\n${prompt}` : prompt,
+        options: {
+          cwd: workspace,
+          env: agentEnv(),
+          resume: session ?? undefined,
+          abortController: abort,
+          includePartialMessages: !!sink.onText,
+          systemPrompt:
+            `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu ODDIY savol: tez va to'g'ri javob ber.\n` +
+            `Joriy/o'zgaruvchan ma'lumot (kurs, narx, ob-havo, yangilik, "hozir/bugun/eng yangi") kerak bo'lsa — WebSearch bilan BIR marta qidir, kerak bo'lsa WebFetch bilan bitta sahifani o'q, keyin javob ber. Ko'pi bilan 2 qidiruv.\n` +
+            `Javobni o'zbekcha, qisqa va aniq yoz; manbani ayt. Jadval kerak bo'lsa oddiy markdown jadval (| a | b |) ishlat. Reja tuzma, boshqa agentlarga topshirma — o'zing javob ber.` +
+            (sink.extraSystem ? `\n\n${sink.extraSystem}` : "") +
+            `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).`,
+          allowedTools: ["WebSearch"],
+          canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession),
+          settingSources: [],
+          maxTurns: 8,
+          effort: (process.env.ARES_FAST_EFFORT as any) || "low",
+          ...(process.env.ARES_MODEL ? { model: process.env.ARES_MODEL } : {}),
+        },
+      });
+      for await (const msg of q) {
+        if (msg.type === "stream_event") {
+          const ev: any = msg.event;
+          if (ev.type === "content_block_start" && ev.content_block?.type === "text") segment++;
+          if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") sink.onText?.(ev.delta.text, segment);
+        }
+        if (msg.type === "assistant") for (const b of (msg.message.content as any[])) if (b.type === "text") finalText = b.text;
+        if (msg.type === "result") {
+          void recordUsage({ source: "agent", via: "pro", input: (msg as any).usage?.input_tokens, output: (msg as any).usage?.output_tokens, costUsd: (msg as any).total_cost_usd ?? null });
+          await sink.saveSession(msg.session_id);
+          if (msg.subtype !== "success") (failed = msg.subtype), (finalText = finalText || `⚠️ Xatolik: ${msg.subtype}`);
+          else finalText = msg.result || finalText;
+        }
+      }
+      void emitEvent("result", "core", origin, finalText || "(bo'sh)", undefined, undefined, { taskId: coreTask, flowId, status: failed ? "error" : "ok", size: Buffer.byteLength(finalText) });
+      await sink.onFinal(finalText || "(bo'sh javob)", !failed);
+      if (!failed && finalText && !sink.noMemory)
+        void autoMemory({ prompt, answer: finalText, source: sink.source === "telegram" ? "telegram" : "chat", flowId }).then((items) => (items.length ? sink.onMemory?.(items) : undefined)).catch(() => {});
+    } catch (err: any) {
+      const msg = String(err?.message ?? err);
+      if (abort.signal.aborted) return void (await sink.onError(timedOutFast ? "Vaqt tugadi" : "To'xtatildi", "aborted").catch(() => {}));
+      if (/no conversation found|session/i.test(msg)) { await sink.saveSession(null); return run(prompt, sink, abort, true); } // sessiya eskirgan — to'liq yo'lda qayta
+      console.error(err); void logError("agent", err); failed = msg; await sink.onError(msg, "error");
+    } finally {
+      await endTask(coreTask, !failed, failed ?? undefined);
+      emitScene("ai_thinking", "core", { active: false });
+    }
+  }
+  let timedOutFast = false;
+
   async function run(prompt: string, sink: CoreSink, abort: AbortController, retried = false): Promise<void> {
+    // TEZ YO'LAK: oddiy savolga darhol javob (faqat birinchi urinishda, Word/kompyuter ishi bo'lmasa)
+    if (!retried && isFastLookup(prompt) && !wantsPcWork(prompt) && !wantsWordOnPc(prompt)) return runFast(prompt, sink, abort);
     const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
     const announced = new Set<string>();
     const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
