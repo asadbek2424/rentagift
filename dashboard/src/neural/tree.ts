@@ -170,9 +170,10 @@ export function buildTree(depth: number, cableLvls = 4, seed = 7): Tree {
         const angle = (lvl === 0 ? 0.35 : 0.45) + rand() * 0.55;
         const axis = perp(dir);
         const nd = dir.clone().applyAxisAngle(axis, angle);
-        // markazdan uzoqlashishga moyil (olam kengayadi, o'ziga qaytib kelmaydi)
+        // markazdan uzoqlashish + vertikal tortishish (tepa — shox-shabba to'ladi, pasti — ildiz)
         tmp.copy(at).normalize();
-        nd.multiplyScalar(0.75).addScaledVector(tmp, 0.25).normalize();
+        const up = at.y > -3 ? 0.24 : -0.32;
+        nd.multiplyScalar(0.7).addScaledVector(tmp, 0.18).add(new THREE.Vector3(0, up, 0)).normalize();
         const [s, n] = branch(at, nd, (lvl === 0 ? BASE_LEN : len) * (0.55 + rand() * 0.15), lvl + 1, paths[idx], trunk);
         sum.add(s);
         cnt += n;
@@ -191,14 +192,26 @@ export function buildTree(depth: number, cableLvls = 4, seed = 7): Tree {
     return [sum, cnt];
   }
 
-  // asosiy shoxlar: Fibonacci shar bo'yicha (+ kichik tasodif) — yulduzsimon olam
+  // DARAXT: ko'pchilik trunk tepaga ochiladi (shox-shabba), oxirgi bir nechtasi pastga (ildiz).
+  // Uzoqdan daraxt siluetiga o'xshaydi; yaqinlashganda — chaqmoqsimon tolalar.
+  const ROOTS = 4;
   for (let i = 0; i < TRUNKS; i++) {
-    const y = 1 - (2 * (i + 0.5)) / TRUNKS;
-    const r = Math.sqrt(1 - y * y);
-    const th = i * Math.PI * (3 - Math.sqrt(5));
-    const d = new THREE.Vector3(Math.cos(th) * r, y * 0.85, Math.sin(th) * r).add(new THREE.Vector3((rand() - 0.5) * 0.3, (rand() - 0.5) * 0.3, (rand() - 0.5) * 0.3)).normalize();
-    const start = d.clone().multiplyScalar(3);
-    const len = BASE_LEN * (1.3 + rand() * 0.4); // agentlar yadrodan uzoqroq: nomlar tiqilmaydi
+    const root = i >= TRUNKS - ROOTS;
+    const th = i * 2.3999632 + 0.6; // oltin burchak, aylana bo'ylab tekis
+    let d: THREE.Vector3;
+    if (root) {
+      const k = (i - (TRUNKS - ROOTS)) / ROOTS;
+      const a = k * Math.PI * 2 + 0.5;
+      d = new THREE.Vector3(Math.cos(a) * 0.8, -0.9 - rand() * 0.2, Math.sin(a) * 0.8);
+    } else {
+      const c = (i + 0.5) / (TRUNKS - ROOTS); // 0..1 pastdan tepaga
+      const y = 0.15 + 1.05 * Math.pow(c, 0.62);
+      const spread = Math.sqrt(Math.max(0.03, 1 - Math.min(1, y * 0.7) ** 2)) * (0.75 + 0.5 * (1 - c));
+      d = new THREE.Vector3(Math.cos(th) * spread, y, Math.sin(th) * spread);
+    }
+    d.add(new THREE.Vector3((rand() - 0.5) * 0.3, (rand() - 0.5) * 0.18, (rand() - 0.5) * 0.3)).normalize();
+    const start = new THREE.Vector3(d.x * 3, -4 + d.y * 3, d.z * 3); // tana pastdan ko'tariladi
+    const len = BASE_LEN * (root ? 0.7 + rand() * 0.2 : 1.25 + rand() * 0.5);
     trunkDir.push(d);
     // trunk uchi (agent joyi) — egri chiziq uchiga yaqin (taxminan); aniq nuqta junction'dan olinadi
     const before = J.a.position?.length ?? 0;

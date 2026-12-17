@@ -61,7 +61,7 @@ export const nu = {
   hubs: new Set<string>(),
 };
 
-export const HOME = { pos: new THREE.Vector3(0, 70, 330), target: new THREE.Vector3(0, 0, 0) };
+export const HOME = { pos: new THREE.Vector3(0, 46, 370), target: new THREE.Vector3(0, 30, 0) };
 
 export function goHome() {
   nu.controls?.setLookAt(HOME.pos.x, HOME.pos.y, HOME.pos.z, 0, 0, 0, true);
