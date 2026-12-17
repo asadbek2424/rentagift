@@ -17,6 +17,7 @@ import { CommandCenter, useCommandRoute } from "./ui/command/CommandCenter";
 import { Workflows, useWorkflowsRoute } from "./ui/workflows/Workflows";
 import { EventCard, LinkCard } from "./ui/Neural";
 import { useStore } from "./lib/store";
+import { NeuralUniverse, useNeuralRoute } from "./neural/NeuralUniverse";
 import { useAres } from "./lib/useAres";
 import { setState } from "./lib/store";
 import "./styles.css";
@@ -27,10 +28,12 @@ function App() {
   useStickersRoute();
   useCommandRoute();
   useWorkflowsRoute();
+  useNeuralRoute();
   const stickersOpen = useStore((s) => s.stickersOpen);
   const studio = useStore((s) => s.studio);
   const command = useStore((s) => s.command);
   const workflows = useStore((s) => s.workflows);
+  const neuralOpen = useStore((s) => s.neuralOpen);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setState({ selected: null, drawer: null, selectedNode: null, selectedEvent: null, selectedLink: null });
     window.addEventListener("keydown", onKey);
@@ -69,6 +72,7 @@ function App() {
       {!locked && stickersOpen && <Stickers />}
       {!locked && command && <CommandCenter />}
       {!locked && workflows && <Workflows />}
+      {!locked && neuralOpen && <NeuralUniverse />}
     </>
   );
 }

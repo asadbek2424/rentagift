@@ -249,6 +249,8 @@ type State = {
   studioTick: number;
   /** Sticker Studio sahifasi (#stickers) */
   stickersOpen: boolean;
+  /** ARES Neural Universe (#neural) — to'liq ekran WebGL neyron tarmoq olami */
+  neuralOpen: boolean;
   /** ARES Command Center sahifasi (#command) — to'liq ekran 2D boshqaruv markazi */
   command: boolean;
   /** ARES Workflows sahifasi (#workflows) — avtomatlashtirish: trigger → agentlar → hisobot */
@@ -306,6 +308,7 @@ let state: State = {
   studioLive: {},
   studioTick: 0,
   stickersOpen: false,
+  neuralOpen: location.hash.startsWith("#neural"),
   command: location.hash.startsWith("#command"),
   workflows: location.hash.startsWith("#workflows"),
   stickerLive: {},

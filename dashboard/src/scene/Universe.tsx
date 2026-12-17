@@ -157,10 +157,13 @@ function FpsMeter() {
 
 export function Universe() {
   const low = useStore((s) => s.quality === "low");
+  // Neural Universe ochiq — asosiy sahna to'xtaydi (GPU ikki marta ishlamasin)
+  const paused = useStore((s) => s.neuralOpen);
   const aspect = typeof window === "undefined" ? 1.6 : window.innerWidth / window.innerHeight;
   return (
     <Canvas
       key={low ? "low" : "high"}
+      frameloop={paused ? "never" : "always"}
       dpr={low ? [1, 1.25] : [1, 2]}
       camera={{ position: [0, 0, homeDistance(aspect)], fov: FOV, near: 0.1, far: 300 }}
       gl={{ antialias: !low, powerPreference: "high-performance" }}

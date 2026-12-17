@@ -48,6 +48,10 @@ export function Header() {
           {LINK_LABEL[link]}
         </span>
         <ControlBar>
+          <button className="tab neural-tab" onClick={() => (location.hash = "#neural")} title="ARES Neural Universe — interaktiv neyron tarmoq olami">
+            <Icon path={IC.brain} size={18} />
+            Neural
+          </button>
           <button className="tab command-tab" onClick={() => (location.hash = "#command")} title="ARES Command Center">
             <Icon path="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" size={18} />
             Command

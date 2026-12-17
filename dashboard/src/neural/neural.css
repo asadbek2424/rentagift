@@ -1,0 +1,540 @@
+/* ARES Neural Universe — 4-rasm uslubi: qora-ko'k fon, yashil/moviy shisha panellar */
+.nu-root {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: #03060d;
+  color: #d9fbe9;
+  font-family: inherit;
+  overflow: hidden;
+  --g: #3dff8e;
+  --c: #3ab8ff;
+  --line: rgba(61, 255, 142, 0.22);
+  --glass: rgba(6, 18, 22, 0.62);
+}
+.nu-canvas {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.nu-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.nu-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 10px 0 0 10px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: rgba(190, 240, 255, 0.78);
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+  will-change: transform;
+}
+.nu-label.agent {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #c9ffe0;
+  text-shadow: 0 0 8px rgba(61, 255, 142, 0.55), 0 0 3px #000;
+}
+
+.nu-panel {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 0 24px rgba(61, 255, 142, 0.06), inset 0 0 18px rgba(61, 255, 142, 0.04);
+  padding: 12px 14px;
+}
+.nu-panel h4 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--g);
+  letter-spacing: 0.04em;
+}
+.nu-muted {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: rgba(200, 230, 220, 0.55);
+}
+
+/* tepa */
+.nu-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+  pointer-events: none;
+}
+.nu-top > * {
+  pointer-events: auto;
+}
+.nu-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--g);
+  filter: drop-shadow(0 0 8px rgba(61, 255, 142, 0.6));
+}
+.nu-logo b {
+  display: block;
+  font-size: 17px;
+  letter-spacing: 0.18em;
+  color: #eafff3;
+}
+.nu-logo span {
+  font-size: 11px;
+  color: rgba(200, 255, 225, 0.7);
+  letter-spacing: 0.08em;
+}
+.nu-tabs {
+  margin: 0 auto;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(10px);
+}
+.nu-tabs button {
+  background: none;
+  border: 0;
+  color: rgba(210, 240, 230, 0.7);
+  padding: 7px 18px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.nu-tabs button.on {
+  color: #04130b;
+  background: linear-gradient(90deg, #3dff8e, #22e0c8);
+  box-shadow: 0 0 16px rgba(61, 255, 142, 0.45);
+}
+.nu-top-r {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.nu-ico {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  color: #cfeee0;
+  cursor: pointer;
+}
+.nu-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  color: rgba(200, 240, 225, 0.7);
+}
+.nu-search input {
+  width: 170px;
+  background: none;
+  border: 0;
+  outline: 0;
+  color: #e6fff2;
+  font: inherit;
+  font-size: 13px;
+}
+.nu-search ul {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  left: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: rgba(5, 16, 20, 0.95);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.nu-search li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.nu-search li:hover {
+  background: rgba(61, 255, 142, 0.1);
+}
+.nu-search li em {
+  font-style: normal;
+  font-size: 11px;
+  color: rgba(160, 220, 200, 0.6);
+}
+
+/* chap ikonka paneli */
+.nu-side {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(10px);
+}
+.nu-side button {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: none;
+  color: rgba(200, 235, 220, 0.7);
+  cursor: pointer;
+}
+.nu-side button:hover {
+  color: #eafff3;
+  background: rgba(61, 255, 142, 0.08);
+}
+.nu-side button.on {
+  color: var(--g);
+  border-color: rgba(61, 255, 142, 0.35);
+  background: rgba(61, 255, 142, 0.1);
+  box-shadow: 0 0 12px rgba(61, 255, 142, 0.2);
+}
+.nu-q {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  font-style: normal;
+  font-size: 8px;
+  color: rgba(200, 255, 225, 0.6);
+}
+
+/* o'ng: holatlar */
+.nu-status {
+  position: absolute;
+  right: 16px;
+  top: 76px;
+  width: 210px;
+}
+.nu-st {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+.nu-st i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: 0 0 10px currentColor;
+}
+.nu-st span {
+  flex: 1;
+}
+.nu-st b {
+  font-variant-numeric: tabular-nums;
+  color: #eafff3;
+}
+
+/* elementlar (qatlamlar) */
+.nu-elements {
+  position: absolute;
+  right: 16px;
+  top: 292px;
+  width: 210px;
+}
+.nu-elements > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.nu-elements button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.02);
+  color: rgba(200, 225, 215, 0.45);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.nu-elements button.on {
+  color: #dffbee;
+  border-color: rgba(61, 255, 142, 0.25);
+}
+.nu-elements i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  opacity: 0.35;
+}
+.nu-elements button.on i {
+  opacity: 1;
+}
+.el-node i {
+  background: radial-gradient(circle, #fff 0 20%, #3dff8e 40%, transparent 70%);
+}
+.el-line i {
+  border-radius: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #3ab8ff, transparent);
+}
+.el-flow i {
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, transparent, #ffd97a, #fff);
+  box-shadow: 0 0 6px #ffd97a;
+}
+.el-fog i {
+  background: radial-gradient(circle, rgba(58, 184, 255, 0.7), transparent 70%);
+}
+.el-dust i {
+  background: radial-gradient(circle, #9ff7ff 0 12%, transparent 16%) 2px 3px / 6px 6px;
+}
+.el-core i {
+  background: radial-gradient(circle, #fff 0 22%, #ffe28a 40%, rgba(61, 255, 142, 0.4) 60%, transparent 72%);
+}
+
+/* pastki qator */
+.nu-bottom {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  pointer-events: none;
+}
+.nu-bottom > * {
+  pointer-events: auto;
+}
+.nu-hints {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+}
+.nu-hints span,
+.nu-hints button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #d4f5e6;
+}
+.nu-hints em {
+  font-style: normal;
+  font-size: 10.5px;
+  color: rgba(160, 220, 200, 0.55);
+}
+.nu-hints svg {
+  color: var(--g);
+}
+.nu-hints button {
+  background: rgba(61, 255, 142, 0.08);
+  border: 1px solid rgba(61, 255, 142, 0.3);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.nu-stages {
+  margin: 0 auto;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+}
+.nu-stages span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: rgba(200, 230, 220, 0.5);
+  transition: color 0.4s;
+}
+.nu-stages span.on {
+  color: #04130b;
+}
+.nu-stages span.on::before {
+  content: "";
+}
+.nu-stages span.on {
+  background: linear-gradient(90deg, #3dff8e, #3ab8ff);
+  padding: 4px 12px;
+  border-radius: 999px;
+  box-shadow: 0 0 14px rgba(61, 255, 142, 0.45);
+}
+.nu-stages i {
+  font-style: normal;
+  color: rgba(61, 255, 142, 0.6);
+}
+.nu-stages span.on i {
+  display: none;
+}
+.nu-dyn > div {
+  display: flex;
+  gap: 16px;
+}
+.nu-dyn span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 56px;
+  font-size: 11px;
+  color: rgba(200, 230, 220, 0.6);
+}
+.nu-dyn svg {
+  color: var(--c);
+}
+.nu-dyn b {
+  font-size: 15px;
+  color: #eafff3;
+  font-variant-numeric: tabular-nums;
+}
+
+/* tugun kartasi */
+.nu-card {
+  position: absolute;
+  left: 80px;
+  top: 80px;
+  width: 250px;
+}
+.nu-card em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--c);
+  letter-spacing: 0.06em;
+}
+.nu-card h3 {
+  margin: 2px 0 4px;
+  font-size: 16px;
+  color: #f0fff6;
+}
+.nu-card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+.nu-card dt {
+  color: rgba(200, 230, 220, 0.55);
+}
+.nu-card dd {
+  margin: 0;
+  text-align: right;
+}
+.nu-x {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: none;
+  border: 0;
+  color: rgba(220, 240, 230, 0.6);
+  cursor: pointer;
+}
+.nu-fly {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  justify-content: center;
+  padding: 7px;
+  border-radius: 9px;
+  border: 1px solid rgba(61, 255, 142, 0.35);
+  background: rgba(61, 255, 142, 0.1);
+  color: #dfffee;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.nu-demo {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  color: #ffc94d;
+  opacity: 0.8;
+}
+
+/* mobil */
+@media (max-width: 900px) {
+  .nu-top {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px;
+  }
+  .nu-tabs {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .nu-tabs button {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .nu-search input {
+    width: 110px;
+  }
+  .nu-side {
+    left: 8px;
+    padding: 5px;
+  }
+  .nu-side button {
+    width: 34px;
+    height: 34px;
+  }
+  .nu-stages {
+    font-size: 10px;
+  }
+  .nu-stages span:not(.on) {
+    display: none;
+  }
+  .nu-card {
+    left: 56px;
+    right: 10px;
+    top: auto;
+    bottom: 60px;
+    width: auto;
+  }
+}
