@@ -113,7 +113,7 @@ export function createPcServer(workspace: string) {
       ),
       tool(
         "pc_send_file",
-        "ARES workspace'idagi tayyor faylni (siz yasagan .pptx, .docx, .xlsx, PDF, rasm…) egasining kompyuteriga yuborish: Yuklanmalar\\\\ARES papkasiga tushadi va " +
+        "ARES workspace'idagi tayyor faylni (siz yasagan .pptx, .docx, .xlsx, PDF, rasm…) egasining kompyuteriga yuborish: Hujjatlar\\\\AI ishlar papkasiga tushadi va " +
           "open=true bo'lsa o'zi ochiladi (PowerPoint/Word'da). Taqdimot yoki hujjat yasab, kompyuterda ochib berish uchun shuni ishlat.",
         { path: z.string().min(1).max(500), open: z.boolean().optional(), device: DEV },
         async ({ path, open, device }) => {

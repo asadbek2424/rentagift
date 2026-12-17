@@ -50,7 +50,7 @@ export async function pcInfoCmd(device?: string | null): Promise<Record<string, 
   return pcCommand("info", {}, 10_000, device);
 }
 
-/** ARES serveridagi faylni kompyuterga yuborish (Yuklanmalar\ARES) va ochish */
+/** ARES serveridagi faylni kompyuterga yuborish (Hujjatlar\AI ishlar) va ochish */
 export async function pcSendFile(file: string, open = true, device?: string | null): Promise<{ path: string; device: string }> {
   const abs = path.resolve(file);
   if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) throw new Error(`Fayl topilmadi: ${file}`);

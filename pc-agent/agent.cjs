@@ -25,7 +25,7 @@ const readline = require("node:readline");
 const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 
-const VERSION = "1.7.1";
+const VERSION = "1.7.2";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -1995,7 +1995,9 @@ const actions = {
     const r = await fetch(conf.server + url, { headers: { authorization: `Bearer ${conf.token}` } });
     if (!r.ok) throw new Error(`Yuklab bo'lmadi (${r.status})`);
     const buf = Buffer.from(await r.arrayBuffer());
-    const dir = path.join(HOME, "Downloads", "ARES");
+    // ARES yasagan fayllar — «Hujjatlar\AI ishlar» (egasining tanlovi). Mavjud fayl hech qachon ustidan yozilmaydi.
+    const docs = (await knownFolder("documents").catch(() => null)) || path.join(HOME, "Documents");
+    const dir = path.join(docs, "AI ishlar");
     fs.mkdirSync(dir, { recursive: true });
     let dst = path.join(dir, safe);
     for (let i = 1; fs.existsSync(dst) && i < 100; i++) {

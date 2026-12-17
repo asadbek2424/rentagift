@@ -529,6 +529,23 @@ export function createCore(bot: Bot, workspace: string) {
         const d = await files.autoDeliver();
         if (d.sent.length) void emitEvent("notify", "core", origin, `📎 Fayl yuborildi: ${d.sent.join(", ")}`, undefined, undefined, { taskId: coreTask, flowId });
         if (d.failed.length) await sink.onNotice?.(`⚠️ Fayl yuborilmadi: ${d.failed.join("; ")}`);
+        // Egasining doimiy ruxsati: yangi fayllar kompyuterdagi «Hujjatlar\AI ishlar» papkasiga ham saqlanadi (ochilmaydi).
+        // "kompyuterimda och" so'ralgan bo'lsa — pastda ochib beriladi, bu yerda takror yubormaymiz.
+        if (!failedMsg && !wantsOpenOnPc(prompt) && pcTargetName(null)) {
+          const fresh = files
+            .newFiles()
+            .filter((f) => !pc.sentToPc.has(f.abs) && OPENABLE.test(f.name))
+            .slice(0, 5);
+          for (const f of fresh) {
+            try {
+              await pcSendFile(f.abs, false, null);
+              pc.sentToPc.add(f.abs);
+            } catch (e: any) {
+              logError("files", e);
+            }
+          }
+          if (fresh.length) await sink.onNotice?.(`💻 Kompyuterga saqlandi (Hujjatlar\\AI ishlar): ${fresh.map((f) => f.name).join(", ")}`);
+        }
         // "kompyuterimda och" so'ralgan, lekin model pc_send_file chaqirmagan — yangi hujjatni kompyuterga o'zimiz yuborib ochamiz
         if (!failedMsg && wantsOpenOnPc(prompt)) {
           const docs = files

@@ -137,6 +137,63 @@ export function isSafeDownload(cmd: string, ws: string): boolean {
   return downloads > 0;
 }
 
+/**
+ * Egasining doimiy ruxsati (2026-12-18): qidirish, sayt o'qish, slayd/hujjat/jadval/matn tayyorlash, rasm yuklab qo'yish,
+ * yangi fayllarni saqlab yuborish — SO'RAMASDAN. Shuning uchun workspace ichidagi "ish" buyruqlari (python/node skripti,
+ * LibreOffice konvertatsiya, ffmpeg, papka yaratish, nusxalash) avtomatik bajariladi.
+ * So'raladigan (bu yerga kirmaydi): o'chirish (rm), dastur o'rnatish (pip/npm/apt), tarmoqqa yuborish, maxfiy fayllar, workspace tashqarisi.
+ */
+const WORK_CMDS = new Set(["python3", "python", "node", "soffice", "libreoffice", "ffmpeg", "ffprobe", "pdftoppm", "mkdir", "cp", "touch", "cd", "zip", "unzip"]);
+const DANGEROUS_CODE =
+  /\b(os\.(remove|unlink|rmdir|removedirs|system|popen|exec\w*|spawn\w*|environ|getenv)|shutil\.(rmtree|move)|subprocess|socket|requests|urllib|http\.client|httpx|aiohttp|smtplib|ftplib|paramiko|ctypes|child_process|unlinkSync|rmSync|rmdirSync|fs\.rm\b|process\.env|require\(["']https?["']\)|fetch\(|pip\b|\.unlink\(|\.rmdir\(|send2trash)/;
+export function isWorkspaceWork(cmd: string, ws: string): boolean {
+  if (riskyReason(cmd)) return false;
+  if (/[`<>]|\$\(|\$\{/.test(cmd.replace(/2>&1|2>\/dev\/null|>\s*\/dev\/null/g, ""))) return false;
+  let work = 0;
+  for (const seg of cmd.split(/\|\||&&|;|\|/).map((x) => x.trim()).filter(Boolean)) {
+    const parts = seg.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+    const args = parts.map((a) => a.replace(/^['"]|['"]$/g, ""));
+    const bin = args[0] ?? "";
+    if (!WORK_CMDS.has(bin)) {
+      if (isReadOnly(seg, ws)) continue;
+      return false;
+    }
+    // dastur o'rnatish — so'raladi
+    if ((bin === "python3" || bin === "python") && args.some((a) => a === "pip" || a === "ensurepip")) return false;
+    if (bin === "node" && args.some((a) => /^(-e|--eval|-p|--print)$/.test(a))) return false; // ichki kod — tekshirib bo'lmaydi
+    // python/node: ichki kod (-c) yoki skript fayli o'qib tekshiriladi — o'chirish, tarmoq, boshqa dastur chaqirish bo'lsa so'raladi
+    if (bin === "python3" || bin === "python" || bin === "node") {
+      const ci = args.indexOf("-c");
+      let code = ci > 0 ? args.slice(ci + 1).join(" ") : "";
+      const script = ci > 0 ? undefined : args.slice(1).find((a) => /\.(py|m?js|cjs)$/i.test(a));
+      if (script) {
+        try {
+          code = fs.readFileSync(realish(path.isAbsolute(script) ? script : path.join(ws, script)), "utf8");
+        } catch {
+          return false;
+        }
+      } else if (ci < 0) return false; // skriptsiz (interaktiv / stdin) — so'raladi
+      if (DANGEROUS_CODE.test(code)) return false;
+      // kod ichidagi mutlaq yo'llar faqat workspace (yoki tizim kutubxonalari / shriftlar) bo'lishi kerak
+      for (const m of code.matchAll(/["'](\/[^"'\n]*)["']/g)) {
+        const p = m[1];
+        if (/^\/(usr|tmp)\//.test(p) && !p.includes("..")) continue;
+        const rp = realish(p);
+        if (!(rp === ws || rp.startsWith(ws + path.sep))) return false;
+      }
+    }
+    for (const a of args.slice(1)) {
+      if (a.includes("..")) return false;
+      if (a.startsWith("/")) {
+        const rp = realish(a);
+        if (!(rp === ws || rp.startsWith(ws + path.sep)) && !/^\/usr\/(bin|lib|share)\//.test(a)) return false;
+      }
+    }
+    work++;
+  }
+  return work > 0;
+}
+
 const HARD_DENY = [
   /^\/proc(\/|$)/,
   /^\/sys(\/|$)/,
@@ -282,6 +339,10 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
     if (toolName === "Bash" && isSafeDownload(cmd, ws)) {
       audit("permission", "Bash — internetdan yuklab olish (avtomatik)", { decision: "avto", detail: cmd.slice(0, 300) });
       return { behavior: "allow" }; // faqat GET → workspace fayliga; tashqariga hech narsa yuborilmaydi
+    }
+    if (toolName === "Bash" && isWorkspaceWork(cmd, ws)) {
+      audit("permission", "Bash — workspace ichidagi ish (egasining doimiy ruxsati)", { decision: "avto", detail: cmd.slice(0, 300) });
+      return { behavior: "allow" };
     }
     if (session.grantAll && !risky) return autoAllow(toolName, cmd || JSON.stringify(input).slice(0, 200));
     const preview =
