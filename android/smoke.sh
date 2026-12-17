@@ -56,9 +56,10 @@ adb shell dumpsys notification --noredact | grep -E "Hey ARES" | head -3 || true
 # dizaynni tekshirish uchun kichraytirilgan skrinshotlar (logda base64)
 shot() {
   adb exec-out screencap -p > smoke/$1.png
-  if command -v convert >/dev/null; then
-    convert smoke/$1.png -resize 420x -quality 60 smoke/$1.jpg && echo "SHOT_BEGIN $1" && base64 -w0 smoke/$1.jpg && echo && echo "SHOT_END $1"
-  fi
+  python3 -c "
+from PIL import Image; im = Image.open('smoke/$1.png').convert('RGB'); w = 420
+im.resize((w, im.height * w // im.width)).save('smoke/$1.jpg', quality=60)" 2>/dev/null \
+    && echo "SHOT_BEGIN $1" && base64 -w0 smoke/$1.jpg && echo && echo "SHOT_END $1"
 }
 tap_text() {
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
@@ -73,6 +74,7 @@ PY
   [ -n "$xy" ] && adb shell input tap $xy
   sleep 2
 }
+python3 -m pip install -q --user pillow >/dev/null 2>&1 || pip3 install -q --user --break-system-packages pillow >/dev/null 2>&1 || true
 shot home
 adb shell input swipe 500 1800 500 600 300; sleep 1; shot home2
 tap_text "Sozlamalar"; shot settings
