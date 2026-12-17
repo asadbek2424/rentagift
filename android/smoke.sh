@@ -87,7 +87,10 @@ up; shot settings4
 tap_text "Tarix"; shot history
 adb logcat -d > smoke/logcat3.txt
 if grep -E "ANR in uz.ares.phone" smoke/logcat3.txt; then
-  echo "❌ ilova qotib qoldi (ANR)"; grep -A20 "ANR in uz.ares.phone" smoke/logcat3.txt | head -40; exit 1
+  echo "❌ ilova qotib qoldi (ANR)"; grep -A20 "ANR in uz.ares.phone" smoke/logcat3.txt | head -40
+  adb root >/dev/null 2>&1; sleep 3
+  adb shell 'ls -la /data/anr; for f in /data/anr/anr_*; do grep -A45 "^\"main\"" $f; done' | head -120
+  exit 1
 fi
 if grep -E "FATAL EXCEPTION" smoke/logcat3.txt; then
   echo "❌ sahifalarni almashtirganda quladi"; grep -A30 "FATAL EXCEPTION" smoke/logcat3.txt | head -60; exit 1
