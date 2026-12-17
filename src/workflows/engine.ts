@@ -199,6 +199,7 @@ function runCore(prompt: string, extra: string): Promise<string> {
       extraSystem: extra,
       timeoutMs: 15 * 60_000,
       noMemory: true,
+      tainted: true, // trigger ma'lumotini boshqalar yozgan bo'lishi mumkin — avto rejimda xavfli buyruqlar yopiq
       onFinal: async (text, ok) => (ok ? resolve(text) : reject(new Error(text.slice(0, 400)))),
       onError: async (m) => reject(new Error(m)),
     });

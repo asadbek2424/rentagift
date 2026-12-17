@@ -9,6 +9,7 @@ process.on("warning", (w: Error & { code?: string }) => {
   console.warn(w);
 });
 import { Bot, InlineKeyboard, InputFile } from "grammy";
+import type { Message } from "grammy/types";
 import fs from "node:fs";
 import path from "node:path";
 import { migrate, kvGet, kvSet, pool, sql } from "./db.js";
@@ -16,6 +17,9 @@ import { getAutonomy, initAutonomy, setAutonomy } from "./autonomy.js";
 import { memorySummary } from "./tools/memory.js";
 import { startReminderLoop } from "./tools/reminders.js";
 import { registerApprovalHandlers } from "./permissions.js";
+import { chatContext, clearChat, getChatSession, markSeen, quietly, remember, replyBlock, saveChatSession, trackOutgoing } from "./chat/context.js";
+import { splitTables, tablePng, tableText, tableXlsx } from "./chat/tables.js";
+import { downloadTelegramFile } from "./jarvis/files.js";
 import { createCore, planText, type CoreSink } from "./core.js";
 import { migrateWorkflows, registerWorkflowApi, startWorkflows } from "./workflows/engine.js";
 import { migrateChat, registerChat } from "./chat/chat.js";
@@ -111,11 +115,10 @@ startNeuralCleanup();
 startToolTracking();
 startEventsCleanup();
 
-const getSession = () => kvGet<string | null>("agent_session", null);
-const saveSession = (id: string | null) => kvSet("agent_session", id);
-
 // ---------- Bot ----------
 const bot = new Bot(BOT_TOKEN);
+const talkChats = new Set<number>([OWNER_ID]); // egasi ARES bilan gaplashadigan chatlar (boshqa chatlar jurnalga yozilmaydi)
+trackOutgoing(bot, (id) => talkChats.has(id) || roomOf(id) !== null);
 registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun)
 const core = createCore(bot, WORKSPACE); // markaziy orkestrator: Telegram va dashboard chat'i uchun umumiy
 registerWorkflowApi(); // /api/workflows — avtomatlashtirish (trigger → agentlar → hisobot)
@@ -139,6 +142,7 @@ startMind({
       ...base,
       preApproved: true,
       // ONG rejasi alohida suhbatda — egasining asosiy suhbat konteksti aralashmaydi
+      context: undefined,
       getSession: async () => null,
       saveSession: async () => {},
       onFinal: async (text, ok) => {
@@ -176,7 +180,7 @@ registerDevChannel(bot, OWNER_ID, WORKSPACE, async (job, prompt, ghServer) => {
 });
 registerRoomsEarly(bot); // Ish kanallari (Kompyuter, Stiker) — eng oldin: kanal postlari egasining buyrug'i sifatida
 registerStudioEarly(bot); // Studio kanali — HQ'dan oldin (yangi kanal HQ deb olinib qolmasin)
-registerHq(bot, (chatId, text) => enqueue(chatId, text)); // HQ kanal + boshqaruv guruhi (oddiy guruhlardan oldin)
+registerHq(bot, (chatId, text, msg) => enqueue(chatId, text, msg)); // HQ kanal + boshqaruv guruhi (oddiy guruhlardan oldin)
 registerGroups(bot);
 
 // 2) Qolgan hamma narsa — faqat egasi uchun
@@ -287,8 +291,8 @@ bot.command("dashboard", async (ctx) => {
 });
 
 bot.command("new", async (ctx) => {
-  await saveSession(null);
-  await ctx.reply("🆕 Yangi suhbat (umumiy xotira saqlanib qoladi).");
+  await clearChat(ctx.chat.id);
+  await quietly(() => ctx.reply("🆕 Shu chatda yangi suhbat (boshqa chatlar va umumiy xotira saqlanib qoladi)."));
 });
 
 bot.command("memory", async (ctx) => ctx.reply("🗂 Shared Memory:\n\n" + (await memorySummary())));
@@ -339,24 +343,48 @@ bot.on(["message:voice", "message:video_note", "message:audio"], async (ctx) => 
     return;
   }
   await ctx.reply(`🎤 «${v.text}»`, { reply_parameters: { message_id: ctx.message.message_id } });
-  enqueue(ctx.chat.id, v.text);
+  enqueue(ctx.chat.id, v.text, ctx.message);
 });
 
 bot.on("message:text", async (ctx) => {
   if (await tryOwnerManualReply(ctx)) return; // "✍️ Javob yozish" rejimi
   const text = ctx.message.text;
-  enqueue(ctx.chat.id, text);
+  enqueue(ctx.chat.id, text, ctx.message);
 });
 
 /** Telegram'dan kelgan topshiriq — umumiy Core navbatiga (javob shu chatga) */
-function enqueue(chatId: number, text: string) {
+function enqueue(chatId: number, text: string, msg?: Message) {
+  talkChats.add(chatId);
+  const said = text;
   // Kompyuter kanalidagi har gap — egasining kompyuterida bajariladigan buyruq
   if (roomOf(chatId) === "pc") {
     // Kanalда odam odatda "/yusufbe ..." deb yozadi — boshidagi "/" ni olib tashlaymiz (bu buyruq emas, gap)
     text = text.replace(/^\/(?=\S)/, "");
     text = `[Kompyuter kanalidan: egasining kompyuterida bajar] ${text}`;
   }
-  core.enqueue(text, telegramSink(chatId));
+  core.enqueue(text, telegramSink(chatId, said, msg));
+}
+
+
+/** Reply qilingan xabar: matni va (bo'lsa) rasmi/fayli workspace/inbox ga */
+async function replied(msg?: Message): Promise<string> {
+  const r = msg?.reply_to_message;
+  if (!r) return "";
+  const text = msg.quote?.text ? `${msg.quote.text}\n\n(to'liq xabar:)\n${r.text ?? r.caption ?? ""}` : (r.text ?? r.caption ?? "");
+  const f = r.photo?.at(-1) ?? r.document ?? null;
+  let file: string | null = null;
+  if (f && (f.file_size ?? 0) <= 20 * 1024 * 1024) {
+    try {
+      const name = (r.document?.file_name ?? `rasm_${r.message_id}.jpg`).replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^\.+/, "").slice(-80) || "fayl";
+      file = path.join("inbox", `${r.message_id}_${name}`);
+      fs.mkdirSync(path.join(WORKSPACE, "inbox"), { recursive: true });
+      fs.writeFileSync(path.join(WORKSPACE, file), await downloadTelegramFile(bot, f.file_id));
+    } catch (e: any) {
+      console.warn("reply fayli:", e?.message ?? e);
+      file = null;
+    }
+  }
+  return replyBlock(text, file);
 }
 
 
@@ -377,7 +405,9 @@ const AGENT_NAMES: Record<string, string> = {
   security: "🛡 Security AI",
 };
 
-function telegramSink(chatId: number): CoreSink {
+function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
+  const say = (t: string) => quietly(() => bot.api.sendMessage(chatId, t)); // jarayon xabarlari — kontekst jurnaliga yozilmaydi
+  let seenUpTo = 0;
   let typing: NodeJS.Timeout | null = null;
   const stopTyping = () => {
     if (typing) clearInterval(typing);
@@ -386,48 +416,74 @@ function telegramSink(chatId: number): CoreSink {
   return {
     source: "telegram",
     approvalChatId: chatId,
-    getSession,
-    saveSession,
+    getSession: () => getChatSession(chatId),
+    saveSession: (id) => saveChatSession(chatId, id),
+    context: async (resumed) => {
+      seenUpTo = Date.now();
+      const [c, r] = [await chatContext(chatId, resumed), await replied(msg)];
+      return { text: [c.text, r].filter(Boolean).join("\n\n"), tainted: c.tainted || !!r };
+    },
     onStart: () => {
       void bot.api.sendChatAction(chatId, "typing").catch(() => {});
       typing = setInterval(() => bot.api.sendChatAction(chatId, "typing").catch(() => {}), 4000);
     },
     // ARES BRAIN: bir nechta qadamli reja — Telegram'da qisqa ko'rinadi
     onPlan: async (plan) => {
-      if (plan.steps.length >= 2) await bot.api.sendMessage(chatId, `🧭 Reja: ${planText(plan)}`.slice(0, 1000)).catch(() => {});
+      if (plan.steps.length >= 2) await say(`🧭 Reja: ${planText(plan)}`.slice(0, 1000)).catch(() => {});
     },
     // TASK ENGINE: reja to'liq bajarilmagan bo'lsa — qayta urinish haqida xabar
     onVerify: async (v) => {
-      if (v.retry) await bot.api.sendMessage(chatId, `🔁 Tekshiruv: ${v.issues.join("; ")} — qayta urinilmoqda`.slice(0, 1000)).catch(() => {});
+      if (v.retry) await say(`🔁 Tekshiruv: ${v.issues.join("; ")} — qayta urinilmoqda`.slice(0, 1000)).catch(() => {});
     },
     onMemory: async (items) => {
-      await bot.api.sendMessage(chatId, `🧠 Eslab qolindi: ${items.map((m) => m.title).join("; ")}`.slice(0, 600)).catch(() => {});
+      await say(`🧠 Eslab qolindi: ${items.map((m) => m.title).join("; ")}`.slice(0, 600)).catch(() => {});
     },
     onAgent: async ({ agent, phase }) => {
-      if (phase === "start" && AGENT_NAMES[agent]) await bot.api.sendMessage(chatId, `${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});
+      if (phase === "start" && AGENT_NAMES[agent]) await say(`${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});
     },
     onFinal: async (text) => {
       stopTyping();
-      await sendLong(chatId, text);
+      await quietly(() => sendAnswer(chatId, text));
+      // said bo'sh — ONG hisoboti: bu chatning sessiyasida yo'q, keyingi topshiriqqa qo'shiladi
+      if (said) await remember(chatId, "egasi", said, true);
+      await remember(chatId, "ares", text, !!said);
+      if (said && seenUpTo) await markSeen(chatId, seenUpTo);
     },
     // Agent yaratgan fayl (slayd, PDF, …) — shu chatga hujjat bo'lib boradi
     onFile: async (f) => {
       if (f.size > 50 * 1024 * 1024) return `fayl ${Math.round(f.size / 1024 / 1024)} MB — Telegram bot 50 MB dan kattasini yubora olmaydi (dashboard chat'idan yuklab oling)`;
       try {
         void bot.api.sendChatAction(chatId, "upload_document").catch(() => {});
-        await bot.api.sendDocument(chatId, new InputFile(f.abs, f.name), f.caption ? { caption: f.caption.slice(0, 1000) } : {});
+        await quietly(() => bot.api.sendDocument(chatId, new InputFile(f.abs, f.name), f.caption ? { caption: f.caption.slice(0, 1000) } : {}));
         audit("chat", "Fayl yuborildi (Telegram)", { target: f.rel, detail: `${Math.round(f.size / 1024)} KB` });
         return null;
       } catch (e: any) {
         return String(e?.description ?? e?.message ?? e).slice(0, 200);
       }
     },
-    onNotice: async (text) => void (await bot.api.sendMessage(chatId, text.slice(0, 3900)).catch(() => {})),
+    onNotice: async (text) => void (await say(text.slice(0, 3900)).catch(() => {})),
     onError: async (msg, kind) => {
       stopTyping();
-      if (kind !== "aborted") await bot.api.sendMessage(chatId, `⚠️ ${msg}`).catch(() => {});
+      if (kind !== "aborted") await say(`⚠️ ${msg}`).catch(() => {});
     },
   };
+}
+
+/** Yakuniy javob: oddiy matn + telefonga moslangan jadvallar */
+async function sendAnswer(chatId: number, text: string) {
+  for (const p of splitTables(text)) {
+    if (p.kind === "text") await sendLong(chatId, p.text);
+    else if (p.kind === "pre") await bot.api.sendMessage(chatId, `<pre>${tableText(p.table).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`, { parse_mode: "HTML" });
+    else {
+      try {
+        if (p.kind === "png") await bot.api.sendPhoto(chatId, new InputFile(tablePng(p.table), "jadval.png"));
+        else await bot.api.sendDocument(chatId, new InputFile(await tableXlsx(p.table), "jadval.xlsx"), { caption: `📊 ${p.table.rows.length} qator` });
+      } catch (e: any) {
+        console.warn("jadval:", e?.message ?? e);
+        await sendLong(chatId, [p.table.head, ...p.table.rows].map((r) => r.join(" · ")).join("\n"));
+      }
+    }
+  }
 }
 
 async function sendLong(chatId: number, text: string) {
@@ -468,7 +524,7 @@ await bot.api.setMyCommands([
   { command: "userbot", description: "Bot qo'shilmagan guruhlar (akkauntingiz orqali)" },
   { command: "summary", description: "Guruh xulosasi" },
   { command: "memory", description: "Umumiy xotira" },
-  { command: "new", description: "Yangi suhbat" },
+  { command: "new", description: "Shu chatda yangi suhbat" },
   { command: "stop", description: "⏹ Hamma ishni to'xtatish" },
   { command: "avto", description: "🤖 Avto rejim: on / off" },
   { command: "jurnal", description: "📒 Oxirgi 20 ta avtomatik amal" },

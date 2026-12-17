@@ -1,3 +1,4 @@
+import path from "node:path";
 /**
  * ARES xavfsizlik yordamchilari:
  *  1) loglarni tozalash — secretlar Railway loglariga tushmasin
@@ -89,6 +90,8 @@ export function agentEnv(): Record<string, string | undefined> {
   // Subagentlar fonda emas, oldingi planda ishlasin: Core natijani kutadi (parallel chaqiruvlar baribir bir vaqtda ishlaydi),
   // dashboard'dagi "agent ishlayapti → natija qaytdi" holati haqiqatga mos bo'ladi
   env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = "1";
+  // Suhbat sessiyalari doimiy diskda (Railway Volume: DATA_DIR) — deploydan keyin ham davom etadi. Agentning o'ziga bu papka yopiq (permissions.ts)
+  env.CLAUDE_CONFIG_DIR = path.join(process.env.DATA_DIR ?? path.resolve("data"), ".claude");
   return env;
 }
 
