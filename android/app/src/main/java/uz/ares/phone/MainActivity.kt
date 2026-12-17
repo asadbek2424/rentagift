@@ -903,6 +903,15 @@ class MainActivity : Activity() {
             })
             c.addView(r)
         }
+        // bank ilovalari (Click, Payme …) ekranni boshqaruvchi xizmat yoqiq bo'lsa ishlamaydi —
+        // ularni aldamaymiz, xizmatni haqiqatan o'chiramiz; qayta yoqish — tizim tugmasi bilan
+        text(c, "Bank ilovalari (Click, Payme…) «Maxsus imkoniyatlar» yoqiq bo'lsa ochilmaydi — bu ularning firibgarlikdan himoyasi. Bank ilovasidan oldin o'chiring, keyin qayta yoqing. Ovozli uyg'otish, xabar, qo'ng'iroq, musiqa bunsiz ham ishlaydi.", 12f, DIM).setPadding(0, dp(10), 0, dp(2))
+        val a11y = AresAccessibility.instance
+        if (a11y != null) button(c, "Bank uchun vaqtincha o'chirish", true) {
+            a11y.disableSelf()
+            main.postDelayed({ render() }, 500)
+        } else button(c, "Maxsus imkoniyatlarni qayta yoqish") { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        text(c, "Tezroq: Sozlamalar → Maxsus imkoniyatlar → ARES → «Tezkor ishga tushirish»ni yoqing. Shunda ikkala ovoz tugmasini 3 s bosib turib ARES'ni yoqib-o'chirasiz.", 12f, DIM)
         if (Build.VERSION.SDK_INT >= 33 && (AresAccessibility.instance == null || !AresNotificationListener.enabled(this))) {
             text(c, "Android 13+: «Maxsus imkoniyatlar» yoki «Bildirishnomalarga kirish» kulrang bo'lsa — «Ilova haqida» → ⋮ (yuqori o'ng burchak) → «Cheklangan sozlamalarga ruxsat berish», keyin qayta urining.", 13f, GOLD)
             button(c, "Ilova haqida") { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
