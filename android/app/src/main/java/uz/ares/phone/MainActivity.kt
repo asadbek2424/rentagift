@@ -712,7 +712,10 @@ class MainActivity : Activity() {
             text = label
             setTextColor(Color.WHITE)
             isChecked = on
+            textSize = 15f
             setPadding(0, dp(6), 0, dp(6))
+            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#8090b0")))
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(BLUE, Color.parseColor("#2a3550")))
             setOnCheckedChangeListener { _, v -> cb(v) }
         })
     }
@@ -732,6 +735,12 @@ class MainActivity : Activity() {
         if (fixLabel != null && fix != null) r.addView(Button(this).apply {
             text = fixLabel
             isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                colors = intArrayOf(Color.parseColor("#3a9bff"), Color.parseColor("#1550d6"))
+            }
+            setPadding(dp(16), 0, dp(16), 0)
             setOnClickListener { fix() }
         })
         c.addView(r)
@@ -881,6 +890,12 @@ class MainActivity : Activity() {
             if (!p.ok) r.addView(Button(this).apply {
                 text = "Yoqish"
                 isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    colors = intArrayOf(Color.parseColor("#3a9bff"), Color.parseColor("#1550d6"))
+                }
+                setPadding(dp(16), 0, dp(16), 0)
                 setOnClickListener { p.fix() }
             })
             c.addView(r)
