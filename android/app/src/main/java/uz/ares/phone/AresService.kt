@@ -379,6 +379,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                     fromWake -> {
                         // uyg'ondi, lekin buyruq aytilmadi — noto'g'ri uyg'onish; jim yopamiz
                         Prefs.bump(this, "false")
+                        Hotword.falseWake()
                         Overlay.remove()
                     }
                     else -> Overlay.reply(this, "Gapingizni eshitmadim.", false)

@@ -603,8 +603,8 @@ class MainActivity : Activity() {
         c.addView(seg)
         text(c, when (sens) {
             0 -> "Faqat aniq «Hey ARES» (ikkala so'z, yuqori ishonchlilik). Noto'g'ri uyg'onish eng kam."
-            1 -> "«ARES» yoki «Hey ARES», o'rtacha ishonchlilik. Tavsiya etiladi."
-            else -> "Tez va uzoqdan ham uyg'onadi, lekin shovqinda xato uyg'onishi mumkin."
+            1 -> "«ARES» yoki «Hey ARES»; har uyg'onish ikkinchi marta tekshiriladi. Tavsiya etiladi."
+            else -> "Tez va uzoqdan ham uyg'onadi, ikkinchi tekshiruvsiz — shovqinda xato uyg'onishi mumkin."
         }, 12f, DIM)
         divider(c)
         switchRow(c, R.drawable.ic_video, "Video ko'rish rejimi", "Video/musiqa paytida faqat aniq «Hey ARES»; «Aha» ovozsiz, video to'xtamaydi", Prefs.videoMode(this)) { on -> Prefs.setVideoMode(this, on) }
@@ -628,7 +628,10 @@ class MainActivity : Activity() {
         val f = Prefs.stat(this, "false")
         text(c, "Uyg'onishlar: $w  •  buyruqsiz (noto'g'ri): $f" + (if (w > 0) "  (${f * 100 / w}%)" else ""), 13f)
         text(c, "Rad etildi — past ishonchlilik: ${Prefs.stat(this, "low")}", 13f, DIM)
+        text(c, "Rad etildi — ikkinchi tekshiruvdan o'tmadi: ${Prefs.stat(this, "verify")}", 13f, DIM)
         text(c, "Rad etildi — video paytida: ${Prefs.stat(this, "video")}", 13f, DIM)
+        if (android.os.SystemClock.elapsedRealtime() < Hotword.strictUntil)
+            text(c, "Yaqinda ketma-ket noto'g'ri uyg'ondi — 30 daqiqa faqat «Hey ARES» qabul qilinadi", 12f, Color.parseColor("#ffab40"))
         text(c, "Bloklandi — ARES o'z ovozi: ${Prefs.stat(this, "echo")}", 13f, DIM)
         button(c, "Statistikani tozalash") { Prefs.resetStats(this); render() }
     }

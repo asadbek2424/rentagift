@@ -140,6 +140,8 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
             if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("mikrofon band")
             val buf = ShortArray(RATE / 10) // 100 ms
             val pre = ArrayDeque<ShortArray>()
+            // shu gapning ovozi (ikkinchi tekshiruv uchun, ko'pi bilan 4 s)
+            val seg = ArrayDeque<ShortArray>()
             var noise = 150.0
             var active = false
             var hang = 0
@@ -157,17 +159,20 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
                 if (loud) {
                     if (!active) {
                         active = true
-                        for (f in pre) rec.acceptWaveForm(f, f.size) // gapning boshi yo'qolmasin
+                        for (f in pre) { rec.acceptWaveForm(f, f.size); seg.addLast(f) } // gapning boshi yo'qolmasin
                         pre.clear()
                     }
                     hang = 8
                 }
                 if (active) {
-                    if (rec.acceptWaveForm(buf, n)) decide(rec.result)
+                    seg.addLast(buf.copyOf(n))
+                    while (seg.size > 40) seg.removeFirst()
+                    if (rec.acceptWaveForm(buf, n)) { decide(rec.result, m, seg.toList()); seg.clear() }
                     else if (Prefs.sensitivity(ctx) == 2 && !videoPlaying()) partial(rec.partialResult)
                     if (!loud && --hang <= 0) {
                         active = false
-                        decide(rec.finalResult)
+                        decide(rec.finalResult, m, seg.toList())
+                        seg.clear()
                     }
                 } else {
                     pre.addLast(buf.copyOf(n))
@@ -195,21 +200,29 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
     }
 
     /** Yakuniy natija: so'z, ishonchlilik va kontekst bo'yicha qaror */
-    private fun decide(json: String?) {
+    /**
+     * Qaror (3 bosqich):
+     *  1) cheklangan lug'at «ARES»ga o'xshash so'z topdi — ishonchlilik va davomiylik tekshiriladi;
+     *  2) shu ovoz to'liq lug'atli tanigichdan qayta o'tkaziladi — shovqin/boshqa gap «ARES» bo'lib chiqmaydi;
+     *  3) ketma-ket noto'g'ri uyg'onishlardan keyin 30 daqiqa faqat «Hey ARES» qabul qilinadi.
+     */
+    private fun decide(json: String?, m: Model, frames: List<ShortArray>) {
         val o = try { JSONObject(json ?: return) } catch (_: Exception) { return }
         val arr = o.optJSONArray("result") ?: return
-        val words = (0 until arr.length()).map { arr.getJSONObject(it) }.map { it.optString("word").lowercase() to it.optDouble("conf", 0.0) }
+        val items = (0 until arr.length()).map { arr.getJSONObject(it) }
+        val words = items.map { it.optString("word").lowercase() to it.optDouble("conf", 0.0) }
         val i = words.indexOfFirst { WAKE_WORD.matches(it.first) }
         if (i < 0) return
         val conf = words[i].second
-        val hey = i > 0 && words[i - 1].first in HEY && words[i - 1].second >= 0.6
+        val dur = items[i].optDouble("end", 0.0) - items[i].optDouble("start", 0.0)
+        val hey = i > 0 && words[i - 1].first in HEY && words[i - 1].second >= 0.7
         val video = videoPlaying()
         val sens = Prefs.sensitivity(ctx)
+        val strict = SystemClock.elapsedRealtime() < strictUntil
         val need = when {
-            video -> 0.85
-            sens == 0 -> 0.85
-            sens == 1 -> 0.7
-            else -> 0.5
+            video || sens == 0 -> 0.9
+            sens == 1 -> 0.8
+            else -> 0.6
         }
         if (SystemClock.elapsedRealtime() < quietUntil) {
             if (quietIsEcho) Prefs.bump(ctx, "echo")
@@ -218,10 +231,36 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
         when {
             // video: faqat aniq «Hey ARES» va qisqa ibora (uzun gap ichidagi tasodifiy so'z emas)
             video && (!hey || conf < need || words.size > 4) -> { Prefs.bump(ctx, "video"); return }
-            sens == 0 && !hey -> { Prefs.bump(ctx, "low"); return }
+            (sens == 0 || strict) && !hey -> { Prefs.bump(ctx, "low"); return }
             conf < need -> { Prefs.bump(ctx, "low"); return }
+            // «ARES» so'zi 0.2–1.5 s davom etadi; qisqa «chirt» yoki cho'zilgan shovqin — emas
+            sens < 2 && (dur < 0.2 || dur > 1.5) -> { Prefs.bump(ctx, "low"); return }
+        }
+        // 2-bosqich: to'liq lug'at bilan qayta tekshirish (yuqori sezgirlikda o'tkazib yuboriladi)
+        if (sens < 2 && !verify(m, frames)) {
+            Prefs.bump(ctx, "verify")
+            return
         }
         fire()
+    }
+
+    /** Shu ovozni cheklanmagan tanigichdan o'tkazamiz: matnda «арес»ga o'xshash narsa bo'lishi shart */
+    private fun verify(m: Model, frames: List<ShortArray>): Boolean {
+        if (frames.isEmpty()) return false
+        var r: Recognizer? = null
+        return try {
+            r = Recognizer(m, RATE.toFloat())
+            for (f in frames) r.acceptWaveForm(f, f.size)
+            val text = JSONObject(r.finalResult).optString("text").lowercase()
+            val joined = text.replace(" ", "")
+            Log.i(AresService.TAG, "wake tekshiruv: «$text»")
+            VERIFY.containsMatchIn(joined) || text.contains("ares")
+        } catch (e: Exception) {
+            Log.w(AresService.TAG, "verify: ${e.message}")
+            true // tekshiruv ishlamasa — eski qoidaga tayanamiz
+        } finally {
+            try { r?.close() } catch (_: Exception) {}
+        }
     }
 
     /** Yuqori sezgirlik: oraliq natijada ham (tezroq, lekin ishonchlilik tekshirilmaydi) */
@@ -244,6 +283,20 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
         private val WAKE = Regex("(^|\\s)((а|о)р(е|э|и)ст?|ares)(\\s|$)")
         private val WAKE_WORD = Regex("^((а|о)р(е|э|и)ст?|ares)$")
         private val HEY = setOf("эй", "хэй", "хей", "hey")
+        /** To'liq lug'atli matnda (bo'shliqlarsiz): арес, орес, арис, арэс, арест, эрес … */
+        private val VERIFY = Regex("[аоэ]р[еэи]с")
+        /** Shu vaqtgacha faqat «Hey ARES» (ketma-ket noto'g'ri uyg'onishlardan keyin) */
+        @Volatile var strictUntil = 0L
+        private val falseTimes = ArrayDeque<Long>()
+
+        /** Buyruqsiz uyg'onish: 10 daqiqada 2 marta bo'lsa — 30 daqiqa qattiq rejim */
+        @Synchronized
+        fun falseWake() {
+            val now = SystemClock.elapsedRealtime()
+            falseTimes.addLast(now)
+            while (falseTimes.isNotEmpty() && now - falseTimes.first() > 10 * 60_000) falseTimes.removeFirst()
+            if (falseTimes.size >= 2) strictUntil = now + 30 * 60_000
+        }
         private const val RATE = 16000
         private const val MIN_LEVEL = 110.0
         /** Ulangan audio effektlar soni (NS/AEC) — sozlamalarda ko'rsatiladi */

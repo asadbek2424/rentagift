@@ -50,7 +50,7 @@ object Prefs {
     fun stat(c: Context, k: String) = p(c).getInt("st_$k", 0)
     fun bump(c: Context, k: String) = synchronized(this) { p(c).edit().putInt("st_$k", stat(c, k) + 1).apply() }
     fun resetStats(c: Context) = p(c).edit().apply { for (k in STATS) remove("st_$k") }.apply()
-    val STATS = listOf("wake", "false", "low", "video", "echo")
+    val STATS = listOf("wake", "false", "low", "verify", "video", "echo")
     /** Javobni ovoz bilan o'qish — standart: o'chiq (javob faqat ekranda) */
     fun speak(c: Context) = p(c).getBoolean("speak_v2", false)
     fun setSpeak(c: Context, on: Boolean) = p(c).edit().putBoolean("speak_v2", on).apply()
