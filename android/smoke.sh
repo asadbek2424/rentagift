@@ -35,7 +35,8 @@ pid=$(adb shell pidof uz.ares.phone || true)
 if [ -z "$pid" ]; then echo "❌ jarayon yo'q"; exit 1; fi
 grep -q "AresService" smoke/services.txt || { echo "❌ AresService ishlamayapti"; exit 1; }
 # «Hey ARES» tinglagichi: alohida mikrofon xizmati ochiq bildirishnoma bilan ishga tushishi kerak
-sed 's/name="wake" value="false"/name="wake" value="true"/' smoke/ares.xml > smoke/ares2.xml
+# emulyatorning virtual audio qurilmasi AEC/NS effektlarida o'chib qoladi — sinovda bu himoya o'chiriladi
+sed 's/name="wake" value="false"/name="wake" value="true"/; s#</map>#<boolean name="echo_guard" value="false" /></map>#' smoke/ares.xml > smoke/ares2.xml
 adb push smoke/ares2.xml /data/local/tmp/ares2.xml
 adb shell chmod 644 /data/local/tmp/ares2.xml
 adb shell am force-stop uz.ares.phone

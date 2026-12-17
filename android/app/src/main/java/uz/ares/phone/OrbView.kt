@@ -76,7 +76,8 @@ class OrbView(c: Context) : View(c) {
 
     private fun restart() {
         removeCallbacks(tick)
-        if (mode == Mode.LOGO || !isAttachedToWindow) return
+        // tinch holatda animatsiya yo'q (batareya) — faqat tinglash va o'ylash paytida harakatlanadi
+        if (mode == Mode.LOGO || mode == Mode.IDLE || !isAttachedToWindow) return
         post(tick)
     }
 
