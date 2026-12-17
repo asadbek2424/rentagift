@@ -55,6 +55,10 @@ export const nu = {
   pos: new Map<string, THREE.Vector3>(),
   /** nomlar uchun DOM elementlar (HUD yaratadi, sahna joylashtiradi) */
   labelEls: [] as HTMLDivElement[],
+  /** sichqoncha ostidagi tugun */
+  hover: null as string | null,
+  /** ko'p bog'langan tugunlar — nomi uzoqdan ham ko'rinadi */
+  hubs: new Set<string>(),
 };
 
 export const HOME = { pos: new THREE.Vector3(0, 70, 330), target: new THREE.Vector3(0, 0, 0) };
@@ -77,7 +81,7 @@ export function flyTo(id: string, dist?: number) {
     c.setLookAt(at.x, at.y + 8, at.z, p.x, p.y, p.z, true);
     return;
   }
-  const d = dist ?? (id === "core" ? 60 : 7);
+  const d = dist ?? (id === "core" ? 60 : nu.hubs.has(id) ? 90 : 14);
   const dir = nu.camera.position.clone().sub(p);
   if (dir.lengthSq() < 1e-6) dir.set(0, 0.3, 1);
   dir.normalize();

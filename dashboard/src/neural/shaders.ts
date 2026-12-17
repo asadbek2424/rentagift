@@ -82,12 +82,12 @@ void main() {
   if (uMode < 1.5) {
     // tugun: yaqinda aniqlashadi, sekin miltillaydi
     float tw = 0.75 + 0.25 * sin(uTime * (1.2 + fract(aPath) * 2.0) + aPath);
-    a = lodVis(aLvl + 0.6, d) * (0.45 + 0.55 * on) * tw;
+    a = lodVis(aLvl + 0.6, d) * (0.45 + 0.55 * on) * tw * 0.3; // bezak: real tugunlardan xira
     a *= trunkGrow(aTrunk, aPath);
     size *= 1.0 + 0.6 * on;
   } else {
     // klaster: uzoqdan bitta yorqin nuqta; yaqinlashganda mayda tugunlarga ajraladi
-    a = smoothstep(L * 4.0, L * 9.0, d) * (0.18 + 0.3 * on) * step(80.0, uGrow);
+    a = smoothstep(L * 4.0, L * 9.0, d) * (0.05 + 0.08 * on) * step(80.0, uGrow);
   }
   a *= uDim * smoothstep(0.1, 1.2, d);
   vA = a;
@@ -145,6 +145,7 @@ attribute vec3 aCol;
 attribute float aSize;
 attribute float aBorn;
 attribute float aDim;
+attribute float aFlash; // impuls yetib keldi: 0..1, xato bo'lsa manfiy
 varying vec3 vCol;
 varying float vA;
 void main() {
@@ -152,33 +153,14 @@ void main() {
   float d = max(-mv.z, 0.01);
   float age = aBorn > 0.0 ? uTime - aBorn : 99.0;
   float birth = smoothstep(0.0, 0.8, age);
-  float flash = 1.0 + 3.0 * exp(-age * 1.4);
+  float flash = 1.0 + 3.0 * exp(-age * 1.4) + 1.6 * abs(aFlash);
   vA = birth * aDim * smoothstep(0.05, 0.6, d);
-  vCol = aCol * flash;
+  vCol = mix(aCol, aFlash < 0.0 ? vec3(1.0, 0.15, 0.15) : aCol, abs(aFlash)) * flash;
   gl_PointSize = clamp(aSize * flash * uScale / d, 2.5 * aDim, 110.0);
   gl_Position = projectionMatrix * mv;
 }`;
 
 export const realFrag = pointsFrag;
-
-/** Real bog'lanishlar (chiziq): vazn bo'yicha shaffoflik */
-export const linkVert = /* glsl */ `
-uniform float uTime;
-attribute vec3 aCol;
-attribute float aA;
-attribute float aT;
-varying vec3 vCol;
-varying float vA;
-void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  float flow = pow(max(0.0, 1.0 - abs(fract(aT - uTime * 0.35) - 0.5) * 8.0), 2.0);
-  // kamera yonidan o'tgan chiziq ekranni kesib o'tmasin
-  vA = aA * (0.55 + flow * 1.6) * smoothstep(2.0, 18.0, -mv.z);
-  vCol = aCol;
-  gl_Position = projectionMatrix * mv;
-}`;
-
-export const linkFrag = linesFrag;
 
 /** Harakatlanuvchi energiya impulslari (real hodisalar) */
 export const sparkVert = /* glsl */ `
