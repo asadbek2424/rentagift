@@ -16,6 +16,7 @@ import { getChannel, ytChannelStats } from "../studio/youtube.js";
 import { resolveDeliverable } from "./files.js";
 import { audit } from "../security/audit.js";
 import { publicBase, sharePublicFile } from "../server.js";
+import { denyText, getAutonomy } from "../autonomy.js";
 
 let bot: Bot | null = null;
 let OWNER = 0;
@@ -114,7 +115,25 @@ async function askApproval(id: number, platform: string, where: string, text: st
   else await bot!.api.sendMessage(OWNER, (head + esc(text)).slice(0, 4000), { parse_mode: "HTML", reply_markup: kb });
 }
 
-export function createSocialServer(workspace: string) {
+/**
+ * Post qaror: "sora" rejimda — egasiga tasdiq tugmasi; "avto" rejimda — tugmasiz, darhol joylanadi
+ * (egasi o'zi so'ragan post). Begona matn o'qilgan sessiyada (tainted) avto post RAD etiladi.
+ */
+async function postOrAsk(id: number, platform: string, where: string, text: string, image: string | null, tainted: boolean): Promise<string> {
+  if (getAutonomy() !== "avto") {
+    await askApproval(id, platform, where, text, image);
+    return `✅ Post #${id} tayyor va egasiga tasdiqqa yuborildi ("${where}"). Egasi "Joylash"ni bosgandagina chiqadi.`;
+  }
+  if (tainted) {
+    await sql(`UPDATE social_posts SET status='rejected', decided_at=now(), result=$2 WHERE id=$1`, [id, "avto: tainted sessiya"]).catch(() => {});
+    audit("control", `AVTO: social post rad etildi (${platform})`, { target: where, decision: "rad", detail: "begona matn o'qilgan sessiya" });
+    return `❌ ${denyText("begona xabar yoki sayt o'qilgan sessiyada post — postni faqat egasining o'z buyrug'i bilan joyla")}`;
+  }
+  audit("control", `AVTO: social post (${platform})`, { target: where, decision: "ruxsat", detail: text.slice(0, 200) });
+  return publish(id);
+}
+
+export function createSocialServer(workspace: string, opts: { tainted?: () => boolean } = {}) {
   const img = (p?: string) => {
     if (!p) return null;
     const f = resolveDeliverable(workspace, p);
@@ -139,7 +158,7 @@ export function createSocialServer(workspace: string) {
       }),
       tool(
         "social_tg_post",
-        "Telegram kanaliga post TAYYORLAYDI va egasiga tasdiqqa yuboradi (o'zi joylamaydi). channel — social_channels dagi id. image — ixtiyoriy, workspace ichidagi rasm.",
+        "Telegram kanaliga post: avto rejimda darhol joylaydi (faqat egasi o'zi so'ragan post), so'ra rejimida egasiga tasdiqqa yuboradi. channel — social_channels dagi id. image — ixtiyoriy, workspace ichidagi rasm.",
         { channel: z.string().regex(/^-?\d+$/), text: z.string().min(1).max(4000), image: z.string().max(400).optional() },
         async ({ channel, text, image }) => {
           if (!bot) return { content: [{ type: "text", text: "❌ Bot tayyor emas" }], isError: true };
@@ -152,13 +171,12 @@ export function createSocialServer(workspace: string) {
             return { content: [{ type: "text", text: `❌ ${e.message}` }], isError: true };
           }
           const [p] = await sql(`INSERT INTO social_posts (platform, target, text, image) VALUES ('telegram',$1,$2,$3) RETURNING id`, [channel, text, abs]);
-          await askApproval(p.id, "Telegram", ch.title, text, abs);
-          return { content: [{ type: "text", text: `✅ Post #${p.id} tayyor va egasiga tasdiqqa yuborildi ("${ch.title}"). Egasi "Joylash"ni bosgandagina kanalga chiqadi.` }] };
+          return { content: [{ type: "text", text: await postOrAsk(p.id, "Telegram", ch.title, text, abs, opts.tainted?.() ?? false) }] };
         }
       ),
       tool(
         "social_ig_post",
-        "Instagram'ga rasm post TAYYORLAYDI va egasiga tasdiqqa yuboradi. image — workspace ichidagi .jpg/.png, caption — matn.",
+        "Instagram'ga rasm post: avto rejimda darhol joylaydi (faqat egasi o'zi so'ragan post), so'ra rejimida egasiga tasdiqqa yuboradi. image — workspace ichidagi .jpg/.png, caption — matn.",
         { image: z.string().min(1).max(400), caption: z.string().max(2200) },
         async ({ image, caption }) => {
           if (!igReady()) return { content: [{ type: "text", text: "❌ Instagram ulanmagan: Railway'ga IG_USER_ID va IG_ACCESS_TOKEN qo'yish kerak." }], isError: true };
@@ -170,8 +188,7 @@ export function createSocialServer(workspace: string) {
             return { content: [{ type: "text", text: `❌ ${e.message}` }], isError: true };
           }
           const [p] = await sql(`INSERT INTO social_posts (platform, target, text, image) VALUES ('instagram',$1,$2,$3) RETURNING id`, [process.env.IG_USER_ID, caption, abs]);
-          await askApproval(p.id, "Instagram", "akkaunt", caption, abs);
-          return { content: [{ type: "text", text: `✅ Instagram post #${p.id} egasiga tasdiqqa yuborildi.` }] };
+          return { content: [{ type: "text", text: await postOrAsk(p.id, "Instagram", "akkaunt", caption, abs, opts.tainted?.() ?? false) }] };
         }
       ),
     ],

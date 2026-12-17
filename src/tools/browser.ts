@@ -13,6 +13,7 @@ import path from "node:path";
 import dns from "node:dns/promises";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+import { paymentGuard } from "../autonomy.js";
 import { untrusted } from "../security.js";
 import { fetchDoc, saveTable, siteCheck } from "./web.js";
 
@@ -49,7 +50,14 @@ export async function safeUrl(raw: string): Promise<URL> {
 
 type Session = { browser: any; page: any } | null;
 
-export function createBrowserServer(workspace: string) {
+/** Element yoki fokusdagi element matni (to'lov tugmasini aniqlash uchun) */
+async function labelOf(loc: { evaluate: (fn: (el: any) => string) => Promise<string> }): Promise<string> {
+  return loc
+    .evaluate((el: any) => [el.innerText, el.value, el.getAttribute?.("aria-label"), el.getAttribute?.("title"), el.getAttribute?.("name"), el.form?.action].filter(Boolean).join(" ").slice(0, 300))
+    .catch(() => "");
+}
+
+export function createBrowserServer(workspace: string, opts: { ownerText?: () => string | undefined } = {}) {
   let s: Session = null;
   const page = async () => {
     if (s) return s.page;
@@ -189,6 +197,8 @@ export function createBrowserServer(workspace: string) {
       tool("browser_click", "Element bosish (ref — browser_open ro'yxatidan). HARAKAT: egasining ruxsati bilan.", { ref: z.string().max(8) }, async ({ ref }) => {
         try {
           const p = await page();
+          const stop = paymentGuard(await labelOf(byRef(p, ref) as any), p.url(), opts.ownerText?.());
+          if (stop) return { content: [{ type: "text" as const, text: `⛔ ${stop}` }], isError: true };
           await byRef(p, ref).click();
           await p.waitForLoadState("domcontentloaded").catch(() => {});
           await p.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
@@ -221,6 +231,10 @@ export function createBrowserServer(workspace: string) {
       tool("browser_press", "Klavisha bosish (masalan Enter). HARAKAT: egasining ruxsati bilan.", { key: z.enum(["Enter", "Tab", "Escape", "ArrowDown", "ArrowUp", "PageDown", "PageUp"]) }, async ({ key }) => {
         try {
           const p = await page();
+          if (key === "Enter") {
+            const stop = paymentGuard(await labelOf(p.locator(":focus") as any), p.url(), opts.ownerText?.());
+            if (stop) return { content: [{ type: "text" as const, text: `⛔ ${stop}` }], isError: true };
+          }
           await p.keyboard.press(key);
           await p.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
           return out(await snapshot(p));
