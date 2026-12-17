@@ -34,4 +34,18 @@ fi
 pid=$(adb shell pidof uz.ares.phone || true)
 if [ -z "$pid" ]; then echo "❌ jarayon yo'q"; exit 1; fi
 grep -q "AresService" smoke/services.txt || { echo "❌ AresService ishlamayapti"; exit 1; }
+# «Hey ARES» tinglagichi: alohida mikrofon xizmati ochiq bildirishnoma bilan ishga tushishi kerak
+adb shell run-as uz.ares.phone sed -i 's/name="wake" value="false"/name="wake" value="true"/' shared_prefs/ares.xml
+adb shell am force-stop uz.ares.phone
+adb logcat -c
+adb shell am start -W -n uz.ares.phone/.MainActivity
+sleep 10
+adb exec-out screencap -p > smoke/wake.png
+adb shell dumpsys activity services uz.ares.phone | grep -E "ServiceRecord|isForeground|foregroundServiceType" | head -20 | tee smoke/services2.txt
+adb logcat -d > smoke/logcat2.txt
+if grep -E "FATAL EXCEPTION" smoke/logcat2.txt; then
+  echo "❌ tinglash yoqilganda quladi"; grep -A30 "FATAL EXCEPTION" smoke/logcat2.txt | head -60; exit 1
+fi
+grep -q "WakeService" smoke/services2.txt || { echo "❌ WakeService ishlamayapti"; exit 1; }
+adb shell dumpsys notification --noredact | grep -E "Hey ARES" | head -3 || true
 echo "✅ sinov o'tdi (pid $pid)"

@@ -60,7 +60,6 @@ class MainActivity : Activity() {
             setBackgroundColor(BG)
             addView(col)
         })
-        if (Prefs.paired(this)) AresService.start(this)
         handleIntent(intent)
     }
 
@@ -76,10 +75,37 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (Prefs.paired(this)) AresService.start(this)
+    }
+
     override fun onResume() {
         super.onResume()
+        // ilova ochiq — Android mikrofon xizmatini boshlashga ruxsat beradigan payt
+        WakeService.sync(this)
         render()
-        AresService.instance?.applyWake()
+        main.removeCallbacks(ticker)
+        main.postDelayed(ticker, 5000)
+    }
+
+    override fun onPause() {
+        main.removeCallbacks(ticker)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        // fon rejimi o'chiq — ilova yopilganda ARES ham to'xtaydi
+        if (!Prefs.background(this) && !isChangingConfigurations) AresService.stopAll(this)
+        super.onStop()
+    }
+
+    /** Batareya va holat raqamlarini ochiq paytda har 5 s yangilash */
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (currentFocus !is EditText) render()
+            main.postDelayed(this, 5000)
+        }
     }
 
     override fun onDestroy() {
@@ -97,6 +123,7 @@ class MainActivity : Activity() {
         header()
         if (!Prefs.paired(this)) pairCard() else {
             talkCard()
+            backgroundCard()
             settingsCard()
         }
         permsCard()
@@ -257,16 +284,6 @@ class MainActivity : Activity() {
     private fun settingsCard() {
         val c = card()
         text(c, "Sozlamalar", 16f, GOLD, true)
-        c.addView(Switch(this).apply {
-            text = "«ARES» deb chaqirganda tinglash"
-            setTextColor(Color.WHITE)
-            isChecked = Prefs.wake(this@MainActivity)
-            setOnCheckedChangeListener { _, on ->
-                Prefs.setWake(this@MainActivity, on)
-                AresService.start(this@MainActivity, AresService.ACTION_WAKE_CHANGED)
-            }
-        })
-        if (Prefs.wake(this)) text(c, Hotword.state, 13f, DIM)
         text(c, when {
             AresService.voiceNote.isNotBlank() -> "Ovoz: telefon ovozi — ${AresService.voiceNote}"
             AresService.serverTts -> "Ovoz: ElevenLabs (o'zbekcha)"
@@ -295,11 +312,111 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setTitle("Uzilsinmi?").setMessage("ARES bu telefonni boshqara olmaydi. Qayta ulash uchun yangi kalit kerak bo'ladi.")
                 .setPositiveButton("Uzish") { _, _ ->
                     Prefs.clear(this)
-                    stopService(Intent(this, AresService::class.java))
+                    AresService.stopAll(this)
                     AresService.status = "Ulanmagan"
                     render()
                 }.setNegativeButton("Bekor", null).show()
         }
+    }
+
+    // ------------------------------------------------------------ fon rejimi
+    private fun switch(c: LinearLayout, label: String, on: Boolean, cb: (Boolean) -> Unit) {
+        c.addView(Switch(this).apply {
+            text = label
+            setTextColor(Color.WHITE)
+            isChecked = on
+            setPadding(0, dp(6), 0, dp(6))
+            setOnCheckedChangeListener { _, v -> cb(v) }
+        })
+    }
+
+    private fun row(c: LinearLayout, label: String, value: String, ok: Boolean?, fixLabel: String? = null, fix: (() -> Unit)? = null) {
+        val r = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(2))
+        }
+        val t = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        text(t, label, 12f, DIM)
+        text(t, value, 15f, when (ok) { true -> CYAN; false -> Color.parseColor("#ff8a65"); null -> Color.WHITE })
+        r.addView(t)
+        if (fixLabel != null && fix != null) r.addView(Button(this).apply {
+            text = fixLabel
+            isAllCaps = false
+            setOnClickListener { fix() }
+        })
+        c.addView(r)
+    }
+
+    private fun dur(ms: Long): String {
+        val m = ms / 60_000
+        return if (m < 60) "$m daq" else "${m / 60} soat ${m % 60} daq"
+    }
+
+    private fun backgroundCard() {
+        val c = card()
+        text(c, "Fon rejimi", 16f, GOLD, true)
+        switch(c, "Fon rejimi (ilova yopiq bo'lsa ham ishlaydi)", Prefs.background(this)) { on ->
+            Prefs.setBackground(this, on)
+            if (on) AresService.start(this)
+            WakeService.sync(this)
+            render()
+        }
+        switch(c, "Ovozli uyg'otish — «Hey ARES»", Prefs.wake(this)) { on ->
+            Prefs.setWake(this, on)
+            if (on && !has(Manifest.permission.RECORD_AUDIO)) askBasics()
+            WakeService.sync(this)
+            render()
+        }
+        switch(c, "Ekran o'chiq paytda ham tinglash (o'chirsangiz — batareya tejaladi)", Prefs.screenOffListen(this)) { on ->
+            Prefs.setScreenOffListen(this, on)
+            WakeService.instance?.applyScreen()
+            render()
+        }
+
+        val micOk = has(Manifest.permission.RECORD_AUDIO)
+        row(c, "Mikrofon ruxsati", if (micOk) "Berilgan" else "Berilmagan", micOk, if (micOk) null else "Ruxsat") { askBasics() }
+        val pm = getSystemService(PowerManager::class.java)
+        val battOk = pm.isIgnoringBatteryOptimizations(packageName)
+        row(c, "Batareya optimallashtirish", if (battOk) "ARES uchun o'chirilgan ✓" else "Yoqilgan — tizim ARES'ni uxlatishi mumkin", battOk, if (battOk) null else "O'chirish") {
+            open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }
+
+        val svcOn = AresService.instance != null
+        row(c, "Aloqa xizmati", if (svcOn) "Ishlayapti" else "To'xtatilgan", svcOn)
+        val (wakeText, wakeOk) = when {
+            !Prefs.wake(this) || !Prefs.background(this) -> "To'xtatilgan (o'chirilgan)" to null
+            !micOk -> "To'xtatilgan — mikrofon ruxsati kerak" to false
+            WakeService.state == WakeService.State.RUNNING && WakeService.running() -> "Ishlayapti 🎤" to true
+            WakeService.state == WakeService.State.RUNNING -> Hotword.state to null
+            WakeService.state == WakeService.State.BLOCKED -> "To'xtatilgan — Android fonda ruxsat bermadi" to false
+            else -> "To'xtatilgan" to false
+        }
+        row(c, "«Hey ARES» tinglash", wakeText, wakeOk,
+            if (WakeService.want(this) && WakeService.instance == null) "Yoqish" else null) { WakeService.sync(this); render() }
+
+        // batareya sarfi — faqat o'lchangan raqamlar
+        text(c, "Batareya sarfi", 14f, GOLD, true).setPadding(0, dp(10), 0, dp(2))
+        val st = WakeService.Stats
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (st.since > 0) {
+            val up = now - st.since
+            val cpu = android.os.Process.getElapsedCpuTime() - st.cpuAtStart
+            val pct = if (up > 0) cpu * 100.0 / up else 0.0
+            text(c, "Tinglash davomiyligi: ${dur(up)}  •  uyg'otishlar: ${st.wakes}", 13f)
+            text(c, "ARES protsessor vaqti: ${cpu / 1000} s (${String.format(java.util.Locale.US, "%.1f", pct)}% vaqt)", 13f)
+            val b = WakeService.Stats.battery(this)
+            if (b >= 0 && st.batteryAtStart >= 0) {
+                val charging = WakeService.Stats.charging(this)
+                text(c, "Batareya: ${st.batteryAtStart}% → $b%" + (if (charging) " (zaryadlanmoqda)" else "") + " — bu butun telefon sarfi, faqat ARES emas", 12f, DIM)
+            }
+        } else {
+            text(c, if (st.lastDuration > 0) "Tinglash o'chiq. Oxirgi seans: ${dur(st.lastDuration)}" else "Tinglash o'chiq — sarf yo'q", 13f, DIM)
+        }
+        text(c, "Ilovalar bo'yicha aniq foizni Android o'zi hisoblaydi:", 12f, DIM)
+        button(c, "Tizimdagi batareya sarfini ochish") { open(Intent(Intent.ACTION_POWER_USAGE_SUMMARY)) }
     }
 
     // ------------------------------------------------------------ ruxsatlar
@@ -315,7 +432,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         render()
-        AresService.instance?.applyWake()
+        WakeService.sync(this)
     }
 
     private fun permsCard() {
@@ -418,7 +535,7 @@ class MainActivity : Activity() {
             a.main.post {
                 if (a.isDestroyed || a.isFinishing) return@post
                 // yozish maydoni fokusda bo'lsa qayta chizmaymiz — matn o'chib ketmasin
-                val sig = AresService.status + AresService.busy + AresService.voiceNote + Hotword.state + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
+                val sig = AresService.status + WakeService.state + WakeService.running() + AresService.busy + AresService.voiceNote + Hotword.state + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
                 if (sig == a.lastSig) return@post
                 a.lastSig = sig
                 if (a.currentFocus is EditText && (a.currentFocus as EditText).text.isNotEmpty()) return@post

@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit
 /**
  * ARES xizmati — doim ishlab turadi (foreground):
  *  - server bilan WebSocket aloqasi (uzilsa o'zi qayta ulanadi);
- *  - «ARES» so'zini oflayn tinglash (Hotword) → buyruqni yozib serverga yuborish;
+ *  - «Hey ARES» eshitilganda (WakeService) buyruqni yozib serverga yuborish;
  *  - server buyruqlarini bajarish (Commands) va natijani qaytarish;
  *  - javobni ekranda (Overlay) ko'rsatish va ovoz bilan o'qish (TTS);
  *  - kelgan bildirishnomalarni serverga yuborish.
@@ -45,7 +45,6 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     private var stopped = false
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var hotword: Hotword? = null
     private var micInFg = false
     private var lastServerMsg = System.currentTimeMillis()
 
@@ -80,8 +79,6 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         stopped = true
         instance = null
-        hotword?.stop()
-        holdCpu(false)
         stopVoice()
         ws?.close(1000, "stop")
         tts?.shutdown()
@@ -94,7 +91,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     private fun startFg() {
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        micInFg = Prefs.wake(this) && has(android.Manifest.permission.RECORD_AUDIO)
+        micInFg = has(android.Manifest.permission.RECORD_AUDIO)
         if (micInFg) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (has(android.Manifest.permission.ACCESS_FINE_LOCATION) || has(android.Manifest.permission.ACCESS_COARSE_LOCATION)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         try {
@@ -105,7 +102,6 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             micInFg = false
             fg(buildNotif("Ulanmoqda…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         }
-        applyWake()
     }
 
     private fun buildNotif(text: String): Notification {
@@ -187,7 +183,6 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     private val watchdog = object : Runnable {
         override fun run() {
             if (connected && System.currentTimeMillis() - lastServerMsg > 90_000) reconnect()
-            checkWake()
             main.postDelayed(this, 30_000)
         }
     }
@@ -200,7 +195,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 serverTts = m.optBoolean("tts")
                 connected = true
                 retryMs = 2000
-                setStatus("Ulangan ✓  «ARES» deb chaqiring")
+                setStatus(if (WakeService.state == WakeService.State.RUNNING) "Ulangan ✓  «Hey ARES» deb chaqiring" else "Ulangan ✓")
             }
             "auth_failed" -> {
                 Prefs.clear(this)
@@ -282,7 +277,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             .put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             .put("accessibility", AresAccessibility.instance != null)
             .put("notifications", AresNotificationListener.enabled(this))
-            .put("wake", hotword?.running == true)
+            .put("wake", WakeService.running())
     }
 
     // ------------------------------------------------------------ savol (matn yoki ovoz)
@@ -337,7 +332,15 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         tts?.stop()
         pendingVoice = null
         stopVoice()
-        hotword?.pause()
+        if (!micInFg) {
+            // xizmat mikrofonsiz boshlangan — egasi bosgan paytda mikrofon turini qo'shib ko'ramiz
+            try {
+                fg(buildNotif(status), fgType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                micInFg = true
+            } catch (_: Exception) {
+            }
+        }
+        WakeService.pause()
         Overlay.listening(this)
         pool.execute {
             // «Aha» — tinglayotganini bildiradi; tugashini kutamiz (aks holda o'z ovozi yozuvga tushadi)
@@ -348,7 +351,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 null
             }
             main.post {
-                hotword?.resume()
+                WakeService.resume()
                 when {
                     wav != null -> askAudio(wav)
                     follow -> { followCount = 0; Overlay.remove() } // suhbat tugadi — jim yopamiz
@@ -358,82 +361,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    // ------------------------------------------------------------ «ARES» tinglagichini uyg'oq tutish
-    private var wakeLock: android.os.PowerManager.WakeLock? = null
-
-    /** Ekran o'chganda ham protsessor uxlamasin — aks holda tinglash to'xtaydi */
-    private fun holdCpu(on: Boolean) {
-        if (on) {
-            if (wakeLock?.isHeld == true) return
-            wakeLock = getSystemService(android.os.PowerManager::class.java)
-                .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "ARES:hotword").apply { setReferenceCounted(false); acquire() }
-        } else {
-            wakeLock?.let { if (it.isHeld) it.release() }
-            wakeLock = null
-        }
-    }
-
-    /** Har 30 s: tinglagich to'xtab qolgan bo'lsa — qayta ochamiz */
-    fun checkWake() {
-        if (!Prefs.wake(this) || !has(android.Manifest.permission.RECORD_AUDIO)) return
-        val h = hotword
-        when {
-            h == null -> applyWake()
-            h.stuck() && player == null -> {
-                Log.i(TAG, "hotword to'xtab qolgan — qayta ochilmoqda")
-                h.restart()
-            }
-        }
-    }
-
-    /** Mikrofon xizmati ishlamayapti (masalan MIUI ilovani o'chirib, tizim fonda qayta ochgan) */
-    fun wakeBroken(): Boolean = Prefs.wake(this) && (!micInFg || hotword == null)
-
-    private var brokenNotified = false
-
-    /**
-     * Android fonda qayta ishga tushgan xizmatga mikrofonni bermaydi — buni aylanib o'tmaymiz,
-     * egasiga ochiq bildirishnoma: bir bosish bilan ilova ochiladi va tinglash qayta yoqiladi.
-     */
-    fun notifyWakeBroken() {
-        if (brokenNotified) return
-        brokenNotified = true
-        val pi = PendingIntent.getActivity(this, 21, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        try {
-            getSystemService(android.app.NotificationManager::class.java).notify(
-                21, Notification.Builder(this, AresApp.CH_ALERT).setSmallIcon(R.drawable.ic_ares)
-                    .setContentTitle("«ARES» tinglash to'xtadi")
-                    .setContentText("Telefon ilovani uxlatib qo'ydi. Qayta yoqish uchun bosing.")
-                    .setContentIntent(pi).setAutoCancel(true).build()
-            )
-        } catch (_: SecurityException) {
-        }
-    }
-
-    fun applyWake() {
-        val want = Prefs.wake(this) && has(android.Manifest.permission.RECORD_AUDIO)
-        if (want && hotword == null) {
-            if (!micInFg) {
-                // xizmat mikrofonsiz boshlangan (masalan telefon qayta yongandan keyin) — mikrofon bilan qayta boshlaymiz
-                try {
-                    fg(buildNotif(status), fgType or ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-                    micInFg = true
-                } catch (e: Exception) {
-                    setStatus("«ARES» tinglash uchun ilovani bir marta oching")
-                    return
-                }
-            }
-            hotword = Hotword(this) { main.post { listenNow() } }.also { it.start() }
-            holdCpu(true)
-            brokenNotified = false
-            getSystemService(android.app.NotificationManager::class.java).cancel(21)
-        } else if (!want) {
-            hotword?.stop()
-            hotword = null
-            holdCpu(false)
-        }
-        MainActivity.refresh()
-    }
+    /** Sozlama o'zgardi: «Hey ARES» tinglagichini (alohida xizmat) yoqish yoki o'chirish */
+    fun applyWake() = WakeService.sync(this)
 
     // ------------------------------------------------------------ ovoz (TTS)
     override fun onInit(status: Int) {
@@ -475,7 +404,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             stopVoice()
             val f = java.io.File(cacheDir, "javob.mp3")
             f.writeBytes(Base64.decode(b64, Base64.DEFAULT))
-            hotword?.pause()
+            WakeService.pause()
             player = android.media.MediaPlayer().apply {
                 setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 setDataSource(f.path)
@@ -498,7 +427,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         if (p != null) {
             try { p.stop() } catch (_: Exception) {}
             p.release()
-            hotword?.resume()
+            WakeService.resume()
         }
     }
 
@@ -582,6 +511,13 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         fun queueNotif(o: JSONObject) = synchronized(notifQueue) {
             notifQueue.addLast(o)
             while (notifQueue.size > 300) notifQueue.removeFirst()
+        }
+
+        /** Fon rejimi o'chirildi — ikkala xizmat ham to'xtaydi */
+        fun stopAll(c: Context) {
+            c.stopService(Intent(c, WakeService::class.java))
+            c.stopService(Intent(c, AresService::class.java))
+            status = "To'xtatilgan"
         }
 
         fun start(c: Context, action: String? = null) {

@@ -65,6 +65,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone|dataSync|location" />
 
+        <!-- «Hey ARES» tinglagichi: alohida xizmat, o'z bildirishnomasi bilan (mikrofon doim ko'rinib turadi) -->
+        <service
+            android:name=".WakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <service
             android:name=".AresNotificationListener"
             android:exported="true"

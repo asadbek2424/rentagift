@@ -38,11 +38,11 @@ class AresAccessibility : AccessibilityService() {
         if (now - lastCheck < 60_000) return
         lastCheck = now
         if (!Prefs.paired(this)) return
-        val s = AresService.instance
+        if (!Prefs.background(this)) return
         try {
-            if (s == null) AresService.start(this)
-            else if (s.wakeBroken()) s.notifyWakeBroken()
-            else s.checkWake()
+            if (AresService.instance == null) AresService.start(this)
+            // tinglagich kerak, lekin ishlamayapti — mikrofonni fonda o'zimiz yoqmaymiz, egasiga ochiq bildirishnoma
+            if (WakeService.want(this) && WakeService.instance == null) WakeService.notifyStoppedOnce(this)
         } catch (_: Exception) {
         }
     }
