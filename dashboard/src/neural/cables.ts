@@ -204,7 +204,7 @@ export const skyVert = /* glsl */ `
 varying vec3 v;
 void main() {
   v = normalize(position);
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); // fon doim kamera atrofida
 }`;
 export const skyFrag = /* glsl */ `
 uniform float uTime;
