@@ -13,11 +13,14 @@ import { Camera, NeuralScene, STATUS, agentStatus, type StatusKey } from "./Scen
 import { flyTo, goHome, nu, nuGet, nuSet, useNu, type Filter, type Layer } from "./state";
 import "./neural.css";
 
+/** Bosh sahifa — Neural Universe (bo'sh manzil yoki #neural). Eski panel — #klassik */
+export const isNeuralHash = () => location.hash === "" || location.hash === "#" || /^#neural\b/.test(location.hash);
+
 /** #neural — ARES Neural Universe sahifasi */
 export function useNeuralRoute() {
   useEffect(() => {
     const on = () => {
-      const open = /^#neural\b/.test(location.hash);
+      const open = isNeuralHash();
       setState(open ? { neuralOpen: true, selected: null, selectedNode: null, drawer: null } : { neuralOpen: false });
     };
     on();
@@ -63,7 +66,7 @@ export function NeuralUniverse() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (nuGet().selected) nuSet({ selected: null });
-      else location.hash = "";
+      else location.hash = "#klassik";
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -181,8 +184,9 @@ function Hud() {
         </nav>
         <div className="nu-top-r">
           <Search />
-          <button className="nu-ico" title="Yopish (Esc)" onClick={() => (location.hash = "")}>
-            <Icon path={IC.x} size={18} />
+          <button className="nu-menu" title="Boshqaruv paneli: Navbat, Kontaktlar, Command, Workflow, Chat, Studio…" onClick={() => (location.hash = "#klassik")}>
+            <Icon path="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" size={16} />
+            Panel
           </button>
         </div>
       </header>

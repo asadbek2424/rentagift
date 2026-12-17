@@ -538,3 +538,29 @@
     width: auto;
   }
 }
+.nu-menu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  color: #d8f8e8;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+@media (max-width: 900px) {
+  .nu-demo {
+    top: 118px;
+    white-space: nowrap;
+  }
+  .nu-label {
+    font-size: 10px;
+  }
+  .nu-label.agent {
+    font-size: 11px;
+  }
+}

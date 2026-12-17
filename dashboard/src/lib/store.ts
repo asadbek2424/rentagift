@@ -308,7 +308,7 @@ let state: State = {
   studioLive: {},
   studioTick: 0,
   stickersOpen: false,
-  neuralOpen: location.hash.startsWith("#neural"),
+  neuralOpen: location.hash === "" || location.hash === "#" || location.hash.startsWith("#neural"),
   command: location.hash.startsWith("#command"),
   workflows: location.hash.startsWith("#workflows"),
   stickerLive: {},
