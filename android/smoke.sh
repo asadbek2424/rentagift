@@ -75,11 +75,14 @@ PY
   sleep 2
 }
 python3 -m pip install -q --user pillow >/dev/null 2>&1 || pip3 install -q --user --break-system-packages pillow >/dev/null 2>&1 || true
+read W H < <(adb shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*' | tr x ' ')
+up() { adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 300; sleep 1; }
 shot home
-adb shell input swipe 500 1800 500 600 300; sleep 1; shot home2
+up; sleep 1; shot home2
 tap_text "Sozlamalar"; shot settings
-adb shell input swipe 500 1800 500 500 300; sleep 1; shot settings2
-adb shell input swipe 500 1800 500 500 300; sleep 1; shot settings3
+up; shot settings2
+up; shot settings3
+up; shot settings4
 tap_text "Tarix"; shot history
 adb logcat -d > smoke/logcat3.txt
 if grep -E "FATAL EXCEPTION" smoke/logcat3.txt; then

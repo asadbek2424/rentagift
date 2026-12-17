@@ -90,11 +90,12 @@ class OrbView(c: Context) : View(c) {
             Mode.LISTEN -> 1f + 0.025f * sin(phase * 2)
             else -> 1f
         }
-        val r = min(h * 0.42f, w * 0.3f) * breathe
+        val r = min(h * 0.36f, w * 0.28f) * breathe
 
-        // tashqi nur
-        glow.shader = RadialGradient(cx, cy, r * 2.1f, intArrayOf(Color.argb(150, 40, 120, 255), Color.argb(50, 30, 90, 255), Color.TRANSPARENT), floatArrayOf(0.35f, 0.6f, 1f), Shader.TileMode.CLAMP)
-        cv.drawCircle(cx, cy, r * 2.1f, glow)
+        // tashqi nur — ko'rinish chegarasidan chiqmaydi (to'rtburchak bo'lib qirqilmasin)
+        val gr = min(h / 2f, w / 2f) * 0.99f
+        glow.shader = RadialGradient(cx, cy, gr, intArrayOf(Color.argb(140, 40, 120, 255), Color.argb(45, 30, 90, 255), Color.TRANSPARENT), floatArrayOf(r / gr, (r / gr + 1f) / 2f, 1f), Shader.TileMode.CLAMP)
+        cv.drawCircle(cx, cy, gr, glow)
 
         // to'lqinlar
         if (waves) drawWaves(cv, w, cx, cy, r)
@@ -115,7 +116,7 @@ class OrbView(c: Context) : View(c) {
     }
 
     private fun drawWaves(cv: Canvas, w: Float, cx: Float, cy: Float, r: Float) {
-        val amp = when (mode) { Mode.LISTEN -> r * 0.42f; Mode.THINK -> r * 0.22f; else -> r * 0.14f }
+        val amp = when (mode) { Mode.LISTEN -> r * 0.5f; Mode.THINK -> r * 0.3f; else -> r * 0.22f }
         val spread = w * 0.26f
         val colors = intArrayOf(Color.argb(220, 90, 190, 255), Color.argb(160, 60, 120, 255), Color.argb(130, 140, 110, 255))
         for (k in 0..2) {

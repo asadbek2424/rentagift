@@ -326,6 +326,7 @@ class MainActivity : Activity() {
             AresService.listening -> "Eshityapman…" to GREEN
             AresService.busy -> "O'ylayapman…" to CYAN
             wakeOn -> "Men tinglayapman…" to GREEN
+            Prefs.wake(this) && WakeService.state == WakeService.State.RUNNING -> Hotword.state to CYAN
             !Prefs.wake(this) -> "Ovozli uyg'otish o'chiq — orbni bosing" to DIM
             else -> "Tinglash to'xtatilgan — Sozlamalarni oching" to Color.parseColor("#ffab40")
         }
