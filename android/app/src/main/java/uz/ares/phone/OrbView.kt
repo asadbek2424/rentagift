@@ -1,6 +1,5 @@
 package uz.ares.phone
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -10,7 +9,6 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.view.View
-import android.view.animation.LinearInterpolator
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.min
@@ -34,7 +32,6 @@ class OrbView(c: Context) : View(c) {
     var waves = true
 
     private var phase = 0f
-    private var anim: ValueAnimator? = null
     private val d = c.resources.displayMetrics.density
 
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -49,28 +46,38 @@ class OrbView(c: Context) : View(c) {
     // shader'lar o'lcham o'zgargandagina qayta yaratiladi (har kadrda emas) — GPU bilan yengil chiziladi
     private var cacheKey = -1f
 
+    /** Kadrlar chastotasi cheklangan animatsiya: batareya va protsessorni tejaydi */
+    private val tick = object : Runnable {
+        override fun run() {
+            val now = android.os.SystemClock.uptimeMillis()
+            val period = when (mode) { Mode.LISTEN -> 1400f; Mode.THINK -> 2600f; else -> 5200f }
+            phase = ((now % period.toLong()) / period) * (2 * PI).toFloat()
+            invalidate()
+            postDelayed(this, frameMs())
+        }
+    }
+
+    private fun frameMs(): Long = when (mode) { Mode.LISTEN -> 40L; Mode.THINK -> 60L; else -> 85L }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         restart()
     }
 
     override fun onDetachedFromWindow() {
-        anim?.cancel()
-        anim = null
+        removeCallbacks(tick)
         super.onDetachedFromWindow()
     }
 
+    override fun onWindowVisibilityChanged(v: Int) {
+        super.onWindowVisibilityChanged(v)
+        if (v == VISIBLE) restart() else removeCallbacks(tick)
+    }
+
     private fun restart() {
-        anim?.cancel()
-        anim = null
-        if (mode == Mode.LOGO) return
-        anim = ValueAnimator.ofFloat(0f, (2 * PI).toFloat()).apply {
-            duration = when (mode) { Mode.LISTEN -> 1400L; Mode.THINK -> 2600L; else -> 5200L }
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
-            start()
-        }
+        removeCallbacks(tick)
+        if (mode == Mode.LOGO || !isAttachedToWindow) return
+        post(tick)
     }
 
     override fun onDraw(cv: Canvas) {
