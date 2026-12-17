@@ -11,6 +11,7 @@ import { TRUNKS, type Tree } from "./tree";
 import { agentSlots, hash, layoutReal } from "./layout";
 import { HOME, nu, nuGet, nuSet, useNu, type Filter } from "./state";
 import * as S from "./shaders";
+import { buildCables, cableFrag, cableVert, skyFrag, skyVert } from "./cables";
 
 /** Agent holati → rang (o'ng paneldagi "Holatlar" bilan bir xil) */
 export const STATUS = {
@@ -49,7 +50,15 @@ const U = {
   uOn: { value: new Array(TRUNKS).fill(0) as number[] },
   uBorn: { value: new Array(TRUNKS).fill(0) as number[] },
   uAct: { value: new Array(TRUNKS).fill(0) as number[] },
+  /** tolalar: uyg'onish to'lqini, oqim qatlami, agent yorqinligi (silliq), hodisa chaqnashi */
+  uWave: { value: 0 },
+  uFlow: { value: 1 },
+  uLevel: { value: new Array(TRUNKS).fill(0) as number[] },
+  uHit: { value: new Array(TRUNKS).fill(0) as number[] },
 };
+/** Holat → tola yorqinligi */
+const LEVEL: Record<StatusKey, number> = { working: 1, online: 0.7, idle: 0.3, off: 0 };
+const HIT_GAP = 10_000; // bitta agent 10 soniyada ko'pi bilan bir marta chaqnaydi
 const mat = (vert: string, frag: string, extra: Record<string, { value: unknown }> = {}) =>
   new THREE.ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms: { ...U, ...extra }, ...blend });
 
@@ -85,6 +94,8 @@ export function NeuralScene({ tree, low }: { tree: Tree; low: boolean }) {
   return (
     <>
       <Driver tree={tree} slot={slot} low={low} />
+      {layers.tuman && <Sky />}
+      <Cables tree={tree} low={low} visible={layers.aloqa} flow={layers.oqim} />
       <Skeleton tree={tree} layers={layers} />
       {layers.yadro && <Core />}
       {layers.zarracha && <Stars count={low ? 1800 : 4000} />}
@@ -100,6 +111,8 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
   const { camera, size, gl } = useThree();
   const probeTick = useRef(0);
   const t0 = useRef(performance.now());
+  const hits = useRef(new Map<string, { seen: number; at: number }>());
+  const boxes = useRef<number[][]>([]);
   const seen = useRef(new WeakSet<object>());
   const v = useMemo(() => new THREE.Vector3(), []);
 
@@ -107,12 +120,15 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
     nu.camera = camera;
   }, [camera]);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.1);
     const now = performance.now();
     U.uTime.value = now / 1000;
     // kirish: olam yadrodan o'sib chiqadi (~4 s)
     const g = Math.min(1, (now - t0.current) / 4200);
-    U.uGrow.value = 220 * (1 - Math.pow(1 - g, 3));
+    U.uGrow.value = 260 * (1 - Math.pow(1 - g, 3));
+    // uyg'onish: avval qorong'i tolalar, keyin yadrodan yorug'lik to'lqini
+    U.uWave.value = Math.min(600, Math.max(0, (now - t0.current) / 1000 - 0.8) * 62 - 20);
     const cam = camera as THREE.PerspectiveCamera;
     U.uScale.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan((cam.fov * Math.PI) / 360));
     nu.size = { w: size.width, h: size.height };
@@ -132,6 +148,15 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
       const rt = st.agentsRt[a as AgentId];
       const last = st.activity[a as AgentId] ?? 0;
       if (rt?.status === "working" || now - last < 6000) act[t] = 1;
+      const target = act[t] ? 1 : LEVEL[agentStatus(id) ?? "idle"];
+      U.uLevel.value[t] += (target - U.uLevel.value[t]) * Math.min(1, dt * 2);
+      const h = hits.current.get(id) ?? { seen: last, at: -HIT_GAP };
+      if (last !== h.seen) {
+        h.seen = last;
+        if (now - h.at > HIT_GAP) (h.at = now), (U.uHit.value[t] = 1);
+      }
+      hits.current.set(id, h);
+      U.uHit.value[t] *= Math.exp(-dt * 1.8);
     }
 
     // real impulslar hisobi (Tarmoq dinamikasi → Oqim)
@@ -173,9 +198,12 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
         if (isAgent && d > 520) continue;
         cands.push({ id, d: isAgent ? d * 0.25 : d });
       }
-      cands.sort((a, b) => a.d - b.d);
+      cands.sort((a, b) => (a.id === "core" ? -1 : b.id === "core" ? 1 : a.d - b.d));
     }
     const lim = low ? 18 : els.length;
+    // nomlar bir-birini yopmasin: yaqinrog'i qoladi, ustiga tushgani yashirinadi
+    const used = boxes.current;
+    used.length = 0;
     for (let i = 0; i < els.length; i++) {
       const el = els[i];
       const c = i < lim ? cands[i] : undefined;
@@ -196,6 +224,12 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
       if (el.textContent !== text) el.textContent = text;
       el.style.opacity = c.id.startsWith("agent:") ? String(Math.max(0.35, Math.min(1, 1.6 - c.d * 4 / 420))) : "1";
       el.className = `nu-label ${c.id.startsWith("agent:") || c.id === "core" ? "agent" : ""}`;
+      const w = text.length * 7.4 + 14;
+      if (used.some((u) => x < u[0] + u[2] && x + w > u[0] && Math.abs(y - u[1]) < 24)) {
+        el.style.display = "none";
+        continue;
+      }
+      used.push([x, y, w]);
       el.style.display = "block";
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
@@ -203,12 +237,34 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
   return null;
 }
 
-/** Daraxt skeleti: chiziqlar, tola porlashi, tugunlar, klasterlar, tuman */
+/** Yo'g'on shoxlar: o'ralgan hajmli tolalar */
+function Cables({ tree, low, visible, flow }: { tree: Tree; low: boolean; visible: boolean; flow: boolean }) {
+  const geo = useMemo(() => buildCables(tree.branches, low), [tree, low]);
+  const m = useMemo(() => new THREE.ShaderMaterial({ vertexShader: cableVert, fragmentShader: cableFrag, uniforms: U }), []);
+  useEffect(() => () => geo.dispose(), [geo]);
+  useEffect(() => () => m.dispose(), [m]);
+  useEffect(() => {
+    U.uFlow.value = flow ? 1 : 0;
+  }, [flow]);
+  return <mesh geometry={geo} material={m} visible={visible} frustumCulled={false} />;
+}
+
+/** Fon tumanligi */
+function Sky() {
+  const m = useMemo(() => new THREE.ShaderMaterial({ vertexShader: skyVert, fragmentShader: skyFrag, uniforms: U, side: THREE.BackSide, depthWrite: false }), []);
+  useEffect(() => () => m.dispose(), [m]);
+  return (
+    <mesh material={m} renderOrder={-10} frustumCulled={false}>
+      <sphereGeometry args={[3000, 32, 20]} />
+    </mesh>
+  );
+}
+
+/** Daraxt skeleti: mayda chiziqlar, tugunlar, klasterlar, tuman */
 function Skeleton({ tree, layers }: { tree: Tree; layers: Record<string, boolean> }) {
   const m = useMemo(
     () => ({
       lines: mat(S.linesVert, S.linesFrag),
-      fibers: mat(S.pointsVert, S.pointsFrag, { uMode: { value: 0 } }),
       joints: mat(S.pointsVert, S.pointsFrag, { uMode: { value: 1 } }),
       clusters: mat(S.pointsVert, S.pointsFrag, { uMode: { value: 2 } }),
       nebula: mat(S.nebulaVert, S.nebulaFrag),
@@ -219,7 +275,6 @@ function Skeleton({ tree, layers }: { tree: Tree; layers: Record<string, boolean
   return (
     <group>
       <lineSegments geometry={tree.lines} material={m.lines} visible={layers.aloqa} frustumCulled={false} />
-      <points geometry={tree.fibers} material={m.fibers} visible={layers.zarracha} frustumCulled={false} />
       <points geometry={tree.joints} material={m.joints} visible={layers.tugun} frustumCulled={false} />
       <points geometry={tree.clusters} material={m.clusters} visible={layers.tugun} frustumCulled={false} />
       <points geometry={tree.nebula} material={m.nebula} visible={layers.tuman} frustumCulled={false} />
@@ -237,8 +292,8 @@ function Core() {
     // yadroga juda yaqinlashganda porlash ekranni to'ldirmasin
     const cd = camera.position.length();
     const near = THREE.MathUtils.smoothstep(cd, 8, 90);
-    if (a.current) (a.current.material as THREE.SpriteMaterial).opacity = 0.15 + 0.85 * near;
-    if (b.current) (b.current.material as THREE.SpriteMaterial).opacity = 0.28 * near;
+    if (a.current) (a.current.material as THREE.SpriteMaterial).opacity = 0.08 + 0.6 * near;
+    if (b.current) (b.current.material as THREE.SpriteMaterial).opacity = 0.16 * near;
     const t = performance.now() / 1000;
     const g = Math.min(1, U.uGrow.value / 40);
     const act = getState().pulses.length ? 1.15 : 1;
@@ -248,10 +303,10 @@ function Core() {
   return (
     <group>
       <sprite ref={b}>
-        <spriteMaterial map={tex} color="#2fd6a0" transparent opacity={0.28} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <spriteMaterial map={tex} color="#2fd6a0" transparent opacity={0.28} depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} />
       </sprite>
       <sprite ref={a}>
-        <spriteMaterial map={tex} color="#fff3c4" transparent opacity={1} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <spriteMaterial map={tex} color="#fff3c4" transparent opacity={1} depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} />
       </sprite>
     </group>
   );

@@ -63,12 +63,21 @@ export function goHome() {
   nu.controls?.setLookAt(HOME.pos.x, HOME.pos.y, HOME.pos.z, 0, 0, 0, true);
 }
 
-/** Tugunga uchib borish: agent — kattaroq masofadan, mayda tugun — juda yaqindan */
+/** Tugunga uchib borish: agent — yondan, kattaroq masofadan, mayda tugun — juda yaqindan */
 export function flyTo(id: string, dist?: number) {
   const p = nu.pos.get(id);
   const c = nu.controls;
   if (!p || !c || !nu.camera) return;
-  const d = dist ?? (id === "core" ? 60 : id.startsWith("agent:") ? 26 : 7);
+  if (id.startsWith("agent:") && dist === undefined) {
+    // agentga tashqaridan va yondan qaraladi: kamera boshqa tolalar ichiga kirib qolmaydi
+    const out = p.clone().normalize();
+    const side = new THREE.Vector3(out.z, 0, -out.x);
+    if (side.lengthSq() < 1e-3) side.set(1, 0, 0);
+    const at = p.clone().addScaledVector(out, 26).addScaledVector(side.normalize(), 52);
+    c.setLookAt(at.x, at.y + 8, at.z, p.x, p.y, p.z, true);
+    return;
+  }
+  const d = dist ?? (id === "core" ? 60 : 7);
   const dir = nu.camera.position.clone().sub(p);
   if (dir.lengthSq() < 1e-6) dir.set(0, 0.3, 1);
   dir.normalize();

@@ -17,9 +17,12 @@ export const TRUNKS = 20;
 /** lvl darajasidagi shox uzunligi (LOD shader bilan bir xil formula) */
 export const lenAt = (lvl: number) => BASE_LEN * Math.pow(SHRINK, lvl);
 
+/** Yo'g'on shox (lvl ≤ 3): cables.ts shundan hajmli tolalar yasaydi */
+export type Branch = { start: THREE.Vector3; ctrl: THREE.Vector3; end: THREE.Vector3; lvl: number; path0: number; path1: number; trunk: number };
+
 export type Tree = {
+  branches: Branch[];
   lines: THREE.BufferGeometry;
-  fibers: THREE.BufferGeometry; // yo'g'on shoxlar bo'ylab porlash nuqtalari
   joints: THREE.BufferGeometry; // shoxlanish tugunlari
   clusters: THREE.BufferGeometry; // uzoqdan ko'rinadigan klaster porlashlari
   nebula: THREE.BufferGeometry; // tuman (nebula)
@@ -45,11 +48,11 @@ function rng(seed: number) {
 const C_CORE = new THREE.Color("#e8ff8a");
 const C_GREEN = new THREE.Color("#3dff8e");
 const C_TEAL = new THREE.Color("#22e0c8");
-const C_CYAN = new THREE.Color("#3ab8ff");
-const C_BLUE = new THREE.Color("#4a6dff");
+const C_CYAN = new THREE.Color("#18b89a");
+const C_BLUE = new THREE.Color("#127f86");
 const C_GOLD = new THREE.Color("#ffc94d");
 
-/** Rang: yadro yaqinida oltin-yashil → yashil → moviy → ko'k (chetlarda) */
+/** Rang: yadro yaqinida oltin-yashil → yashil → to'q moviy-yashil (chetlarda) */
 function colorAt(r: number, lvl: number, rand: () => number, out: THREE.Color) {
   const t = Math.min(1, r / 170);
   if (t < 0.25) out.copy(C_CORE).lerp(C_GREEN, t / 0.25);
@@ -76,10 +79,11 @@ class Buf {
   }
 }
 
-export function buildTree(depth: number, seed = 7): Tree {
+/** cableLvls — nechta daraja hajmli tola bo'ladi; qolgan maydalari chiziq */
+export function buildTree(depth: number, cableLvls = 4, seed = 7): Tree {
   const rand = rng(seed);
   const L = new Buf();
-  const F = new Buf();
+  const branches: Branch[] = [];
   const J = new Buf();
   const C = new Buf();
   const N = new Buf();
@@ -120,7 +124,8 @@ export function buildTree(depth: number, seed = 7): Tree {
       paths.push(path);
       prev.copy(p);
     }
-    for (let i = 0; i < steps; i++) {
+    if (lvl < cableLvls) branches.push({ start: start.clone(), ctrl, end: end.clone(), lvl, path0, path1: path, trunk });
+    else for (let i = 0; i < steps; i++) {
       for (const k of [i, i + 1]) {
         const q = pts[k];
         colorAt(q.length(), lvl, rand, col);
@@ -130,23 +135,6 @@ export function buildTree(depth: number, seed = 7): Tree {
         L.push("aPath", paths[k]);
         L.push("aSeed", seedA);
         L.push("aTrunk", trunk);
-      }
-    }
-    // yo'g'on shoxlar: zich porlash nuqtalari (nurli tola hissi)
-    if (lvl <= 3) {
-      const dens = lvl === 0 ? 5 : lvl === 1 ? 3 : 2;
-      for (let i = 0; i < steps * dens; i++) {
-        const t = (i + rand()) / (steps * dens);
-        const mt = 1 - t;
-        p.set(0, 0, 0).addScaledVector(start, mt * mt).addScaledVector(ctrl, 2 * mt * t).addScaledVector(end, t * t);
-        p.addScaledVector(perp(dir), len * 0.012 * (4 - lvl) * rand());
-        colorAt(p.length(), lvl, rand, col);
-        F.push("position", p.x, p.y, p.z);
-        F.push("aCol", col.r, col.g, col.b);
-        F.push("aLvl", lvl);
-        F.push("aSize", 2.2 * Math.pow(0.62, lvl) * (0.6 + rand() * 0.8));
-        F.push("aPath", path0 + (path - path0) * t);
-        F.push("aTrunk", trunk);
       }
     }
     // shoxlanish tuguni (uchida)
@@ -185,7 +173,7 @@ export function buildTree(depth: number, seed = 7): Tree {
         // markazdan uzoqlashishga moyil (olam kengayadi, o'ziga qaytib kelmaydi)
         tmp.copy(at).normalize();
         nd.multiplyScalar(0.75).addScaledVector(tmp, 0.25).normalize();
-        const [s, n] = branch(at, nd, len * (0.55 + rand() * 0.15), lvl + 1, paths[idx], trunk);
+        const [s, n] = branch(at, nd, (lvl === 0 ? BASE_LEN : len) * (0.55 + rand() * 0.15), lvl + 1, paths[idx], trunk);
         sum.add(s);
         cnt += n;
       }
@@ -210,7 +198,7 @@ export function buildTree(depth: number, seed = 7): Tree {
     const th = i * Math.PI * (3 - Math.sqrt(5));
     const d = new THREE.Vector3(Math.cos(th) * r, y * 0.85, Math.sin(th) * r).add(new THREE.Vector3((rand() - 0.5) * 0.3, (rand() - 0.5) * 0.3, (rand() - 0.5) * 0.3)).normalize();
     const start = d.clone().multiplyScalar(3);
-    const len = BASE_LEN * (0.85 + rand() * 0.35);
+    const len = BASE_LEN * (1.3 + rand() * 0.4); // agentlar yadrodan uzoqroq: nomlar tiqilmaydi
     trunkDir.push(d);
     // trunk uchi (agent joyi) — egri chiziq uchiga yaqin (taxminan); aniq nuqta junction'dan olinadi
     const before = J.a.position?.length ?? 0;
@@ -221,8 +209,8 @@ export function buildTree(depth: number, seed = 7): Tree {
   }
 
   return {
+    branches,
     lines: L.geo({ position: 3, aCol: 3, aLvl: 1, aPath: 1, aSeed: 1, aTrunk: 1 }),
-    fibers: F.geo({ position: 3, aCol: 3, aLvl: 1, aSize: 1, aPath: 1, aTrunk: 1 }),
     joints: J.geo({ position: 3, aCol: 3, aLvl: 1, aSize: 1, aPath: 1, aTrunk: 1 }),
     clusters: C.geo({ position: 3, aCol: 3, aLvl: 1, aSize: 1, aTrunk: 1 }),
     nebula: N.geo({ position: 3, aCol: 3, aSize: 1 }),
