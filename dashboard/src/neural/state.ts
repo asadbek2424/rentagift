@@ -14,6 +14,10 @@ type NU = {
   dynamics: boolean;
   layers: Record<Layer, boolean>;
   selected: string | null;
+  /** boshqaruv menyusi ochiqmi */
+  menu: boolean;
+  /** o'sish tarixi paneli */
+  history: boolean;
   /** tarmoqdagi real impulslar: oxirgi 60 s (performance.now) */
   flowTimes: number[];
 };
@@ -25,6 +29,8 @@ let s: NU = {
   dynamics: true,
   layers: { tugun: true, aloqa: true, oqim: true, tuman: true, zarracha: true, yadro: true },
   selected: null,
+  menu: false,
+  history: false,
   flowTimes: [],
 };
 const subs = new Set<() => void>();

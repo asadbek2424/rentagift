@@ -1,3 +1,4 @@
+import { useStore } from "../lib/store";
 import { useEffect, useRef, useState } from "react";
 
 /**
@@ -260,4 +261,11 @@ export function LoginScreen() {
       </div>
     </div>
   );
+}
+
+/** Sessiya yo'q — hech qanday ma'lumot ko'rsatilmaydi; kirish sahifasi (Telegram kodi). */
+export function LockScreen() {
+  const link = useStore((s) => s.link);
+  if (link !== "locked") return null;
+  return <LoginScreen />;
 }

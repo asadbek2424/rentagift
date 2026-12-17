@@ -2,7 +2,7 @@
 .nu-root {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 1;
   background: #03060d;
   color: #d9fbe9;
   font-family: inherit;
@@ -562,5 +562,289 @@
   }
   .nu-label.agent {
     font-size: 11px;
+  }
+}
+
+/* Neural ustidagi bo'limlar (navbat, kontaktlar, agent paneli, chat …) */
+.nu-over {
+  z-index: 10;
+}
+
+/* aloqa holati */
+.nu-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: #9ff7d0;
+  border: 1px solid rgba(61, 255, 142, 0.35);
+  background: rgba(61, 255, 142, 0.08);
+  filter: none;
+}
+.nu-link i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3dff8e;
+  box-shadow: 0 0 8px #3dff8e;
+  animation: nu-blink 1.6s ease-in-out infinite;
+}
+.nu-link.offline,
+.nu-link.connecting {
+  color: #ffc94d;
+  border-color: rgba(255, 201, 77, 0.35);
+}
+.nu-link.offline i,
+.nu-link.connecting i {
+  background: #ffc94d;
+  box-shadow: 0 0 8px #ffc94d;
+}
+.nu-link.demo {
+  color: #c9a2ff;
+  border-color: rgba(180, 140, 255, 0.4);
+}
+.nu-link.demo i {
+  background: #b48cff;
+  box-shadow: 0 0 8px #b48cff;
+}
+@keyframes nu-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+.nu-menu.on {
+  border-color: rgba(61, 255, 142, 0.6);
+  color: var(--g);
+}
+.nu-count {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #8a5cff;
+  color: #fff;
+  font-size: 11px;
+  text-align: center;
+}
+
+/* menyu */
+.nu-sheet {
+  position: absolute;
+  top: 62px;
+  right: 16px;
+  width: min(430px, calc(100vw - 24px));
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(5, 15, 19, 0.92);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 30px rgba(61, 255, 142, 0.06);
+  z-index: 5;
+}
+.nu-sheet[hidden] {
+  display: none;
+}
+.nu-sheet-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.nu-sheet-stats span {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+  color: rgba(200, 230, 220, 0.6);
+}
+.nu-sheet-stats b {
+  font-size: 18px;
+  color: #effff6;
+  font-variant-numeric: tabular-nums;
+}
+.nu-sheet-stats .warn b {
+  color: #ffc94d;
+}
+.nu-sheet .controls {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.nu-sheet .controls button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 !important;
+  padding: 10px 12px !important;
+  border-radius: 11px;
+  border: 1px solid rgba(61, 255, 142, 0.18);
+  background: rgba(61, 255, 142, 0.04);
+  color: #dff8ec;
+  font: inherit;
+  font-size: 13px !important;
+  cursor: pointer;
+  box-shadow: none;
+}
+.nu-sheet .controls button:hover,
+.nu-sheet .controls button.active {
+  border-color: rgba(61, 255, 142, 0.5);
+  background: rgba(61, 255, 142, 0.1);
+}
+.nu-sheet .controls button svg {
+  color: var(--g);
+}
+.nu-sheet .controls .kill {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+.nu-sheet .controls .kill.on {
+  color: #04130b;
+  background: linear-gradient(90deg, #3dff8e, #22e0c8);
+}
+.nu-sheet .controls .kill.on svg {
+  color: #04130b;
+}
+.nu-sheet .controls .kill.off {
+  color: #ffb3b3;
+  border-color: rgba(255, 90, 110, 0.45);
+}
+.nu-sheet .count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #8a5cff;
+  color: #fff;
+  font-size: 11px;
+}
+
+/* jonli faollik */
+.nu-activity {
+  position: absolute;
+  right: 16px;
+  top: 480px;
+  width: 210px;
+  max-height: calc(100vh - 600px);
+  overflow: hidden;
+}
+.nu-activity h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.nu-activity h4 em {
+  margin-left: auto;
+  font-style: normal;
+  color: rgba(200, 230, 220, 0.5);
+}
+.nu-live {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3dff8e;
+  box-shadow: 0 0 8px #3dff8e;
+  animation: nu-blink 1.6s infinite;
+}
+.nu-activity ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nu-activity li {
+  padding: 6px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.nu-activity li div {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.nu-activity li b {
+  color: #dffbee;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nu-activity li span {
+  color: var(--c);
+  font-size: 10.5px;
+}
+.nu-activity li time {
+  margin-left: auto;
+  color: rgba(200, 230, 220, 0.45);
+  font-size: 10.5px;
+}
+.nu-activity li p {
+  margin: 2px 0 0;
+  color: rgba(210, 235, 225, 0.7);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+@media (max-height: 760px) {
+  .nu-activity {
+    display: none;
+  }
+}
+
+/* o'sish tarixi */
+.nu-time {
+  position: absolute;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 24px));
+}
+.nu-time .gtime {
+  position: static;
+  transform: none;
+  width: auto;
+  background: var(--glass);
+  border-color: var(--line);
+}
+.nu-hist {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 48px;
+  background: none;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  padding-left: 12px;
+  color: rgba(200, 230, 220, 0.6);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.nu-hist svg {
+  color: var(--c);
+}
+.nu-hist.on {
+  color: var(--g);
+}
+@media (max-width: 900px) {
+  .nu-link {
+    display: none;
+  }
+  .nu-sheet {
+    top: 112px;
+    right: 8px;
+  }
+  .nu-time {
+    bottom: 56px;
   }
 }

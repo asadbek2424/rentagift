@@ -176,7 +176,8 @@ varying float vA;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   float flow = pow(max(0.0, 1.0 - abs(fract(aT - uTime * 0.35) - 0.5) * 8.0), 2.0);
-  vA = aA * (0.55 + flow * 1.6);
+  // kamera yonidan o'tgan chiziq ekranni kesib o'tmasin
+  vA = aA * (0.55 + flow * 1.6) * smoothstep(2.0, 18.0, -mv.z);
   vCol = aCol;
   gl_Position = projectionMatrix * mv;
 }`;

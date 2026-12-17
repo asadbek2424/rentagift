@@ -3,9 +3,10 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { CameraControls } from "@react-three/drei";
 import * as THREE from "three";
 import { AGENTS, type AgentId } from "../lib/agents";
-import { effWeight, graph, TYPE_INFO, useGraphVersion, type GNode } from "../lib/graph";
+import { effWeight, graph, TYPE_INFO, useGraphVersion, visibleAt, type GNode } from "../lib/graph";
+import { coreScreen } from "../lib/coreScreen";
 import { getState, useStore } from "../lib/store";
-import { radialTexture } from "../scene/textures";
+import { radialTexture } from "../lib/textures";
 import { TRUNKS, type Tree } from "./tree";
 import { agentSlots, hash, layoutReal } from "./layout";
 import { HOME, nu, nuGet, nuSet, useNu, type Filter } from "./state";
@@ -115,6 +116,12 @@ function Driver({ tree, slot, low }: { tree: Tree; slot: Map<string, number>; lo
     const cam = camera as THREE.PerspectiveCamera;
     U.uScale.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan((cam.fov * Math.PI) / 360));
     nu.size = { w: size.width, h: size.height };
+    // chat energiya tolasi uchun yadroning ekrandagi joyi
+    v.set(0, 0, 0).project(camera);
+    coreScreen.x = ((v.x + 1) / 2) * size.width;
+    coreScreen.y = ((1 - v.y) / 2) * size.height;
+    coreScreen.visible = v.z < 1;
+    coreScreen.scale = Math.min(1.6, Math.max(0.5, 60 / camera.position.length()));
 
     // faol agentlar: real holat "working" yoki yaqindagi hodisa
     const st = getState();
@@ -310,6 +317,7 @@ function RealNodes({ ver, filter, agentsRt, visible }: { ver: number; filter: Fi
     let i = 0;
     for (const node of all.values()) {
       if (node.type === "core") continue;
+      if (node.born_at && !visibleAt(node.born_at)) continue; // o'sish tarixi rejimi
       const pos = nu.pos.get(node.id);
       if (!pos) continue;
       ids.push(node.id);
@@ -380,6 +388,7 @@ function Links({ ver, visible }: { ver: number; visible: boolean }) {
     const edges = [...graph.edges.values()].map((e) => ({ e, w: effWeight(e, now) })).sort((x, y) => y.w - x.w).slice(0, 3000);
     const c = new THREE.Color();
     for (const { e, w } of edges) {
+      if (!visibleAt(e.born_at)) continue;
       const A = nu.pos.get(e.src);
       const B = nu.pos.get(e.dst);
       if (!A || !B) continue;

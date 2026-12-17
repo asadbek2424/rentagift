@@ -6,28 +6,18 @@ import { AGENTS } from "../lib/agents";
 import { graph, neighbors, TYPE_INFO, useGraphVersion } from "../lib/graph";
 import { savePref } from "../lib/prefs";
 import { setState, useStore } from "../lib/store";
+import { ControlBar } from "../ui/Control";
+import { GraphTimeline } from "../ui/GraphUi";
+import { AGENT_MAP } from "../lib/agents";
+import { KIND_LABEL, clock } from "../ui/format";
+import { closeChat, getChat, openChat } from "../lib/chat";
+import { isDemo } from "../lib/api";
 import { Icon } from "../ui/Icon";
 import { IC } from "../ui/icons";
 import { buildTree } from "./tree";
 import { Camera, NeuralScene, STATUS, agentStatus, type StatusKey } from "./Scene";
 import { flyTo, goHome, nu, nuGet, nuSet, useNu, type Filter, type Layer } from "./state";
 import "./neural.css";
-
-/** Bosh sahifa — Neural Universe (bo'sh manzil yoki #neural). Eski panel — #klassik */
-export const isNeuralHash = () => location.hash === "" || location.hash === "#" || /^#neural\b/.test(location.hash);
-
-/** #neural — ARES Neural Universe sahifasi */
-export function useNeuralRoute() {
-  useEffect(() => {
-    const on = () => {
-      const open = isNeuralHash();
-      setState(open ? { neuralOpen: true, selected: null, selectedNode: null, drawer: null } : { neuralOpen: false });
-    };
-    on();
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-  }, []);
-}
 
 const TABS: { id: Filter; label: string }[] = [
   { id: "koinot", label: "Koinot" },
@@ -56,7 +46,28 @@ const I = {
   focus: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M12 10a2 2 0 1 1 0 4 2 2 0 0 1 0-4z",
 };
 
+/** Tanlash: agent — agent paneli, tool — tool paneli, qolganlari — tugun kartasi */
+function select(id: string | null) {
+  nuSet({ selected: id });
+  if (!id) return setState({ selected: null, selectedTool: null });
+  if (id.startsWith("agent:")) setState({ selected: id.slice(6) as never, selectedTool: null, drawer: null });
+  else if (id.startsWith("tool:")) setState({ selectedTool: id.slice(5), selected: null, drawer: null });
+  else setState({ selected: null, selectedTool: null });
+}
+
 export function NeuralUniverse() {
+  // boshqa panellardan (tool paneli, hodisa kartasi) tugun tanlansa — unga uchib borish
+  const selGraph = useStore((s) => s.selectedGraph);
+  useEffect(() => {
+    if (!selGraph) return;
+    nuSet({ selected: selGraph });
+    flyTo(selGraph);
+    setState({ selectedGraph: null });
+  }, [selGraph]);
+  const selAgent = useStore((s) => s.selected);
+  useEffect(() => {
+    if (selAgent) flyTo(selAgent === "core" ? "core" : `agent:${selAgent}`);
+  }, [selAgent]);
   const quality = useStore((s) => s.quality);
   const low = quality === "low" || (typeof window !== "undefined" && window.innerWidth < 800);
   const tree = useMemo(() => buildTree(low ? 6 : 7), [low]);
@@ -66,7 +77,7 @@ export function NeuralUniverse() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (nuGet().selected) nuSet({ selected: null });
-      else location.hash = "#klassik";
+      if (nuGet().menu) nuSet({ menu: false });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -100,12 +111,12 @@ export function NeuralUniverse() {
           down.current = null;
           if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
           const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-          nuSet({ selected: pick(e.clientX - r.left, e.clientY - r.top, r) });
+          select(pick(e.clientX - r.left, e.clientY - r.top, r));
         }}
         onDoubleClick={(e) => {
           const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
           const id = pick(e.clientX - r.left, e.clientY - r.top, r);
-          if (id) (nuSet({ selected: id }), flyTo(id));
+          if (id) (select(id), flyTo(id));
         }}
       >
         <Canvas key={low ? "low" : "high"} dpr={low ? [1, 1.25] : [1, 2]} camera={{ fov: 55, near: 0.05, far: 6000, position: [0, 160, 720] }} gl={{ antialias: !low, powerPreference: "high-performance" }}>
@@ -156,6 +167,7 @@ function Hud() {
   const quality = useStore((s) => s.quality);
   const link = useStore((s) => s.link);
   const [panels, setPanels] = useState(typeof window === "undefined" || window.innerWidth > 900);
+  const history = useNu((s) => s.history);
 
   const setQuality = () => {
     const q = quality === "high" ? "low" : "high";
@@ -174,6 +186,7 @@ function Hud() {
             <b>ARES</b>
             <span>Neural Universe</span>
           </div>
+          <LinkBadge />
         </div>
         <nav className="nu-tabs">
           {TABS.map((t) => (
@@ -184,10 +197,7 @@ function Hud() {
         </nav>
         <div className="nu-top-r">
           <Search />
-          <button className="nu-menu" title="Boshqaruv paneli: Navbat, Kontaktlar, Command, Workflow, Chat, Studio…" onClick={() => (location.hash = "#klassik")}>
-            <Icon path="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" size={16} />
-            Panel
-          </button>
+          <MenuButton />
         </div>
       </header>
 
@@ -252,6 +262,11 @@ function Hud() {
         </div>
         {panels && dynamics && <Dynamics />}
       </div>
+      {history && (
+        <div className="nu-time">
+          <GraphTimeline />
+        </div>
+      )}
 
       {panels && (
         <section className="nu-panel nu-elements">
@@ -266,7 +281,9 @@ function Hud() {
           </div>
         </section>
       )}
+      {panels && <Activity />}
 
+      <MenuSheet />
       <NodeCard />
       {link === "demo" && <div className="nu-demo">Demo rejim — real ma'lumot ulanmagan</div>}
     </>
@@ -314,6 +331,7 @@ function Dynamics() {
     { k: "Ulanish", v: graph.today.edges, hint: "bugun paydo bo'lgan bog'lanishlar", p: IC.link },
     { k: "Kengayish", v: graph.nodes.size, hint: "tarmoqdagi jami tugunlar", p: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" },
   ];
+  const history = useNu((s) => s.history);
   return (
     <section className="nu-panel nu-dyn">
       <h4>Tarmoq dinamikasi</h4>
@@ -325,6 +343,10 @@ function Dynamics() {
             {i.k}
           </span>
         ))}
+        <button className={`nu-hist ${history ? "on" : ""}`} title="O'sish tarixi: tarmoq qanday o'sganini vaqt bo'yicha ko'rish" onClick={() => nuSet({ history: !history })}>
+          <Icon path={IC.history} size={20} />
+          Tarix
+        </button>
       </div>
     </section>
   );
@@ -346,7 +368,7 @@ function Search() {
     return out.slice(0, 8);
   }, [q]);
   const go = (id: string) => {
-    nuSet({ selected: id });
+    select(id);
     flyTo(id);
     setOpen(false);
   };
@@ -380,7 +402,8 @@ function NodeCard() {
   const id = useNu((s) => s.selected);
   useGraphVersion();
   useStore((s) => s.agentsRt);
-  if (!id) return null;
+  // agent va tool'lar uchun o'zining to'liq paneli ochiladi
+  if (!id || id.startsWith("agent:") || id.startsWith("tool:")) return null;
   const n = graph.nodes.get(id);
   const agent = AGENTS.find((a) => (a.id === "core" ? "core" : `agent:${a.id}`) === id);
   const label = id === "core" ? "ARES Core" : (agent?.name ?? n?.label ?? id);
@@ -422,6 +445,140 @@ function NodeCard() {
         <Icon path={I.focus} size={16} />
         Fokus
       </button>
+    </section>
+  );
+}
+
+const LINK_LABEL = { connecting: "ULANMOQDA", live: "LIVE", offline: "OFFLINE", demo: "DEMO", locked: "KIRISH KERAK" } as const;
+function LinkBadge() {
+  const link = useStore((s) => s.link);
+  return (
+    <span className={`nu-link ${link}`} title="Server bilan aloqa">
+      <i />
+      {LINK_LABEL[link]}
+    </span>
+  );
+}
+
+function MenuButton() {
+  const open = useNu((s) => s.menu);
+  const q = useStore((s) => s.snapshot?.telegram.queue?.total ?? 0);
+  return (
+    <button className={`nu-menu ${open ? "on" : ""}`} title="Boshqaruv: Avto-javob, Navbat, Kontaktlar, Command, Workflow, Chat, Studio…" onClick={() => nuSet({ menu: !open })}>
+      <Icon path="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" size={16} />
+      Menyu
+      {q > 0 && <b className="nu-count">{q}</b>}
+    </button>
+  );
+}
+
+/** Shu qurilmadan chiqish: serverda sessiya o'chiriladi, cookie tozalanadi */
+async function logout() {
+  if (!confirm("Bu qurilmadan chiqasizmi?")) return;
+  await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
+  location.reload();
+}
+
+/** Boshqaruv menyusi: eski paneldagi barcha ishlaydigan funksiyalar */
+function MenuSheet() {
+  const open = useNu((s) => s.menu);
+  const tg = useStore((s) => s.snapshot?.telegram);
+  const studio = useStore((s) => s.snapshot?.studio);
+  const drawer = useStore((s) => s.drawer);
+  useEffect(() => {
+    // bo'lim ochilsa menyu yopiladi
+    if (drawer) nuSet({ menu: false });
+  }, [drawer]);
+  const go = (h: string) => {
+    nuSet({ menu: false });
+    location.hash = h;
+  };
+  return (
+    <div className="nu-sheet" hidden={!open}>
+      <div className="nu-sheet-stats">
+        <span>
+          <b>{tg?.received ?? "—"}</b>Bugun keldi
+        </span>
+        <span>
+          <b>{tg?.replies ?? "—"}</b>AI javob
+        </span>
+        <span className={(tg?.queue?.total ?? 0) > 0 ? "warn" : ""}>
+          <b>{tg?.queue?.total ?? "—"}</b>Navbatda
+        </span>
+      </div>
+      <ControlBar>
+        <button className="tab" onClick={() => go("#command")} title="ARES Command Center">
+          <Icon path="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" size={18} />
+          Command
+        </button>
+        <button className="tab" onClick={() => go("#workflows")} title="Workflows — avtomatlashtirish">
+          <Icon path={IC.bolt} size={18} />
+          Workflow
+        </button>
+        <button
+          className="tab"
+          onClick={() => {
+            nuSet({ menu: false });
+            if (getChat().open && !getChat().minimized) closeChat();
+            else void openChat();
+          }}
+          title="ARES Neural Chat"
+        >
+          <Icon path={IC.chat} size={18} />
+          Chat
+        </button>
+        <button className="tab" onClick={() => go("#studio/dashboard")} title="Stick War Video Studio">
+          <Icon path={IC.clapper} size={18} />
+          Studio{(studio?.awaiting ?? 0) > 0 ? <b className="count">{studio!.awaiting}</b> : null}
+        </button>
+        <button className="tab" onClick={() => go("#stickers")} title="Sticker Studio">
+          <Icon path={IC.smile} size={18} />
+          Stiker
+        </button>
+        {!isDemo() && (
+          <button className="tab" onClick={() => void logout()} title="Bu qurilmadan chiqish">
+            <Icon path={IC.logout} size={18} />
+            Chiqish
+          </button>
+        )}
+      </ControlBar>
+    </div>
+  );
+}
+
+/** Jonli faollik: real hodisalar oqimi (bosilsa — hodisa tafsiloti yoki suhbat) */
+function Activity() {
+  const events = useStore((s) => s.events);
+  const [open, setOpen] = useState(true);
+  return (
+    <section className="nu-panel nu-activity">
+      <h4 onClick={() => setOpen(!open)}>
+        <i className="nu-live" />
+        Jonli faollik
+        <em>{open ? "▾" : "▴"}</em>
+      </h4>
+      {open && (
+        <ul>
+          {events.slice(0, 6).map((e) => {
+            const a = AGENT_MAP[e.from] ?? AGENT_MAP.core;
+            return (
+              <li
+                key={e.id}
+                onClick={() => (e.id > 0 && !isDemo() ? setState({ selectedEvent: e.id }) : e.chatId ? setState({ convo: e.chatId }) : select(`agent:${e.from}`))}
+                title="Tafsilot"
+              >
+                <div>
+                  <b>{a.name}</b>
+                  <span>{KIND_LABEL[e.kind]}</span>
+                  <time>{clock(e.ts)}</time>
+                </div>
+                <p>{e.text}</p>
+              </li>
+            );
+          })}
+          {events.length === 0 && <li className="nu-muted">Hodisalar kutilmoqda…</li>}
+        </ul>
+      )}
     </section>
   );
 }

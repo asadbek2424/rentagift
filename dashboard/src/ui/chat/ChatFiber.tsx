@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { coreScreen } from "../../scene/coreScreen";
+import { coreScreen } from "../../lib/coreScreen";
 import { getChat } from "../../lib/chat";
 
 /**

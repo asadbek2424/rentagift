@@ -1,4 +1,12 @@
-import { spherePoint } from "../scene/layout";
+/** Fibonacci shar nuqtasi (agentlarning standart joyi) */
+function spherePoint(i: number, n: number): [number, number, number] {
+  const R = 8.6 * 0.77;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const y = 1 - ((i + 0.5) / n) * 2;
+  const r = Math.sqrt(1 - y * y);
+  const t = golden * i + 0.6;
+  return [Math.cos(t) * r * R, y * R, Math.sin(t) * r * R];
+}
 
 /** Shar sirtidagi agentlar soni (yadrosiz) — Fibonacci tarqatish uchun */
 const AGENT_COUNT = 18;
