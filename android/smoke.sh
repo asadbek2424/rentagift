@@ -35,7 +35,12 @@ pid=$(adb shell pidof uz.ares.phone || true)
 if [ -z "$pid" ]; then echo "❌ jarayon yo'q"; exit 1; fi
 grep -q "AresService" smoke/services.txt || { echo "❌ AresService ishlamayapti"; exit 1; }
 # «Hey ARES» tinglagichi: alohida mikrofon xizmati ochiq bildirishnoma bilan ishga tushishi kerak
-adb shell run-as uz.ares.phone sed -i 's/name="wake" value="false"/name="wake" value="true"/' shared_prefs/ares.xml
+sed 's/name="wake" value="false"/name="wake" value="true"/' smoke/ares.xml > smoke/ares2.xml
+adb push smoke/ares2.xml /data/local/tmp/ares2.xml
+adb shell chmod 644 /data/local/tmp/ares2.xml
+adb shell am force-stop uz.ares.phone
+adb shell run-as uz.ares.phone cp /data/local/tmp/ares2.xml shared_prefs/ares.xml
+adb shell run-as uz.ares.phone cat shared_prefs/ares.xml
 adb shell am force-stop uz.ares.phone
 adb logcat -c
 adb shell am start -W -n uz.ares.phone/.MainActivity
