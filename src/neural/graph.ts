@@ -88,6 +88,7 @@ const AGENT_LABEL: Record<string, string> = {
   memory: "Memory AI",
   studio: "Stick War Video Studio",
   stickers: "Sticker Studio",
+  cs2: "CS2 Highlights AI",
 };
 export const agentNode = (a: string) => (a === "core" ? "core" : `agent:${a}`);
 export const agentDef = (a: string): NodeDef => ({ id: agentNode(a), type: a === "core" ? "core" : "agent", label: AGENT_LABEL[a] ?? a, parent: a === "core" ? null : "core" });

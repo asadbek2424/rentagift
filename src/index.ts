@@ -52,6 +52,7 @@ import { migratePcModule, registerPcOwner, startPc } from "./pc/index.js";
 import { migratePhone, startPhone } from "./phone/hub.js";
 import { registerPhoneOwner } from "./phone/telegram.js";
 import { registerRoomsEarly, registerRoomsOwner, roomOf } from "./rooms.js";
+import { startCs2 } from "./cs2/cs2.js";
 import { migrateNeural } from "./neural/model.js";
 import { registerNeuralApi } from "./neural/api.js";
 import { startNeuralCleanup } from "./neural/runtime.js";
@@ -190,6 +191,7 @@ registerUserbotCommands(bot);
 registerMailCommands(bot);
 registerAbuseCommands(bot);
 registerRoomsOwner(bot); // /kanal — ish kanallarini ulash/uzish
+startCs2(bot); // CS2 Highlights AI: tugun, maxfiy kanal (bir marta), /cs2kanal
 registerStudioOwner(bot); // /studio, tasdiq tugmalari, botga yuborilgan gameplay
 startStudio();
 registerStickersOwner(bot); // /stiker: matndan animatsiya, rasmdan video stiker, paket
@@ -439,7 +441,8 @@ await bot.api.setMyCommands([
   { command: "uslub", description: "🎯 Stikerlar uchun yagona uslub" },
   { command: "kompyuter", description: "💻 Kompyuterni ulash va boshqarish" },
   { command: "telefon", description: "📱 Telefonni ulash (ARES ilovasi)" },
-  { command: "kanal", description: "📢 Ish kanallari: Kompyuter, Stiker" },
+  { command: "kanal", description: "📢 Ish kanallari: Kompyuter, Stiker, CS2" },
+  { command: "cs2kanal", description: "🎮 CS2 kanalini yaratish (maxfiy)" },
   { command: "ochish", description: "💻 Kompyuterda ilova/sayt ochish" },
   { command: "ekran", description: "📸 Kompyuter ekrani" },
   { command: "seyf", description: "🔐 Sayt parolini kompyuter seyfiga saqlash" },

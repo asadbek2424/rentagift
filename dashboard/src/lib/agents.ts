@@ -9,7 +9,7 @@ function spherePoint(i: number, n: number): [number, number, number] {
 }
 
 /** Shar sirtidagi agentlar soni (yadrosiz) — Fibonacci tarqatish uchun */
-const AGENT_COUNT = 18;
+const AGENT_COUNT = 19;
 
 export type AgentId =
   | "core"
@@ -30,7 +30,8 @@ export type AgentId =
   | "social"
   | "data"
   | "browser"
-  | "devops";
+  | "devops"
+  | "cs2";
 
 export type AgentDef = {
   id: AgentId;
@@ -266,6 +267,20 @@ export const AGENTS: AgentDef[] = [
     size: 1.0,
     functions: ["Ilovalar", "Chrome", "Fayllar", "Ekran"],
     icon: "M3 4h18v12H3zM8 20h8M12 16v4M7 8h6M7 11h4",
+  },
+  {
+    id: "cs2",
+    name: "CS2 Highlights AI",
+    kicker: "CS2 AGENT",
+    subtitle: "Match tahlili, eng zo'r lahzalar, highlight video",
+    color: "#ffb347",
+    glow: "#ffc94d",
+    spawn: true,
+    position: spherePoint(18, AGENT_COUNT),
+    size: 0.9,
+    functions: ["Matchlar", "Tahlil", "Lahzalar", "Video", "YouTube"],
+    // nishon (crosshair)
+    icon: "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5M12 11a1 1 0 1 1 0 2 1 1 0 0 1 0-2z",
   },
 ];
 

@@ -56,6 +56,7 @@ export const AGENT_LABELS: Record<AgentKey, string> = {
   data: "Data/Analyst AI",
   browser: "Browser AI",
   devops: "DevOps AI",
+  cs2: "CS2 Highlights AI",
 };
 
 const TEMPLATES: Record<string, { name: string; trigger: (repo: string) => Trigger; nodes: Omit<WfNode, "id">[]; output?: Output }> = {

@@ -84,6 +84,7 @@ export function ownerOf(actor: AgentId, toolId: string): AgentId {
   if (toolId.startsWith("social_")) return "social";
   if (toolId.startsWith("browser_")) return "browser";
   if (toolId.startsWith("devops_")) return "devops";
+  if (toolId.startsWith("cs2_")) return "cs2";
   if (toolId.startsWith("image_")) return "research";
   return actor;
 }

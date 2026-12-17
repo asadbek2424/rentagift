@@ -39,6 +39,7 @@ export const AGENT_IDS = [
   "data",
   "browser",
   "devops",
+  "cs2",
 ] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 

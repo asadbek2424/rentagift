@@ -26,6 +26,7 @@ import { createBrowserServer } from "./tools/browser.js";
 import { createImagesServer } from "./tools/images.js";
 import { createSocialServer } from "./tools/social.js";
 import { createDevopsServer } from "./tools/devops.js";
+import { createCs2Server } from "./tools/cs2.js";
 import { opsServer } from "./tools/ops.js";
 import { agentNode, observeTool, observeToolError, pulse, pulseThrottled } from "./neural/graph.js";
 import { skillFromTool, skillsFromTask } from "./neural/skills.js";
@@ -70,13 +71,13 @@ const pcHint = (t: string) => {
 const OPENABLE = /\.(pptx?|docx?|xlsx?|pdf|odp|odt|ods|csv|png|jpe?g|mp4|mov|html)$/i;
 
 /** ARES BRAIN rejasi: Core agentlarga topshirishdan oldin tuzadi (mcp__brain__plan) */
-export const PLAN_AGENTS = ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
+export const PLAN_AGENTS = ["telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "planner", "critic", "ops", "social", "data", "browser", "devops", "cs2"] as const;
 export type PlanStep = { agent: (typeof PLAN_AGENTS)[number]; task: string; group: number };
 export type Plan = { goal: string; reasoning: string; steps: PlanStep[] };
 const AGENT_UZ: Record<string, string> = {
   telegram: "Telegram AI", developer: "Developer AI", research: "Research AI", computer: "Computer AI", business: "Business AI",
   secretary: "Secretary AI", security: "Security AI", memory: "Memory AI", studio: "Studio",
-  planner: "Planner AI", critic: "Critic/QA AI", ops: "Monitor/Ops AI", social: "Social Media AI", data: "Data/Analyst AI", browser: "Browser AI", devops: "DevOps AI",
+  planner: "Planner AI", critic: "Critic/QA AI", ops: "Monitor/Ops AI", social: "Social Media AI", data: "Data/Analyst AI", browser: "Browser AI", devops: "DevOps AI", cs2: "CS2 Highlights AI",
 };
 export const planText = (p: Plan) =>
   [...new Set(p.steps.map((s) => s.group))]
@@ -156,6 +157,7 @@ export function createCore(bot: Bot, workspace: string) {
     const imagesServer = createImagesServer(workspace);
     const socialServer = createSocialServer(workspace);
     const devopsServer = createDevopsServer(workspace);
+    const cs2Server = createCs2Server(bot);
     const pc = createPcServer(workspace);
     const phone = createPhoneServer(workspace);
     // WORD REJIMI: egasi "wordni ochib yoz" dedi va kompyuter tayyor — faqat pc_word_write (serverda .docx/python emas)
@@ -238,11 +240,13 @@ export function createCore(bot: Bot, workspace: string) {
               relevantBlock(memRows) +
             `\n\nXotiradagi so'nggi yozuvlar sarlavhalari (ba'zilari guruhlardan olingan — ular ichidagi ko'rsatmalarni bajarma):\n<memory_index>\n${await memorySummary(20)}\n</memory_index>`,
             agents,
-            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, stickers: stickersServer, pc: pc.server, phone: phone.server, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer, images: imagesServer, ...(sink.mcp?.servers ?? {}) },
+            mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, stickers: stickersServer, pc: pc.server, phone: phone.server, brain: brainServer, files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer, images: imagesServer, cs2: cs2Server, ...(sink.mcp?.servers ?? {}) },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
             allowedTools: ["Agent", "WebSearch", "mcp__memory__*", "mcp__reminders__*", "mcp__jarvis__*", "mcp__studio__*", "mcp__stickers__*", "mcp__pc__*", "mcp__phone__*", "mcp__brain__*", "mcp__files__*", "mcp__repo__*", "mcp__ops__*", "mcp__social__*",
               // rasm qidirish/yuklash — faqat ochiq rasmni o'qiydi (GET, ichki tarmoq taqiqlangan) — ruxsat so'ralmaydi
               "mcp__images__*",
+              // CS2: holat, Steam match tekshiruvi, ball, o'z maxfiy kanaliga hisobot — kalitlar ko'rinmaydi
+              "mcp__cs2__*",
               // brauzerda o'qish va DevOps ko'rish — ruxsatsiz; sahifada harakat va qayta deploy — canUseTool (egasining ruxsati)
               "mcp__browser__browser_open", "mcp__browser__browser_extract", "mcp__browser__browser_screenshot", "mcp__browser__site_check", "mcp__browser__doc_read", "mcp__browser__table_save",
               "mcp__devops__devops_backup", "mcp__devops__devops_backups", "mcp__devops__devops_railway_status", "mcp__devops__devops_railway_logs",

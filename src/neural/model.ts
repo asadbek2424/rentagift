@@ -17,7 +17,7 @@
 import { sql, kvGet, kvSet } from "../db.js";
 import type { AgentId } from "../events.js";
 
-export const AGENT_LIST = ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers", "pc", "planner", "critic", "ops", "social", "data", "browser", "devops"] as const;
+export const AGENT_LIST = ["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "studio", "stickers", "pc", "planner", "critic", "ops", "social", "data", "browser", "devops", "cs2"] as const;
 // events.ts'dagi AGENT_IDS'ga yangi agent qo'shilsa-yu bu yerga qo'shilmasa — tsc xato beradi (yadroga ulanmay qolmasin)
 type _MissingAgent = Exclude<AgentId, (typeof AGENT_LIST)[number]>;
 const _allAgentsListed: [_MissingAgent] extends [never] ? true : _MissingAgent = true;

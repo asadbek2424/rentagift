@@ -19,6 +19,7 @@ const OWNER_ID = Number(process.env.OWNER_ID);
 export const ROOMS = {
   pc: { icon: "💻", title: "Kompyuter", def: "ARES · Kompyuter" },
   stickers: { icon: "🎨", title: "Stiker", def: "ARES · Stiker" },
+  cs2: { icon: "🎮", title: "CS2", def: "ARES · CS2" },
 } as const;
 export type RoomKind = keyof typeof ROOMS;
 type RoomConf = { id: number; title: string; connectedAt: string };
@@ -133,7 +134,8 @@ export async function roomsMenu(): Promise<{ html: string; kb: InlineKeyboard }>
     html:
       `📢 <b>Ish kanallari</b> — har bo'lim alohida kanalda\n\n${lines.join("\n")}\n\n` +
       `💻 Kompyuter kanali: kompyuterlarni ulash/uzish, nom berish, «Noutbukda word och» kabi buyruqlar.\n` +
-      `🎨 Stiker kanali: matn yozsangiz — animatsiyali emoji/stiker; rasm yoki tayyor stiker tashlasangiz — paketga.`,
+      `🎨 Stiker kanali: matn yozsangiz — animatsiyali emoji/stiker; rasm yoki tayyor stiker tashlasangiz — paketga.\n` +
+      `🎮 CS2 kanali: match hisobotlari, lahzalar jadvali va highlight video holati.`,
     kb,
   };
 }
