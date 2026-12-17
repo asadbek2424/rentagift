@@ -45,12 +45,12 @@ function rng(seed: number) {
   };
 }
 
-const C_CORE = new THREE.Color("#e8ff8a");
-const C_GREEN = new THREE.Color("#3dff8e");
-const C_TEAL = new THREE.Color("#22e0c8");
-const C_CYAN = new THREE.Color("#18b89a");
-const C_BLUE = new THREE.Color("#127f86");
-const C_GOLD = new THREE.Color("#ffc94d");
+const C_CORE = new THREE.Color("#eaf6ff");
+const C_GREEN = new THREE.Color("#7fd4ff");
+const C_TEAL = new THREE.Color("#3a86ff");
+const C_CYAN = new THREE.Color("#7a5cff");
+const C_BLUE = new THREE.Color("#b45cff");
+const C_GOLD = new THREE.Color("#ff6ad5");
 
 /** Rang: yadro yaqinida oltin-yashil → yashil → to'q moviy-yashil (chetlarda) */
 function colorAt(r: number, lvl: number, rand: () => number, out: THREE.Color) {
@@ -59,7 +59,7 @@ function colorAt(r: number, lvl: number, rand: () => number, out: THREE.Color) {
   else if (t < 0.5) out.copy(C_GREEN).lerp(C_TEAL, (t - 0.25) / 0.25);
   else if (t < 0.75) out.copy(C_TEAL).lerp(C_CYAN, (t - 0.5) / 0.25);
   else out.copy(C_CYAN).lerp(C_BLUE, (t - 0.75) / 0.25);
-  if (lvl >= 4 && rand() < 0.04) out.copy(C_GOLD); // oz miqdorda oltin
+  if (lvl >= 4 && rand() < 0.06) out.copy(C_GOLD);
   return out;
 }
 
@@ -152,7 +152,7 @@ export function buildTree(depth: number, cableLvls = 4, seed = 7): Tree {
     if (lvl <= 1 || (lvl === 2 && rand() < 0.35)) {
       const m = start.clone().lerp(end, 0.4 + rand() * 0.4);
       colorAt(m.length() * (0.8 + rand() * 0.5), 0, rand, col);
-      if (rand() < 0.3) col.lerp(C_BLUE, 0.5);
+      if (rand() < 0.4) col.lerp(C_CYAN, 0.6);
       N.push("position", m.x, m.y, m.z);
       N.push("aCol", col.r, col.g, col.b);
       N.push("aSize", len * (0.9 + rand() * 1.1));

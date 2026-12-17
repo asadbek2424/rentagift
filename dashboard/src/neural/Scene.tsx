@@ -16,8 +16,8 @@ import { buildLinks, fiberFrag, fiberVert, linkPoint, makeHeat, type LinkSpec } 
 
 /** Agent holati → rang (o'ng paneldagi "Holatlar" bilan bir xil) */
 export const STATUS = {
-  online: { label: "Faol", color: "#3dff8e" },
-  working: { label: "Ishlayapti", color: "#3ab8ff" },
+  online: { label: "Faol", color: "#5cc8ff" },
+  working: { label: "Ishlayapti", color: "#9f6aff" },
   idle: { label: "Kutilmoqda", color: "#ffc94d" },
   off: { label: "O'chirilgan", color: "#7a8699" },
 } as const;
@@ -294,7 +294,7 @@ function Skeleton({ tree, layers }: { tree: Tree; layers: Record<string, boolean
 
 /** Yadro: markazdagi yorqin oltin-oq porlash */
 function Core() {
-  const tex = useMemo(() => radialTexture([[0, "rgba(255,255,255,1)"], [0.18, "rgba(255,255,255,0.55)"], [0.45, "rgba(255,255,255,0.12)"], [1, "rgba(255,255,255,0)"]]), []);
+  const tex = useMemo(() => radialTexture([[0, "rgba(255,255,255,1)"], [0.18, "rgba(220,240,255,0.6)"], [0.45, "rgba(150,200,255,0.14)"], [1, "rgba(150,200,255,0)"]]), []);
   const a = useRef<THREE.Sprite>(null);
   const b = useRef<THREE.Sprite>(null);
   const { camera } = useThree();
@@ -313,10 +313,10 @@ function Core() {
   return (
     <group>
       <sprite ref={b}>
-        <spriteMaterial map={tex} color="#2fd6a0" transparent opacity={0.28} depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <spriteMaterial map={tex} color="#4aa0ff" transparent opacity={0.28} depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} />
       </sprite>
       <sprite ref={a}>
-        <spriteMaterial map={tex} color="#fff3c4" transparent opacity={1} depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} />
+        <spriteMaterial map={tex} color="#eaf4ff" transparent opacity={1} depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} />
       </sprite>
     </group>
   );
@@ -338,7 +338,7 @@ function Stars({ count }: { count: number }) {
       const rr = Math.sqrt(1 - z * z);
       const R = 900 + r() * 700;
       p.set([Math.cos(th) * rr * R, z * R, Math.sin(th) * rr * R], i * 3);
-      col.set(r() < 0.7 ? "#7fb8ff" : r() < 0.6 ? "#7dffc4" : "#ffd98a").multiplyScalar(0.35 + r() * 0.5);
+      col.set(r() < 0.6 ? "#9fc8ff" : r() < 0.6 ? "#c6a0ff" : "#ff9fe0").multiplyScalar(0.35 + r() * 0.5);
       c.set([col.r, col.g, col.b], i * 3);
       s[i] = 1.2 + r() * 2.6;
     }
@@ -357,7 +357,7 @@ const tmpC = new THREE.Color();
 function nodeColor(n: GNode) {
   if (n.type === "agent") {
     const s = agentStatus(n.id);
-    return tmpC.set(s ? STATUS[s].color : "#9fdcff");
+    return tmpC.set(s ? STATUS[s].color : "#9fc8ff");
   }
   return tmpC.set(TYPE_INFO[n.type]?.color ?? "#9fdcff");
 }

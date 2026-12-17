@@ -128,8 +128,8 @@ export function NeuralUniverse() {
         }}
       >
         <Canvas key={low ? "low" : "high"} dpr={low ? [1, 1.25] : [1, 1.5]} camera={{ fov: 55, near: 0.05, far: 6000, position: [0, 160, 720] }} gl={{ antialias: !low, powerPreference: "high-performance" }}>
-          <color attach="background" args={["#03060d"]} />
-          <fog attach="fog" args={["#03060d", 700, 2200]} />
+          <color attach="background" args={["#04060f"]} />
+          <fog attach="fog" args={["#05081a", 700, 2200]} />
           <Camera />
           <NeuralScene tree={tree} low={low} />
           <EffectComposer multisampling={low ? 0 : 4}>

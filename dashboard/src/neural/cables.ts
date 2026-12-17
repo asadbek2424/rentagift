@@ -175,27 +175,27 @@ void main() {
   float rim = pow(1.0 - max(dot(N, E), 0.0), 2.5);
   float spec = pow(max(dot(N, normalize(L + E)), 0.0), 34.0);
   float lit = (0.25 + 0.75 * alive) / (1.0 + cd * cd * 0.0001);
-  vec3 c = vec3(0.006, 0.018, 0.015);
-  c += (vec3(0.01, 0.34, 0.13) * dif * lit * 0.8 + vec3(0.008, 0.1, 0.095) * rim * (0.35 + 0.65 * alive) + vec3(0.6, 1.0, 0.4) * spec * lit * 0.8) * (0.15 + 0.85 * groove);
+  vec3 c = vec3(0.01, 0.016, 0.03);
+  c += (vec3(0.08, 0.3, 0.7) * dif * lit * 0.8 + vec3(0.06, 0.12, 0.28) * rim * (0.35 + 0.65 * alive) + vec3(0.8, 0.95, 1.0) * spec * lit * 0.9) * (0.15 + 0.85 * groove);
   // oqayotgan nur: boshi yorqin, dumi uzun; ishlayotgan agentda tez va zich
   float x = d * 0.0135 - uTime * mix(0.07, 0.3, vLevel) + s * 7.3;
   float f = fract(x);
   float head = pow(f, 9.0) * smoothstep(1.0, 0.95, f);
   float gate = step(1.0 - mix(0.04, 0.9, vLevel), fract(s * 91.7 + floor(x) * 0.37));
-  vec3 green = vec3(0.02, 1.0, 0.28), gold = vec3(0.85, 1.0, 0.42);
+  vec3 green = vec3(0.45, 0.85, 1.0), gold = vec3(0.78, 0.5, 1.0);
   float on = alive * vOn;
   c += mix(green, gold, head * head) * head * gate * on * uFlow * mix(1.5, 3.6, vLevel) * (0.35 + 0.4 * groove + 1.2 * thread);
   float vein = 0.75 + 0.25 * sin(d * 1.5 + s * 40.0);
-  c += green * on * vein * (0.06 + 0.26 * vLevel * vLevel) * (0.15 + 2.2 * thread) * (0.5 + step(0.55, s));
+  c += mix(green, vec3(0.6, 0.55, 1.0), smoothstep(40.0, 160.0, d)) * on * vein * (0.06 + 0.26 * vLevel * vLevel) * (0.15 + 2.2 * thread) * (0.5 + step(0.55, s));
   c += mix(green, gold, 0.6) * front * 2.6 * (0.25 + 0.75 * vOn) * (0.5 + 0.5 * groove);
   c += mix(green, gold, 0.25) * vHit * vOn * (0.12 + 1.6 * thread);
   // real hodisa: impuls yadro ↔ agent kabeli bo'ylab yuradi
   float rx = (d - vRun.x) * vRun.y;
   float run = step(-500.0, vRun.x) * (rx > 0.0 ? exp(-rx * rx * 0.15) : exp(rx * 0.07));
-  c += mix(green, gold, 0.55) * run * (1.6 + 2.0 * thread + groove);
+  c += mix(green, gold, 0.5) * run * (1.6 + 2.0 * thread + groove);
   // uzoqdagisi tumanga kiradi
   float fog = 1.0 - exp(-max(-vP.z - 240.0, 0.0) * 0.0032);
-  c = mix(c, vec3(0.005, 0.035, 0.04), fog * 0.85);
+  c = mix(c, vec3(0.01, 0.03, 0.07), fog * 0.85);
   gl_FragColor = vec4(c * mix(0.35, 1.0, smoothstep(0.4, 1.0, uDim)) * smoothstep(0.1, 1.5, -vP.z), 1.0);
 }`;
 
@@ -222,9 +222,9 @@ void main() {
   vec3 p = v * 2.6 + 20.0;
   p.x += uTime * 0.006;
   float w = fb(p), a = fb(p + w * 1.7), b = fb(p * 1.7 - w + 9.0);
-  vec3 c = vec3(0.002, 0.007, 0.010);
-  c += vec3(0.0, 0.085, 0.08) * pow(smoothstep(0.36, 0.78, a), 1.4);
-  c += vec3(0.003, 0.03, 0.06) * pow(smoothstep(0.4, 0.78, b), 1.5);
+  vec3 c = vec3(0.004, 0.006, 0.016);
+  c += vec3(0.02, 0.06, 0.16) * pow(smoothstep(0.36, 0.78, a), 1.4);
+  c += vec3(0.12, 0.04, 0.18) * pow(smoothstep(0.4, 0.78, b), 1.5);
   c *= 1.0 - 0.9 * smoothstep(0.48, 0.7, fb(p * 1.3 + 31.0));
   gl_FragColor = vec4(c * mix(0.4, 1.0, smoothstep(20.0, 150.0, uWave)), 1.0);
 }`;
