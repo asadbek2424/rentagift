@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { Bloom, EffectComposer, Vignette } from "@react-three/postprocessing";
+import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
 import * as THREE from "three";
 import { AGENTS } from "../lib/agents";
 import { graph, neighbors, TYPE_INFO, useGraphVersion } from "../lib/graph";
@@ -70,7 +71,7 @@ export function NeuralUniverse() {
   }, [selAgent]);
   const quality = useStore((s) => s.quality);
   const low = quality === "low" || (typeof window !== "undefined" && window.innerWidth < 800);
-  const tree = useMemo(() => buildTree(low ? 6 : 7), [low]);
+  const tree = useMemo(() => buildTree(low ? 6 : 7, low ? 3 : 4), [low]);
   const down = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -119,13 +120,14 @@ export function NeuralUniverse() {
           if (id) (select(id), flyTo(id));
         }}
       >
-        <Canvas key={low ? "low" : "high"} dpr={low ? [1, 1.25] : [1, 2]} camera={{ fov: 55, near: 0.05, far: 6000, position: [0, 160, 720] }} gl={{ antialias: !low, powerPreference: "high-performance" }}>
+        <Canvas key={low ? "low" : "high"} dpr={low ? [1, 1.25] : [1, 1.5]} camera={{ fov: 55, near: 0.05, far: 6000, position: [0, 160, 720] }} gl={{ antialias: !low, powerPreference: "high-performance" }}>
           <color attach="background" args={["#03060d"]} />
           <fog attach="fog" args={["#03060d", 700, 2200]} />
           <Camera />
           <NeuralScene tree={tree} low={low} />
-          <EffectComposer multisampling={0}>
-            <Bloom mipmapBlur intensity={low ? 0.9 : 1.25} luminanceThreshold={0.18} luminanceSmoothing={0.3} radius={0.75} />
+          <EffectComposer multisampling={low ? 0 : 4}>
+            <Bloom mipmapBlur intensity={low ? 0.6 : 0.75} luminanceThreshold={0.4} luminanceSmoothing={0.3} radius={0.75} />
+            <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
             <Vignette eskil={false} offset={0.25} darkness={0.75} />
           </EffectComposer>
         </Canvas>

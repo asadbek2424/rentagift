@@ -59,7 +59,7 @@ void main() {
   gl_FragColor = vec4(vCol * vA, 1.0);
 }`;
 
-/** Nuqtalar (tola porlashi, tugunlar, klasterlar): mode 0 — tola, 1 — tugun, 2 — klaster */
+/** Nuqtalar: mode 1 — tugun, 2 — klaster */
 export const pointsVert = /* glsl */ `
 ${LOD}
 uniform float uScale;
@@ -79,11 +79,7 @@ void main() {
   float L = lenAt(aLvl);
   float a;
   float size = aSize;
-  if (uMode < 0.5) {
-    // tola porlashi: yaqinlashganda yo'qoladi — ingichka tolalar ochiladi
-    a = lodVis(aLvl, d) * smoothstep(L * 0.12, L * 0.7, d) * (0.18 + 0.32 * on);
-    a *= trunkGrow(aTrunk, aPath);
-  } else if (uMode < 1.5) {
+  if (uMode < 1.5) {
     // tugun: yaqinda aniqlashadi, sekin miltillaydi
     float tw = 0.75 + 0.25 * sin(uTime * (1.2 + fract(aPath) * 2.0) + aPath);
     a = lodVis(aLvl + 0.6, d) * (0.45 + 0.55 * on) * tw;
@@ -109,7 +105,7 @@ void main() {
   if (r > 1.0 || vA < 0.004) discard;
   float core = exp(-r * r * 18.0);
   float halo = exp(-r * r * 3.5) * 0.55;
-  gl_FragColor = vec4((vCol * halo + vec3(1.0) * core * 0.9) * vA, 1.0);
+  gl_FragColor = vec4((vCol * halo + mix(vCol, vec3(1.0), 0.6) * core * 0.75) * vA, 1.0);
 }`;
 
 /** Tuman (nebula): juda katta, juda shaffof; ichiga kirganda yo'qoladi */
@@ -124,7 +120,7 @@ varying float vA;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   float d = max(-mv.z, 0.01);
-  vA = 0.055 * smoothstep(aSize * 0.25, aSize * 1.1, d) * smoothstep(20.0, 120.0, uGrow) * uDim;
+  vA = 0.016 * smoothstep(aSize * 0.25, aSize * 1.1, d) * smoothstep(20.0, 120.0, uGrow) * uDim;
   vCol = aCol;
   gl_PointSize = clamp(aSize * uScale / d, 0.0, 420.0);
   gl_Position = projectionMatrix * mv;
