@@ -2,7 +2,6 @@ package uz.ares.phone
 
 import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -47,10 +46,8 @@ class OrbView(c: Context) : View(c) {
     private val path = Path()
     private val tri = Path().apply { fillType = Path.FillType.EVEN_ODD }
 
-    init {
-        // yumshoq yorug'lik (blur) faqat dasturiy chizishda ishlaydi
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
-    }
+    // shader'lar o'lcham o'zgargandagina qayta yaratiladi (har kadrda emas) — GPU bilan yengil chiziladi
+    private var cacheKey = -1f
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -94,20 +91,27 @@ class OrbView(c: Context) : View(c) {
 
         // tashqi nur — ko'rinish chegarasidan chiqmaydi (to'rtburchak bo'lib qirqilmasin)
         val gr = min(h / 2f, w / 2f) * 0.99f
-        glow.shader = RadialGradient(cx, cy, gr, intArrayOf(Color.argb(140, 40, 120, 255), Color.argb(45, 30, 90, 255), Color.TRANSPARENT), floatArrayOf(r / gr, (r / gr + 1f) / 2f, 1f), Shader.TileMode.CLAMP)
+        val r0 = min(h * 0.36f, w * 0.28f)
+        if (cacheKey != w * 10000 + h) {
+            cacheKey = w * 10000 + h
+            glow.shader = RadialGradient(cx, cy, gr, intArrayOf(Color.argb(140, 40, 120, 255), Color.argb(45, 30, 90, 255), Color.TRANSPARENT), floatArrayOf(r0 / gr, (r0 / gr + 1f) / 2f, 1f), Shader.TileMode.CLAMP)
+            disk.shader = RadialGradient(cx, cy - r0 * 0.25f, r0 * 1.1f, intArrayOf(Color.parseColor("#123b8f"), Color.parseColor("#071636"), Color.parseColor("#030a1c")), floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
+        }
         cv.drawCircle(cx, cy, gr, glow)
 
         // to'lqinlar
         if (waves) drawWaves(cv, w, cx, cy, r)
 
         // doira
-        disk.shader = RadialGradient(cx, cy - r * 0.25f, r * 1.1f, intArrayOf(Color.parseColor("#123b8f"), Color.parseColor("#071636"), Color.parseColor("#030a1c")), floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
         cv.drawCircle(cx, cy, r, disk)
 
-        ringGlow.strokeWidth = 6 * d
-        ringGlow.color = Color.argb(if (mode == Mode.LISTEN) 200 else 140, 60, 160, 255)
-        ringGlow.maskFilter = BlurMaskFilter(7 * d, BlurMaskFilter.Blur.NORMAL)
-        cv.drawCircle(cx, cy, r, ringGlow)
+        // halqa nuri: bir nechta shaffof halqa (blur'siz)
+        val base = if (mode == Mode.LISTEN) 110 else 70
+        for (k in 3 downTo 1) {
+            ringGlow.strokeWidth = (2 + k * 3) * d
+            ringGlow.color = Color.argb(base / (k + 1), 60, 160, 255)
+            cv.drawCircle(cx, cy, r, ringGlow)
+        }
         ring.strokeWidth = 2.2f * d
         ring.color = Color.parseColor("#5fc4ff")
         cv.drawCircle(cx, cy, r, ring)
@@ -132,7 +136,6 @@ class OrbView(c: Context) : View(c) {
             }
             wave.strokeWidth = (2.2f - k * 0.5f) * d
             wave.color = colors[k]
-            wave.maskFilter = if (k == 0) BlurMaskFilter(2.5f * d, BlurMaskFilter.Blur.SOLID) else null
             cv.drawPath(path, wave)
         }
     }
@@ -151,9 +154,6 @@ class OrbView(c: Context) : View(c) {
         tri.lineTo(cx - s * 0.42f, cy + s * 0.5f)
         tri.close()
         logo.shader = LinearGradient(cx, cy - s, cx, cy + s, Color.parseColor("#8fe3ff"), Color.parseColor("#1f6dff"), Shader.TileMode.CLAMP)
-        logo.maskFilter = null
-        logo.setShadowLayer(6 * d, 0f, 0f, Color.argb(200, 40, 140, 255))
         cv.drawPath(tri, logo)
-        logo.clearShadowLayer()
     }
 }
