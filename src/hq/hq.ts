@@ -86,7 +86,7 @@ async function postIndex(bot: Bot, channelId: number) {
  * registerGroups'dan OLDIN ulanadi: HQ guruhi oddiy guruh sifatida ishlanmasligi kerak.
  * onCommand — egasining guruhdagi matnini ARES orkestratoriga yuboradi.
  */
-export function registerHq(bot: Bot, onCommand: (chatId: number, text: string) => void) {
+export function registerHq(bot: Bot, onCommand: (chatId: number, text: string, msg: Context["message"]) => void) {
   botRef = bot;
 
   // Kanal: ARES admin qilib qo'shilganda o'zi ulanadi
@@ -199,7 +199,7 @@ export function registerHq(bot: Bot, onCommand: (chatId: number, text: string) =
       await ctx.reply(`🎤 «${spoken}»`, { reply_parameters: { message_id: m.message_id } });
     }
     const cmd = (spoken || text || m.caption || "").replace(/^\s*ares[\s,:!]*/i, "").trim();
-    if (cmd) onCommand(chat.id, cmd);
+    if (cmd) onCommand(chat.id, cmd, m);
   });
 
   bot.command("hqstatus", async (ctx) => {

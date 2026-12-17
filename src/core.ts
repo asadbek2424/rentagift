@@ -117,6 +117,10 @@ export type CoreSink = {
   noMemory?: boolean;
   /** Egasi butun ishga oldindan BITTA ruxsat bergan (ARES ONG rejasi) — ish davomida qayta so'ralmaydi */
   preApproved?: boolean;
+  /** Shu chatning oldingi suhbati, reply va bildirishnomalar (resumed — SDK sessiyasi tirik). tainted: ichida begona matn bor */
+  context?(resumed: boolean): Promise<{ text: string; tainted: boolean }>;
+  /** Kirish ma'lumoti boshidanoq ishonchsiz (workflow triggerlari: pochta, GitHub, Telegram) */
+  tainted?: boolean;
   /** Javobdan keyingi qisqa xabar (masalan, fayl yuborilmadi) */
   onNotice?(text: string): Promise<void>;
   onFinal(text: string, ok: boolean): Promise<void>;
@@ -149,7 +153,7 @@ export function createCore(bot: Bot, workspace: string) {
   async function run(prompt: string, sink: CoreSink, abort: AbortController, retried = false): Promise<void> {
     const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
     const announced = new Set<string>();
-    const agentSession: AgentSession = { tainted: false, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
+    const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
     const coreTask = await beginTask("core", "command", prompt);
     const flowId = `cmd:${coreTask}`;
     const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
@@ -246,12 +250,15 @@ export function createCore(bot: Bot, workspace: string) {
               "mcp__browser__browser_open", "mcp__browser__browser_extract", "mcp__browser__browser_screenshot", "mcp__browser__site_check", "mcp__browser__doc_read", "mcp__browser__table_save",
               "mcp__devops__devops_backup", "mcp__devops__devops_backups", "mcp__devops__devops_railway_status", "mcp__devops__devops_railway_logs",
               ...(sink.mcp?.allow ?? [])];
+        const session = await sink.getSession();
+        const ctx = attempt === 1 ? await sink.context?.(!!session) : undefined;
+        if (ctx?.tainted) agentSession.tainted = true;
         const q = query({
-          prompt: passPrompt,
+          prompt: ctx?.text ? `${ctx.text}\n\n[EGASINING HOZIRGI TOPSHIRIG'I]\n${passPrompt}` : passPrompt,
           options: {
             cwd: workspace,
             env: agentEnv(), // tokenlar va DATABASE_URL agentga berilmaydi
-            resume: (await sink.getSession()) ?? undefined,
+            resume: session ?? undefined,
             abortController: abort,
             includePartialMessages: !!sink.onText,
             systemPrompt:
