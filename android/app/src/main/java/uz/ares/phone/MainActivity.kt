@@ -6,9 +6,12 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,8 +25,10 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -34,18 +39,28 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
-/** Asosiy oyna: ulash, ruxsatlar, gapirish/yozish, sozlamalar. Matnlar — o'zbekcha. */
+/** Asosiy oyna: Bosh sahifa, Tarix, Sozlamalar, Ruxsatlar. Matnlar — o'zbekcha. */
 class MainActivity : Activity() {
     private lateinit var col: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var nav: LinearLayout
     private val main = Handler(Looper.getMainLooper())
-    private val GOLD = Color.parseColor("#ffb547")
-    private val CYAN = Color.parseColor("#38c6ff")
-    private val BG = Color.parseColor("#070a12")
-    private val CARD = Color.parseColor("#101624")
-    private val DIM = Color.parseColor("#9aa4b2")
+    private val BLUE = Color.parseColor("#2f8bff")
+    private val CYAN = Color.parseColor("#5fc4ff")
+    private val GOLD = Color.parseColor("#8fd3ff")
+    private val GREEN = Color.parseColor("#3ddc84")
+    private val BG = Color.parseColor("#050a18")
+    private val CARD = Color.parseColor("#0b1430")
+    private val STROKE = Color.parseColor("#1d3370")
+    private val DIM = Color.parseColor("#93a3c4")
+    private var tab = 0
+    private var focusInput = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,11 +69,27 @@ class MainActivity : Activity() {
         window.navigationBarColor = BG
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(22), dp(18), dp(40))
+            setPadding(dp(18), dp(18), dp(18), dp(24))
         }
-        setContentView(ScrollView(this).apply {
-            setBackgroundColor(BG)
+        scroll = ScrollView(this).apply {
             addView(col)
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        }
+        nav = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(28).toFloat()
+                setColor(CARD)
+                setStroke(dp(1), STROKE)
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(12)) }
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#07122e"), BG, BG))
+            addView(scroll)
+            addView(nav)
         })
         handleIntent(intent)
     }
@@ -72,6 +103,12 @@ class MainActivity : Activity() {
         // «Yordamchi» sifatida chaqirildi — darhol tinglaymiz
         if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) {
             if (Prefs.paired(this)) AresService.start(this, AresService.ACTION_LISTEN)
+        }
+        // paneldagi ⌨ tugmasi — yozish maydoni ochiladi
+        if (i?.getBooleanExtra(EXTRA_TYPE, false) == true) {
+            tab = 0
+            focusInput = true
+            if (::col.isInitialized) render()
         }
     }
 
@@ -100,10 +137,10 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
-    /** Batareya va holat raqamlarini ochiq paytda har 5 s yangilash */
+    /** Sozlamalar sahifasida batareya raqamlarini har 5 s yangilash */
     private val ticker = object : Runnable {
         override fun run() {
-            if (currentFocus !is EditText) render()
+            if (tab == 2 && currentFocus !is EditText) render()
             main.postDelayed(this, 5000)
         }
     }
@@ -119,24 +156,36 @@ class MainActivity : Activity() {
     private var lastSig = ""
 
     private fun render() {
+        val y = scroll.scrollY
         col.removeAllViews()
         header()
-        if (!Prefs.paired(this)) pairCard() else {
-            talkCard()
-            backgroundCard()
-            settingsCard()
+        when (tab) {
+            0 -> if (!Prefs.paired(this)) pairCard() else home()
+            1 -> history()
+            2 -> settingsTab()
+            else -> {
+                permsCard()
+                updateCard()
+            }
         }
-        permsCard()
-        updateCard()
+        buildNav()
+        scroll.post { scroll.scrollTo(0, y) }
+    }
+
+    private fun go(t: Int) {
+        if (tab == t) return
+        tab = t
+        render()
+        scroll.post { scroll.scrollTo(0, 0) }
     }
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(14), dp(16), dp(14))
         background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
+            cornerRadius = dp(22).toFloat()
             setColor(CARD)
-            setStroke(dp(1), Color.parseColor("#1e2840"))
+            setStroke(dp(1), STROKE)
         }
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
         col.addView(this)
@@ -156,32 +205,445 @@ class MainActivity : Activity() {
         Button(this).apply {
             text = s
             isAllCaps = false
-            setTextColor(if (primary) Color.BLACK else Color.WHITE)
+            setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(if (primary) GOLD else Color.parseColor("#1b2336"))
+                cornerRadius = dp(18).toFloat()
+                if (primary) colors = intArrayOf(Color.parseColor("#3a9bff"), Color.parseColor("#1550d6"))
+                else {
+                    setColor(Color.parseColor("#0e1a3a"))
+                    setStroke(dp(1), STROKE)
+                }
             }
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
             parent.addView(this)
         }
 
+    private fun icon(res: Int, size: Int, tint: Int = Color.WHITE) = ImageView(this).apply {
+        setImageResource(res)
+        setColorFilter(tint)
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+    }
+
+    private fun dot(color: Int) = View(this).apply {
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+        layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(7) }
+    }
+
+    private fun squareBtn(res: Int, onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(res)
+        setColorFilter(Color.WHITE)
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(Color.parseColor("#0e1a3a"))
+            setStroke(dp(1), STROKE)
+        }
+        layoutParams = LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginStart = dp(10) }
+        setOnClickListener { onClick() }
+    }
+
+    private fun listen() {
+        if (!Prefs.paired(this)) return
+        val s = AresService.instance
+        if (s != null) s.listenNow() else AresService.start(this, AresService.ACTION_LISTEN)
+    }
+
+    private fun connected() = AresService.status.contains("✓")
+
     private fun header() {
         val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.ares_logo)
-            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(12).toFloat())
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(12) }
+        row.addView(OrbView(this).apply {
+            mode = OrbView.Mode.LOGO
+            layoutParams = LinearLayout.LayoutParams(dp(50), dp(50)).apply { marginEnd = dp(10) }
         })
-        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        text(t, "ARES", 24f, GOLD, true).letterSpacing = 0.2f
-        text(t, AresService.status, 13f, if (AresService.status.contains("✓")) CYAN else DIM)
+        val t = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        text(t, "ARES", 26f, Color.WHITE, true).apply { letterSpacing = 0.06f; setPadding(0, 0, 0, 0) }
+        val st = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val ok = connected()
+        st.addView(dot(if (ok) GREEN else Color.parseColor("#ffab40")))
+        text(st, if (ok || !Prefs.paired(this)) "AI Yordamching" else AresService.status, 13f, DIM).apply { maxLines = 1; setPadding(0, 0, 0, 0) }
+        t.addView(st)
         row.addView(t)
+        if (Prefs.paired(this)) row.addView(squareBtn(R.drawable.ic_sparkle) { listen() })
+        row.addView(squareBtn(R.drawable.ic_gear) { go(2) })
         col.addView(row)
+    }
+
+    private fun buildNav() {
+        nav.removeAllViews()
+        val items = listOf(Triple(R.drawable.ic_home, "Bosh sahifa", 0), Triple(R.drawable.ic_clock, "Tarix", 1), Triple(R.drawable.ic_gear, "Sozlamalar", 2), Triple(R.drawable.ic_shield, "Ruxsatlar", 3))
+        for ((ic, label, i) in items) {
+            val sel = tab == i
+            val b = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                if (sel) background = GradientDrawable().apply {
+                    cornerRadius = dp(22).toFloat()
+                    colors = intArrayOf(Color.parseColor("#163a8a"), Color.parseColor("#0d2560"))
+                    setStroke(dp(1), Color.parseColor("#3d8bff"))
+                }
+                setOnClickListener { go(i) }
+            }
+            b.addView(icon(ic, 24, if (sel) CYAN else Color.parseColor("#c9d3ea")))
+            b.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTextColor(if (sel) CYAN else Color.parseColor("#c9d3ea"))
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
+            })
+            nav.addView(b)
+        }
+    }
+
+    // ------------------------------------------------------------ bosh sahifa
+    private fun home() {
+        // orb — bosilsa tinglaydi
+        col.addView(OrbView(this).apply {
+            mode = when {
+                AresService.listening -> OrbView.Mode.LISTEN
+                AresService.busy -> OrbView.Mode.THINK
+                else -> OrbView.Mode.IDLE
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(190)).apply { topMargin = dp(6) }
+            setOnClickListener { listen() }
+        })
+        col.addView(TextView(this).apply {
+            text = "Hey ARES"
+            textSize = 32f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        })
+        val wakeOn = WakeService.state == WakeService.State.RUNNING && WakeService.running()
+        val (st, color) = when {
+            AresService.listening -> "Eshityapman…" to GREEN
+            AresService.busy -> "O'ylayapman…" to CYAN
+            wakeOn -> "Men tinglayapman…" to GREEN
+            !Prefs.wake(this) -> "Ovozli uyg'otish o'chiq — orbni bosing" to DIM
+            else -> "Tinglash to'xtatilgan — Sozlamalarni oching" to Color.parseColor("#ffab40")
+        }
+        val sr = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
+        sr.addView(dot(color))
+        text(sr, st, 16f, Color.parseColor("#c9d3ea"))
+        col.addView(sr)
+        if (AresService.busy) button(col, "⏹  To'xtatish") { AresService.instance?.cancel() }
+        inputPill()
+        replyCard()
+        quickSettings()
+        actionsRow()
+    }
+
+    private fun inputPill() {
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(6), dp(6), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(32).toFloat()
+                setColor(Color.parseColor("#0e1938"))
+                setStroke(dp(1), Color.parseColor("#2a4a9a"))
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
+        }
+        row.addView(icon(R.drawable.ic_mic, 26, Color.parseColor("#c9d3ea")).apply {
+            (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
+            setOnClickListener { listen() }
+        })
+        val input = EditText(this).apply {
+            hint = "Yoki yozing…"
+            textSize = 17f
+            setHintTextColor(Color.parseColor("#7083ad"))
+            setTextColor(Color.WHITE)
+            background = null
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val send = {
+            val t = input.text.toString().trim()
+            if (t.isNotEmpty()) {
+                val s = AresService.instance
+                if (s == null) AresService.start(this) else s.askText(t)
+                input.setText("")
+            }
+        }
+        input.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
+        row.addView(input)
+        row.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_send)
+            setColorFilter(Color.WHITE)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                colors = intArrayOf(Color.parseColor("#3a9bff"), Color.parseColor("#1550d6"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+            setOnClickListener { send() }
+        })
+        col.addView(row)
+        if (focusInput) {
+            focusInput = false
+            input.post {
+                input.requestFocus()
+                getSystemService(InputMethodManager::class.java).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+    }
+
+    private fun timeLabel(t: Long): String {
+        val ago = System.currentTimeMillis() - t
+        return if (ago < 60_000) "Hozir" else SimpleDateFormat(if (ago < 86_400_000) "HH:mm" else "dd.MM HH:mm", Locale.US).format(Date(t))
+    }
+
+    private fun replyCard() {
+        if (AresService.lastReply.isBlank()) return
+        val c = card()
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(OrbView(this).apply {
+            mode = OrbView.Mode.LOGO
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(10) }
+        })
+        text(top, "ARES", 18f, Color.WHITE, true).layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        top.addView(icon(R.drawable.ic_clock, 16, DIM).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(5) })
+        text(top, History.all(this).lastOrNull()?.let { timeLabel(it.time) } ?: "Hozir", 14f, DIM)
+        c.addView(top)
+        text(c, AresService.lastReply.take(1500), 16f).setLineSpacing(0f, 1.15f)
+    }
+
+    private fun iconBox(res: Int) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER
+        background = GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            setColor(Color.parseColor("#14204a"))
+        }
+        layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) }
+        addView(icon(res, 22, Color.parseColor("#dbe4ff")))
+    }
+
+    /** Ikonka + matn (+ izoh) + o'ng tomonda ixtiyoriy kalit */
+    private fun switchRow(c: LinearLayout, res: Int, label: String, note: String?, on: Boolean, cb: (Boolean) -> Unit) {
+        val r = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(9), 0, dp(9))
+        }
+        r.addView(iconBox(res))
+        val t = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        text(t, label, 16f).setPadding(0, 0, 0, 0)
+        if (note != null) text(t, note, 12f, DIM).setPadding(0, dp(1), 0, 0)
+        r.addView(t)
+        r.addView(Switch(this).apply {
+            isChecked = on
+            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#8090b0")))
+            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(BLUE, Color.parseColor("#2a3550")))
+            setOnCheckedChangeListener { _, v -> cb(v) }
+        })
+        c.addView(r)
+    }
+
+    private fun divider(c: LinearLayout) = c.addView(View(this).apply {
+        setBackgroundColor(Color.parseColor("#16244d"))
+        layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+    })
+
+    private fun quickSettings() {
+        val c = card()
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(10))
+            setOnClickListener { go(2) }
+        }
+        top.addView(icon(R.drawable.ic_tune, 26, CYAN).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12) })
+        text(top, "Asosiy sozlamalar", 18f, Color.WHITE, true).layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        top.addView(icon(R.drawable.ic_chevron, 24, Color.WHITE))
+        c.addView(top)
+        divider(c)
+        switchRow(c, R.drawable.ic_mic, "«ARES» deb chaqirganda tinglash", null, Prefs.wake(this)) { on ->
+            Prefs.setWake(this, on)
+            if (on && !has(Manifest.permission.RECORD_AUDIO)) askBasics()
+            WakeService.sync(this)
+        }
+        divider(c)
+        switchRow(c, R.drawable.ic_speaker, "Javobni ovoz bilan o'qish", null, Prefs.speak(this)) { on -> Prefs.setSpeak(this, on) }
+    }
+
+    private fun outlineBtn(res: Int, label: String, onClick: () -> Unit) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(10), dp(16), dp(10), dp(16))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(20).toFloat()
+            setColor(Color.parseColor("#0b1430"))
+            setStroke(dp(1), Color.parseColor("#24407f"))
+        }
+        addView(icon(res, 22, Color.WHITE).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10) })
+        addView(TextView(this@MainActivity).apply {
+            text = label
+            textSize = 14f
+            setTextColor(Color.WHITE)
+        })
+        setOnClickListener { onClick() }
+    }
+
+    private fun actionsRow() {
+        val r = LinearLayout(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) } }
+        r.addView(outlineBtn(R.drawable.ic_refresh, "Qayta ulanish") { AresService.start(this, AresService.ACTION_RECONNECT) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) }
+        })
+        r.addView(outlineBtn(R.drawable.ic_phone, "Telefonni ARES'dan uzish") { unpair() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) }
+        })
+        col.addView(r)
+    }
+
+    private fun unpair() {
+        AlertDialog.Builder(this).setTitle("Uzilsinmi?").setMessage("ARES bu telefonni boshqara olmaydi. Qayta ulash uchun yangi kalit kerak bo'ladi.")
+            .setPositiveButton("Uzish") { _, _ ->
+                Prefs.clear(this)
+                AresService.stopAll(this)
+                AresService.status = "Ulanmagan"
+                render()
+            }.setNegativeButton("Bekor", null).show()
+    }
+
+    // ------------------------------------------------------------ tarix
+    private fun history() {
+        val items = History.all(this)
+        if (items.isEmpty()) {
+            val c = card()
+            text(c, "Tarix", 18f, Color.WHITE, true)
+            text(c, "Hali suhbat yo'q. Savol-javoblar shu yerda saqlanadi (faqat telefonda, oxirgi 50 ta).", 14f, DIM)
+            return
+        }
+        for (i in items.asReversed()) {
+            val c = card()
+            val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            text(top, if (i.q.isBlank() || i.q == "🎤") "🎤 Ovozli buyruq" else "Siz: ${i.q}", 14f, DIM).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                maxLines = 3
+            }
+            text(top, timeLabel(i.time), 12f, DIM)
+            c.addView(top)
+            text(c, (if (i.ok) "" else "⚠ ") + i.a.take(1500), 15f, if (i.ok) Color.WHITE else Color.parseColor("#ff8a8a"))
+        }
+        button(col, "Tarixni tozalash") {
+            AlertDialog.Builder(this).setTitle("Tarix o'chirilsinmi?").setMessage("Telefondagi barcha savol-javoblar o'chiriladi.")
+                .setPositiveButton("O'chirish") { _, _ -> History.clear(this); render() }
+                .setNegativeButton("Bekor", null).show()
+        }
+    }
+
+    // ------------------------------------------------------------ sozlamalar
+    private fun chip(parent: LinearLayout, res: Int?, dotColor: Int?, label: String) {
+        val ch = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(9), dp(16), dp(9))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.parseColor("#0b1430"))
+                setStroke(dp(1), STROKE)
+            }
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(10) }
+        }
+        if (dotColor != null) ch.addView(dot(dotColor))
+        if (res != null) ch.addView(icon(res, 18, GREEN).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(6) })
+        text(ch, label, 14f).setPadding(0, 0, 0, 0)
+        parent.addView(ch)
+    }
+
+    private fun settingsTab() {
+        val chips = LinearLayout(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) } }
+        val active = AresService.instance != null && connected()
+        chip(chips, null, if (active) GREEN else Color.parseColor("#ff8a65"), if (active) "Faol" else "Faol emas")
+        val b = WakeService.Stats.battery(this)
+        if (b >= 0) chip(chips, R.drawable.ic_battery, null, "$b%" + if (WakeService.Stats.charging(this)) " ⚡" else "")
+        col.addView(chips)
+        if (Prefs.paired(this)) {
+            backgroundCard()
+            wakeCard()
+        }
+        otherCard()
+    }
+
+    private fun wakeCard() {
+        val c = card()
+        text(c, "Uyg'otish va himoya", 16f, GOLD, true)
+        text(c, "Uyg'otish sezgirligi", 14f, Color.WHITE).setPadding(0, dp(8), 0, dp(4))
+        val seg = LinearLayout(this).apply {
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#0e1a3a"))
+            }
+        }
+        val sens = Prefs.sensitivity(this)
+        listOf("Past", "O'rta", "Yuqori").forEachIndexed { i, l ->
+            seg.addView(TextView(this).apply {
+                text = l
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(if (i == sens) Color.WHITE else DIM)
+                setPadding(0, dp(10), 0, dp(10))
+                if (i == sens) background = GradientDrawable().apply {
+                    cornerRadius = dp(13).toFloat()
+                    colors = intArrayOf(Color.parseColor("#3a9bff"), Color.parseColor("#1550d6"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                setOnClickListener { Prefs.setSensitivity(this@MainActivity, i); render() }
+            })
+        }
+        c.addView(seg)
+        text(c, when (sens) {
+            0 -> "Faqat aniq «Hey ARES» (ikkala so'z, yuqori ishonchlilik). Noto'g'ri uyg'onish eng kam."
+            1 -> "«ARES» yoki «Hey ARES», o'rtacha ishonchlilik. Tavsiya etiladi."
+            else -> "Tez va uzoqdan ham uyg'onadi, lekin shovqinda xato uyg'onishi mumkin."
+        }, 12f, DIM)
+        divider(c)
+        switchRow(c, R.drawable.ic_video, "Video ko'rish rejimi", "Video/musiqa paytida faqat aniq «Hey ARES»; «Aha» ovozsiz, video to'xtamaydi", Prefs.videoMode(this)) { on -> Prefs.setVideoMode(this, on) }
+        switchRow(c, R.drawable.ic_speaker, "Ovozli javob", "O'chiq — javob faqat ekranda", Prefs.speak(this)) { on -> Prefs.setSpeak(this, on) }
+        val fx = listOfNotNull(if (NoiseSuppressor.isAvailable()) "shovqin pasaytirish" else null, if (AcousticEchoCanceler.isAvailable()) "aks-sado o'chirish" else null)
+        switchRow(c, R.drawable.ic_ear, "O'z ovozini tanish himoyasi",
+            "ARES gapirayotganda va keyin 1.5 s uyg'onmaydi. Telefonda: " + (if (fx.isEmpty()) "AEC/NS yo'q" else fx.joinToString(", ")),
+            Prefs.echoGuard(this)) { on ->
+            Prefs.setEchoGuard(this, on)
+            WakeService.instance?.reloadAudio()
+        }
+        switchRow(c, R.drawable.ic_mic, "«Aha» deyish", "Uyg'onganda qisqa ovozli javob", Prefs.aha(this)) { on -> Prefs.setAha(this, on) }
+        switchRow(c, R.drawable.ic_refresh, "Suhbat rejimi", "Javobdan keyin «ARES»siz yana tinglash", Prefs.follow(this)) { on -> Prefs.setFollow(this, on) }
+
+        divider(c)
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(2)) }
+        head.addView(icon(R.drawable.ic_chart, 20, CYAN).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
+        text(head, "Noto'g'ri uyg'onishlar statistikasi", 15f, Color.WHITE, true)
+        c.addView(head)
+        val w = Prefs.stat(this, "wake")
+        val f = Prefs.stat(this, "false")
+        text(c, "Uyg'onishlar: $w  •  buyruqsiz (noto'g'ri): $f" + (if (w > 0) "  (${f * 100 / w}%)" else ""), 13f)
+        text(c, "Rad etildi — past ishonchlilik: ${Prefs.stat(this, "low")}", 13f, DIM)
+        text(c, "Rad etildi — video paytida: ${Prefs.stat(this, "video")}", 13f, DIM)
+        text(c, "Bloklandi — ARES o'z ovozi: ${Prefs.stat(this, "echo")}", 13f, DIM)
+        button(c, "Statistikani tozalash") { Prefs.resetStats(this); render() }
+    }
+
+    private fun otherCard() {
+        if (!Prefs.paired(this)) return
+        val c = card()
+        text(c, "Ovoz va aloqa", 16f, GOLD, true)
+        text(c, when {
+            AresService.voiceNote.isNotBlank() -> "Ovoz: telefon ovozi — ${AresService.voiceNote}"
+            AresService.serverTts -> "Ovoz: ElevenLabs (o'zbekcha)"
+            else -> "Ovoz: telefon ovozi (serverda ElevenLabs kaliti yo'q)"
+        }, 13f, DIM)
+        text(c, AresService.status, 13f, if (connected()) CYAN else DIM)
+        button(c, "Qayta ulanish") { AresService.start(this, AresService.ACTION_RECONNECT) }
+        button(c, "Telefonni ARES'dan uzish") { unpair() }
     }
 
     private fun pairCard() {
@@ -242,82 +704,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun talkCard() {
-        val c = card()
-        val mic = button(c, "🎤  Gapirish", true) { AresService.start(this, AresService.ACTION_LISTEN) }
-        mic.textSize = 18f
-        mic.minHeight = dp(58)
-        if (AresService.busy) button(c, "⏹  To'xtatish") { AresService.instance?.cancel() }
-        val row = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
-        }
-        val input = EditText(this).apply {
-            hint = "Yoki yozing…"
-            setHintTextColor(Color.parseColor("#55607a"))
-            setTextColor(Color.WHITE)
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        }
-        val send = {
-            val t = input.text.toString().trim()
-            if (t.isNotEmpty()) {
-                val s = AresService.instance
-                if (s == null) AresService.start(this) else s.askText(t)
-                input.setText("")
-            }
-        }
-        input.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
-        row.addView(input)
-        row.addView(Button(this).apply {
-            text = "➤"
-            setOnClickListener { send() }
-        })
-        c.addView(row)
-        if (AresService.lastReply.isNotBlank()) {
-            text(c, "Oxirgi javob:", 12f, DIM)
-            text(c, AresService.lastReply.take(1500), 15f)
-        }
-    }
-
-    private fun settingsCard() {
-        val c = card()
-        text(c, "Sozlamalar", 16f, GOLD, true)
-        text(c, when {
-            AresService.voiceNote.isNotBlank() -> "Ovoz: telefon ovozi — ${AresService.voiceNote}"
-            AresService.serverTts -> "Ovoz: ElevenLabs (o'zbekcha)"
-            else -> "Ovoz: telefon ovozi (serverda ElevenLabs kaliti yo'q)"
-        }, 12f, DIM)
-        c.addView(Switch(this).apply {
-            text = "Suhbat rejimi (javobdan keyin «ARES»siz tinglash)"
-            setTextColor(Color.WHITE)
-            isChecked = Prefs.follow(this@MainActivity)
-            setOnCheckedChangeListener { _, on -> Prefs.setFollow(this@MainActivity, on) }
-        })
-        c.addView(Switch(this).apply {
-            text = "«ARES» deganda «Aha» deyish"
-            setTextColor(Color.WHITE)
-            isChecked = Prefs.aha(this@MainActivity)
-            setOnCheckedChangeListener { _, on -> Prefs.setAha(this@MainActivity, on) }
-        })
-        c.addView(Switch(this).apply {
-            text = "Javobni ovoz bilan o'qish (o'chiq — faqat ekranda)"
-            setTextColor(Color.WHITE)
-            isChecked = Prefs.speak(this@MainActivity)
-            setOnCheckedChangeListener { _, on -> Prefs.setSpeak(this@MainActivity, on) }
-        })
-        button(c, "Qayta ulanish") { AresService.start(this, AresService.ACTION_RECONNECT) }
-        button(c, "Telefonni ARES'dan uzish") {
-            AlertDialog.Builder(this).setTitle("Uzilsinmi?").setMessage("ARES bu telefonni boshqara olmaydi. Qayta ulash uchun yangi kalit kerak bo'ladi.")
-                .setPositiveButton("Uzish") { _, _ ->
-                    Prefs.clear(this)
-                    AresService.stopAll(this)
-                    AresService.status = "Ulanmagan"
-                    render()
-                }.setNegativeButton("Bekor", null).show()
-        }
-    }
 
     // ------------------------------------------------------------ fon rejimi
     private fun switch(c: LinearLayout, label: String, on: Boolean, cb: (Boolean) -> Unit) {
@@ -526,7 +912,9 @@ class MainActivity : Activity() {
         button(c, "Yangilanishni tekshirish") { Updater.check(this, true) }
     }
 
+
     companion object {
+        const val EXTRA_TYPE = "uz.ares.TYPE"
         @Volatile private var current: WeakReference<MainActivity>? = null
 
         /** Holat o'zgarganda (xizmat, tinglash, yangilanish) oynani yangilash — istalgan oqimdan */
@@ -535,7 +923,7 @@ class MainActivity : Activity() {
             a.main.post {
                 if (a.isDestroyed || a.isFinishing) return@post
                 // yozish maydoni fokusda bo'lsa qayta chizmaymiz — matn o'chib ketmasin
-                val sig = AresService.status + WakeService.state + WakeService.running() + AresService.busy + AresService.voiceNote + Hotword.state + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
+                val sig = AresService.status + WakeService.state + WakeService.running() + AresService.busy + AresService.listening + AresService.voiceNote + Hotword.state + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
                 if (sig == a.lastSig) return@post
                 a.lastSig = sig
                 if (a.currentFocus is EditText && (a.currentFocus as EditText).text.isNotEmpty()) return@post

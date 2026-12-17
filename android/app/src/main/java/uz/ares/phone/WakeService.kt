@@ -104,7 +104,7 @@ class WakeService : Service() {
         hotword = Hotword(this) {
             main.post {
                 Stats.wakes++
-                AresService.instance?.listenNow() ?: AresService.start(this, AresService.ACTION_LISTEN)
+                AresService.instance?.listenNow(fromWake = true) ?: AresService.start(this, AresService.ACTION_LISTEN)
             }
         }.also { it.start() }
         applyScreen()
@@ -165,6 +165,12 @@ class WakeService : Service() {
 
     @Volatile private var paused = false
     @Volatile private var idle = false
+
+    /** Audio sozlamasi (AEC/NS) o'zgardi — mikrofonni qayta ochamiz */
+    fun reloadAudio() {
+        val h = hotword ?: return
+        if (!paused && !idle) h.restart()
+    }
 
     private fun doPause() {
         paused = true
@@ -260,6 +266,12 @@ class WakeService : Service() {
         /** Buyruq yozilayotganda yoki ovoz o'qilayotganda mikrofonni bo'shatamiz */
         fun pause() { instance?.let { s -> s.main.post { s.doPause() } } }
         fun resume() { instance?.let { s -> s.main.post { s.doResume() } } }
+
+        /** Qisqa vaqt uyg'onmaslik (echo=true — ARES o'z ovozini eshitib uyg'onmasin) */
+        fun quiet(c: Context, ms: Long, echo: Boolean) {
+            if (echo && !Prefs.echoGuard(c)) return
+            instance?.hotword?.quiet(ms, echo)
+        }
 
         fun running() = instance?.hotword?.running == true
 

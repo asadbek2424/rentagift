@@ -216,12 +216,17 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 }
             }
             "status" -> Overlay.status(this, m.optString("text"))
-            "heard" -> Overlay.heard(this, m.optString("text"))
+            "heard" -> {
+                lastAsk = m.optString("text")
+                Overlay.heard(this, lastAsk)
+            }
             "reply" -> {
                 busy = false
                 val t = m.optString("text")
                 Overlay.reply(this, t, m.optBoolean("ok", true))
                 lastReply = t
+                History.add(this, lastAsk, t, m.optBoolean("ok", true))
+                lastAsk = ""
                 MainActivity.refresh()
                 if (m.optBoolean("voice")) {
                     // server ElevenLabs ovozini yuboradi; 25 s kelmasa — telefonning o'z ovozi
@@ -292,6 +297,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     }
 
     fun askText(text: String) {
+        lastAsk = text
         lastAskVoice = false
         busy = true
         MainActivity.refresh()
@@ -302,6 +308,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     private fun askAudio(wav: ByteArray) {
         lastAskVoice = true
+        lastAsk = "🎤"
         busy = true
         MainActivity.refresh()
         val rid = UUID.randomUUID().toString().take(8)
@@ -323,7 +330,14 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         main.postDelayed({ if (!busy && player == null && tts?.isSpeaking != true) listenNow(follow = true) else scheduleFollow(800) }, delayMs)
     }
 
-    fun listenNow(follow: Boolean = false) {
+    /** Video yoki musiqa ijro etilyapti va video rejimi yoqilgan */
+    private fun videoPlaying() = Prefs.videoMode(this) && try {
+        getSystemService(android.media.AudioManager::class.java).isMusicActive
+    } catch (_: Exception) {
+        false
+    }
+
+    fun listenNow(follow: Boolean = false, fromWake: Boolean = false) {
         if (follow) followCount++ else followCount = 0
         if (!has(android.Manifest.permission.RECORD_AUDIO)) {
             Overlay.reply(this, "Mikrofon ruxsati yo'q — ilovani ochib ruxsat bering.", false)
@@ -341,22 +355,35 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             }
         }
         WakeService.pause()
+        val video = videoPlaying()
+        listening = true
+        MainActivity.refresh()
+        // avval faqat kichik indikator — katta oyna kerak bo'lgandagina
         Overlay.listening(this)
         pool.execute {
-            // «Aha» — tinglayotganini bildiradi; tugashini kutamiz (aks holda o'z ovozi yozuvga tushadi)
-            if (Prefs.aha(this) && !follow) sayAha() else Thread.sleep(350) // «ARES» tinglagichi mikrofonni bo'shatishini kutamiz
+            // «Aha» — tinglayotganini bildiradi; tugashini kutamiz (aks holda o'z ovozi yozuvga tushadi).
+            // Video paytida ovoz chiqarmaymiz — audio fokus olinmaydi, video to'xtamaydi.
+            if (Prefs.aha(this) && !follow && !video) sayAha() else Thread.sleep(350)
             val wav = try {
                 if (follow) Recorder.record(strict = true, waitMs = 5000) else Recorder.record()
             } catch (e: Exception) {
                 null
             }
             main.post {
+                listening = false
                 WakeService.resume()
+                WakeService.quiet(this, 1500, false)
                 when {
                     wav != null -> askAudio(wav)
                     follow -> { followCount = 0; Overlay.remove() } // suhbat tugadi — jim yopamiz
+                    fromWake -> {
+                        // uyg'ondi, lekin buyruq aytilmadi — noto'g'ri uyg'onish; jim yopamiz
+                        Prefs.bump(this, "false")
+                        Overlay.remove()
+                    }
                     else -> Overlay.reply(this, "Gapingizni eshitmadim.", false)
                 }
+                MainActivity.refresh()
             }
         }
     }
@@ -374,14 +401,20 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) break
         }
         t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
+            // ARES gapirayotganda «Hey ARES» tinglanmaydi — o'z ovozidan uyg'onmasin
+            override fun onStart(id: String?) {
+                if (id == "ares") WakeService.pause()
+            }
+
             override fun onDone(id: String?) {
                 if (id == "aha") ahaLatch?.countDown()
+                if (id == "ares") { WakeService.resume(); WakeService.quiet(this@AresService, 1500, true) }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(id: String?) {
                 if (id == "aha") ahaLatch?.countDown()
+                if (id == "ares") WakeService.resume()
             }
         })
         // ayol ovozi bo'lsa — shuni tanlaymiz («Aha» uchun)
@@ -428,6 +461,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             try { p.stop() } catch (_: Exception) {}
             p.release()
             WakeService.resume()
+            WakeService.quiet(this, 1500, true)
         }
     }
 
@@ -504,6 +538,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         @Volatile var status: String = "To'xtagan"
         @Volatile var lastReply: String = ""
         @Volatile var busy = false
+        @Volatile var listening = false
+        @Volatile var lastAsk = ""
         @Volatile var serverTts = false
         @Volatile var voiceNote = ""
         val notifQueue = ArrayDeque<JSONObject>()

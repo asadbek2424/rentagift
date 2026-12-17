@@ -53,4 +53,34 @@ if grep -E "FATAL EXCEPTION" smoke/logcat2.txt; then
 fi
 grep -q "WakeService" smoke/services2.txt || { echo "❌ WakeService ishlamayapti"; exit 1; }
 adb shell dumpsys notification --noredact | grep -E "Hey ARES" | head -3 || true
+# dizaynni tekshirish uchun kichraytirilgan skrinshotlar (logda base64)
+shot() {
+  adb exec-out screencap -p > smoke/$1.png
+  if command -v convert >/dev/null; then
+    convert smoke/$1.png -resize 420x -quality 60 smoke/$1.jpg && echo "SHOT_BEGIN $1" && base64 -w0 smoke/$1.jpg && echo && echo "SHOT_END $1"
+  fi
+}
+tap_text() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb shell cat /sdcard/ui.xml > smoke/ui.xml
+  xy=$(python3 - "$1" <<'PY'
+import re, sys
+s = open("smoke/ui.xml", encoding="utf-8", errors="ignore").read()
+m = re.search(r'text="' + re.escape(sys.argv[1]) + r'"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', s)
+print("" if not m else "%d %d" % ((int(m[1]) + int(m[3])) // 2, (int(m[2]) + int(m[4])) // 2))
+PY
+)
+  [ -n "$xy" ] && adb shell input tap $xy
+  sleep 2
+}
+shot home
+adb shell input swipe 500 1800 500 600 300; sleep 1; shot home2
+tap_text "Sozlamalar"; shot settings
+adb shell input swipe 500 1800 500 500 300; sleep 1; shot settings2
+adb shell input swipe 500 1800 500 500 300; sleep 1; shot settings3
+tap_text "Tarix"; shot history
+adb logcat -d > smoke/logcat3.txt
+if grep -E "FATAL EXCEPTION" smoke/logcat3.txt; then
+  echo "❌ sahifalarni almashtirganda quladi"; grep -A30 "FATAL EXCEPTION" smoke/logcat3.txt | head -60; exit 1
+fi
 echo "✅ sinov o'tdi (pid $pid)"
