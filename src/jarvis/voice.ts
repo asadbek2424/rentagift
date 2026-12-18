@@ -8,6 +8,7 @@
  * Telegram ovozlari (OGG/Opus) va dumaloq videolar (MP4) to'g'ridan-to'g'ri yuboriladi — ffmpeg kerak emas.
  * Natija bazada keshlanadi: bir xabar ikki marta pul/limit sarflamaydi.
  */
+import { uzSpeech } from "./uzspeech.js";
 import type { Bot } from "grammy";
 import type { Message } from "grammy/types";
 import { sql } from "../db.js";
@@ -144,6 +145,9 @@ export function speechText(t: string, max = Number(process.env.ELEVENLABS_TTS_MA
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
     .replace(/\s+/g, " ")
     .trim();
+  // o'zbekcha (lotin) matnda raqam, vaqt, foiz, valyuta — so'z bilan (aks holda TTS ularni rus/ingliz tilida o'qiydi)
+  const cyr = (s.match(/[\u0400-\u04FF]/g) ?? []).length;
+  if (cyr < s.length * 0.2) s = uzSpeech(s);
   if (s.length > max) {
     const cut = s.slice(0, max);
     const dot = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));

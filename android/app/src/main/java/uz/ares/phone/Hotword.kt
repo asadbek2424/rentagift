@@ -221,7 +221,7 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
         val strict = SystemClock.elapsedRealtime() < strictUntil
         val need = when {
             video || sens == 0 -> 0.9
-            sens == 1 -> 0.8
+            sens == 1 -> if (hey) 0.6 else 0.7
             else -> 0.6
         }
         if (SystemClock.elapsedRealtime() < quietUntil) {
@@ -233,11 +233,12 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
             video && (!hey || conf < need || words.size > 4) -> { Prefs.bump(ctx, "video"); return }
             (sens == 0 || strict) && !hey -> { Prefs.bump(ctx, "low"); return }
             conf < need -> { Prefs.bump(ctx, "low"); return }
-            // «ARES» so'zi 0.2–1.5 s davom etadi; qisqa «chirt» yoki cho'zilgan shovqin — emas
-            sens < 2 && (dur < 0.2 || dur > 1.5) -> { Prefs.bump(ctx, "low"); return }
+            // «ARES» so'zi 0.15–1.8 s davom etadi; qisqa «chirt» yoki cho'zilgan shovqin — emas
+            sens < 2 && (dur < 0.15 || dur > 1.8) -> { Prefs.bump(ctx, "low"); return }
         }
         // 2-bosqich: to'liq lug'at bilan qayta tekshirish (yuqori sezgirlikda o'tkazib yuboriladi)
-        if (sens < 2 && !verify(m, frames)) {
+        // «Hey» + «ARES» birga aniq eshitilsa — ikkinchi tekshiruv shart emas (tezroq va ishonchliroq)
+        if (sens < 2 && !(hey && conf >= 0.7) && !verify(m, frames)) {
             Prefs.bump(ctx, "verify")
             return
         }
@@ -279,12 +280,12 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
     companion object {
         // «ARES» rus modelida turlicha chiqishi mumkin: арес, арест, орес, орест, арис, арэс.
         // Lug'atda yo'q so'zlarni Vosk o'zi tashlab yuboradi — shuning uchun bir nechta yaqin variant.
-        private const val GRAMMAR = "[\"эй арес\", \"хэй арес\", \"хей арес\", \"арес\", \"арест\", \"орес\", \"орест\", \"арис\", \"арэс\", \"ares\", \"hey\", \"эй\", \"хэй\", \"хей\", \"салам\", \"салом\", \"привет\", \"[unk]\"]"
-        private val WAKE = Regex("(^|\\s)((а|о)р(е|э|и)ст?|ares)(\\s|$)")
-        private val WAKE_WORD = Regex("^((а|о)р(е|э|и)ст?|ares)$")
+        private const val GRAMMAR = "[\"эй арес\", \"хэй арес\", \"хей арес\", \"эй арас\", \"арес\", \"арест\", \"орес\", \"орест\", \"арис\", \"арэс\", \"арас\", \"орас\", \"эрес\", \"эрас\", \"ares\", \"hey\", \"эй\", \"хэй\", \"хей\", \"салам\", \"салом\", \"привет\", \"[unk]\"]"
+        private val WAKE = Regex("(^|\\s)((а|о|э)р(а|е|э|и)ст?|ares)(\\s|$)")
+        private val WAKE_WORD = Regex("^((а|о|э)р(а|е|э|и)ст?|ares)$")
         private val HEY = setOf("эй", "хэй", "хей", "hey")
         /** To'liq lug'atli matnda (bo'shliqlarsiz): арес, орес, арис, арэс, арест, эрес … */
-        private val VERIFY = Regex("[аоэ]р[еэи]с")
+        private val VERIFY = Regex("[аоэ]р[аеэиы]с")
         /** Shu vaqtgacha faqat «Hey ARES» (ketma-ket noto'g'ri uyg'onishlardan keyin) */
         @Volatile var strictUntil = 0L
         private val falseTimes = ArrayDeque<Long>()

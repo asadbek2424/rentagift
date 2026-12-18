@@ -88,6 +88,8 @@ export const planText = (p: Plan) =>
     .join(" → ");
 export type CoreSink = {
   source: "telegram" | "web";
+  /** "phone" — telefon ilovasidan (ovozli buyruq): telefon amallari tez yo'lakdan bajariladi */
+  lane?: "phone";
   /** Ruxsat tugmalari yuboriladigan Telegram chat (egasi) */
   approvalChatId: number;
   getSession(): Promise<string | null>;
@@ -146,6 +148,16 @@ const preApprovedTool = (name: string, allowed: string[]) => allowed.some((a) =>
  * Murakkab, ko'p qadamli yoki ish talab qiladigan topshiriqlar bunga kirmaydi — ular to'liq yo'ldan ketadi. */
 const FAST_BLOCK = /(jadval|fayl|hujjat|slayd|taqqos|ro['`‘’]?yxat|yubor|post\b|deploy|\bkod\b|rasm|video|o['`‘’]?chir|to['`‘’]?la|xarid|kompyuter|noutbuk|telefonim|telegram|guruh|kanal|stiker|workflow|eslatma|budilnik|\bword\b|excel|powerpoint|\boch\b|ochib|yozib ber|\bqo['`‘’]?sh\b|loyiha|github|repo|yoz(di|gan|ib)\b|mijoz|\bxabar|inbox|kontakt|yozishma|vazifa|hisobot|wordda|pochta|email|mail)/i;
 const FAST_LOOK = /(kurs|narx|qancha|ob[ -]?havo|weather|price|\brate\b|yangilik|news|\bkim\b|qachon|nech(a|ta|chi)|eng (yangi|so['`‘’]?nggi|arzon|qimmat)|poytaxt|ma['`‘’]?nosi|kurslar)/i;
+/** TELEFON TEZ YO'LAGI: telefonning o'zida bajariladigan qisqa buyruq (chiroq, musiqa, ovoz, budilnik, qo'ng'iroq, ilova…).
+ * Bular reja va subagentsiz, faqat telefon tool'lari bilan bajariladi — 1–2 daqiqa emas, bir necha soniya. */
+const PHONE_CMD =
+  /(chiroq|fonar|musiqa|qo['`‘’]?shiq|\bovoz|budilnik|uyg['`‘’]?ot|taymer|qo['`‘’]?ng['`‘’]?iroq|tel(efon)?\s*qil|yorqinlik|wi-?fi|bluetooth|samolyot|\boch\b|och(ib|gin)|ilova|keyingi|oldingi|pauza|to['`‘’]?xtat|davom ettir|xabar\s*(yoz|yubor|jo['`‘’]?nat)|\byoz\b|yozib yubor|\bsms\b|whatsapp|qayerdaman|joylashuv|batareya|zaryad|eslat|ekranda nima|skrinshot)/i;
+const PHONE_HEAVY = /(jadval|fayl|hujjat|slayd|taqqos|excel|word|powerpoint|kompyuter|noutbuk|deploy|github|kod\b|tahlil|hisobot|rasm (top|chiz)|video (yasa|montaj))/i;
+export function isPhoneCommand(p: string): boolean {
+  const t = p.trim();
+  return t.length <= 160 && !/\n/.test(t) && PHONE_CMD.test(t) && !PHONE_HEAVY.test(t);
+}
+
 export function isFastLookup(p: string): boolean {
   const t = p.trim();
   if (t.length > 170 || /\n/.test(t) || FAST_BLOCK.test(t)) return false;
@@ -161,7 +173,7 @@ export function createCore(bot: Bot, workspace: string) {
   let queued = 0;
 
   /** Oddiy savol: bitta qidiruv bilan darhol javob (reja, subagent, tekshiruv yo'q — tez). */
-  async function runFast(prompt: string, sink: CoreSink, abort: AbortController): Promise<void> {
+  async function runFast(prompt: string, sink: CoreSink, abort: AbortController, kind: "lookup" | "phone" = "lookup"): Promise<void> {
     const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
     const coreTask = await beginTask("core", "command", prompt);
     const flowId = `cmd:${coreTask}`;
@@ -185,12 +197,18 @@ export function createCore(bot: Bot, workspace: string) {
           abortController: abort,
           includePartialMessages: !!sink.onText,
           systemPrompt:
-            `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu ODDIY savol: tez va to'g'ri javob ber.\n` +
+            (kind === "phone"
+              ? `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu TELEFONDA bajariladigan qisqa buyruq: mcp__phone__* tool'lari bilan darhol bajar ` +
+                `(eslatma — mcp__reminders__reminder_add). Reja tuzma, boshqa agentlarga topshirma, ortiqcha savol berma. ` +
+                `Ekranda ishlash kerak bo'lsa — avval phone_screen. Natijani 1 gapda ayt; bajarilmagan bo'lsa — sababini ayt, "bajarildi" dema.\n` +
+                `Agar bu buyruq aslida murakkab ish bo'lsa (fayl, qidiruv, tahlil) — qisqa javob ber: "Buni to'liq rejimda qilaman" deb, qo'lingdan kelganini bajar.\n`
+              : `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu ODDIY savol: tez va to'g'ri javob ber.\n` +
             `Joriy/o'zgaruvchan ma'lumot (kurs, narx, ob-havo, yangilik, "hozir/bugun/eng yangi") kerak bo'lsa — WebSearch bilan BIR marta qidir, kerak bo'lsa WebFetch bilan bitta sahifani o'q, keyin javob ber. Ko'pi bilan 2 qidiruv.\n` +
-            `Javobni o'zbekcha, qisqa va aniq yoz; manbani ayt. Jadval kerak bo'lsa oddiy markdown jadval (| a | b |) ishlat. Reja tuzma, boshqa agentlarga topshirma — o'zing javob ber.` +
+            `Javobni o'zbekcha, qisqa va aniq yoz; manbani ayt. Jadval kerak bo'lsa oddiy markdown jadval (| a | b |) ishlat. Reja tuzma, boshqa agentlarga topshirma — o'zing javob ber.`) +
             (sink.extraSystem ? `\n\n${sink.extraSystem}` : "") +
             `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).`,
-          allowedTools: ["WebSearch"],
+          allowedTools: kind === "phone" ? ["mcp__phone__*", "mcp__reminders__*"] : ["WebSearch"],
+          ...(kind === "phone" ? { mcpServers: { phone: createPhoneServer(workspace).server, reminders: remindersServer } } : {}),
           canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession),
           settingSources: [],
           maxTurns: 8,
@@ -231,6 +249,8 @@ export function createCore(bot: Bot, workspace: string) {
   async function run(prompt: string, sink: CoreSink, abort: AbortController, retried = false): Promise<void> {
     // TEZ YO'LAK: oddiy savolga darhol javob (faqat birinchi urinishda, Word/kompyuter ishi bo'lmasa)
     if (!retried && isFastLookup(prompt) && !wantsPcWork(prompt) && !wantsWordOnPc(prompt)) return runFast(prompt, sink, abort);
+    // TELEFON TEZ YO'LAGI: telefondan kelgan qisqa telefon buyrug'i
+    if (!retried && sink.lane === "phone" && isPhoneCommand(prompt) && !wantsPcWork(prompt)) return runFast(prompt, sink, abort, "phone");
     const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
     const announced = new Set<string>();
     const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };

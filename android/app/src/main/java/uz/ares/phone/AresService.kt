@@ -225,15 +225,18 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 val t = m.optString("text")
                 Overlay.reply(this, t, m.optBoolean("ok", true))
                 lastReply = t
+                // server o'zbekcha o'qishga moslagan matn (raqamlar so'z bilan, belgilarsiz)
+                lastSay = m.optString("say_local").ifBlank { t }
                 History.add(this, lastAsk, t, m.optBoolean("ok", true))
                 lastAsk = ""
                 MainActivity.refresh()
                 if (m.optBoolean("voice")) {
-                    // server ElevenLabs ovozini yuboradi; 25 s kelmasa — telefonning o'z ovozi
+                    // server ElevenLabs ovozini yuboradi; 15 s kelmasa — telefonning o'z ovozi
                     val rid = m.optString("rid")
+                    val say = lastSay
                     pendingVoice = rid
-                    main.postDelayed({ if (pendingVoice == rid) { pendingVoice = null; speak(t) } }, 25_000)
-                } else speak(t)
+                    main.postDelayed({ if (pendingVoice == rid) { pendingVoice = null; speak(say) } }, 15_000)
+                } else speak(lastSay)
                 if (m.optBoolean("ok", true)) scheduleFollow(if (Prefs.speak(this)) 1500 else 2200) else followCount = 0
             }
             "speech" -> {
@@ -245,7 +248,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 if (rid != pendingVoice) return
                 pendingVoice = null
                 val data = m.optString("data")
-                if (data.isNotEmpty()) main.post { play(data) } else main.post { speak(lastReply) }
+                if (data.isNotEmpty()) main.post { play(data) } else main.post { speak(lastSay) }
             }
             "file" -> pool.execute { Downloads.fetch(this, m.getString("id"), m.optString("name", "fayl")) }
             "aha" -> {
@@ -283,6 +286,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             .put("accessibility", AresAccessibility.instance != null)
             .put("notifications", AresNotificationListener.enabled(this))
             .put("wake", WakeService.running())
+            .put("wake_sensitivity", Prefs.sensitivity(this))
+            .put("wake_stats", wakeStats(this))
     }
 
     // ------------------------------------------------------------ savol (matn yoki ovoz)
@@ -455,7 +460,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         } catch (e: Exception) {
             Log.w(TAG, "play: ${e.message}")
             stopVoice()
-            speak(lastReply)
+            speak(lastSay)
         }
     }
 
@@ -515,6 +520,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     private fun speak(text: String) {
         if (!Prefs.speak(this) || !ttsReady) return
         val clean = text.replace(Regex("[*_`#>|\\[\\]]"), " ").replace(Regex("https?://\\S+"), "havola").take(1200)
+        tts?.setSpeechRate(0.95f) // biroz sekinroq — o'zbekcha so'zlar aniqroq eshitiladi
         tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "ares")
     }
 
@@ -542,6 +548,15 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         @Volatile var instance: AresService? = null
         @Volatile var status: String = "To'xtagan"
         @Volatile var lastReply: String = ""
+        /** Ovoz bilan o'qish uchun matn (server «say_local» yuborsa — o'sha) */
+        @Volatile var lastSay: String = ""
+
+        /** «Hey ARES» statistikasi: uyg'ondi / rad etildi sabablari bo'yicha */
+        fun wakeStats(c: Context): JSONObject {
+            val o = JSONObject()
+            for (k in listOf("wake", "false", "low", "verify", "video", "echo")) o.put(k, Prefs.stat(c, k))
+            return o
+        }
         @Volatile var busy = false
         @Volatile var listening = false
         @Volatile var lastAsk = ""

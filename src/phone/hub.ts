@@ -97,7 +97,8 @@ let conn: Conn | null = null;
 const waiting = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
 const isOpen = (c: Conn | null): c is Conn => Boolean(c && c.ws.readyState === WebSocket.OPEN);
 export const phoneOnline = () => isOpen(conn);
-export const phoneInfo = (): Record<string, unknown> | null => (isOpen(conn) ? { ...conn.info, name: conn.device.name, since: new Date(conn.since).toISOString() } : null);
+export const phoneInfo = (): Record<string, unknown> | null =>
+  isOpen(conn) ? { ...conn.info, name: conn.device.name, since: new Date(conn.since).toISOString(), voice_timings: phoneTimings() } : null;
 const send = (o: unknown) => isOpen(conn) && conn.ws.send(JSON.stringify(o));
 
 export function phoneCommand<T = any>(action: string, args: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<T> {
@@ -142,6 +143,16 @@ let OWNER = 0;
 let phoneSession: string | null = null;
 let lastAskAt = 0;
 
+/** Oxirgi ovozli so'rovlar vaqti (diagnostika: qaysi bosqich sekin) — phone_status'da ko'rinadi */
+type Timing = { at: string; stt_ms?: number; think_ms?: number; tts_ms?: number; tts?: string; text: string };
+const timings: Timing[] = [];
+const timingOf = new Map<string, Timing & { t0: number }>();
+export const phoneTimings = () => timings.slice(-10);
+function noteTiming(rid: string, patch: Partial<Timing>) {
+  const t = timingOf.get(rid);
+  if (t) Object.assign(t, patch);
+}
+
 async function ask(rid: string, text: string, voice = false) {
   if (!core) return send({ type: "reply", rid, ok: false, text: "ARES hali tayyor emas" });
   // 30 daqiqa jimlikdan keyin yangi suhbat
@@ -150,6 +161,7 @@ async function ask(rid: string, text: string, voice = false) {
   void emitEvent("notify", "core", "core", `📱 Telefondan: ${text.slice(0, 80)}`);
   const sink: CoreSink = {
     source: "web",
+    lane: "phone",
     approvalChatId: OWNER,
     timeoutMs: 10 * 60_000,
     extraSystem:
@@ -177,11 +189,17 @@ async function ask(rid: string, text: string, voice = false) {
     },
     onFinal: async (t, ok) => {
       const say = voice && ok && ttsEnabled() ? speechText(t) : "";
-      send({ type: "reply", rid, ok, text: t.slice(0, 4000), voice: Boolean(say) });
+      const tm = timingOf.get(rid);
+      if (tm) tm.think_ms = Date.now() - tm.t0 - (tm.stt_ms ?? 0);
+      if (tm && !say) (tm.tts = voice ? (ttsEnabled() ? "xato javob" : "ElevenLabs o'chiq/limit — telefon ovozi") : "ovoz o'chiq"), finishTiming(rid);
+      // say_local — telefonning o'z ovozi uchun tayyor matn (raqamlar so'z bilan, uzunroq)
+      send({ type: "reply", rid, ok, text: t.slice(0, 4000), voice: Boolean(say), say_local: speechText(t, 1200) });
       if (say) void speak(rid, say);
     },
     onError: async (m) => void send({ type: "reply", rid, ok: false, text: m.slice(0, 500) }),
   };
+  if (!timingOf.has(rid)) timingOf.set(rid, { at: new Date().toISOString(), t0: Date.now(), text: text.slice(0, 60) });
+  else noteTiming(rid, { text: text.slice(0, 60) });
   const job = core.enqueue(text, sink);
   jobs.set(rid, job);
   void job.done.finally(() => jobs.delete(rid));
@@ -210,11 +228,25 @@ async function ahaAudio(): Promise<{ id: string; data: string } | null> {
 }
 
 /** Javobni ElevenLabs ovozida telefonga yuborish (xato bo'lsa telefon o'z ovozida o'qiydi) */
+function finishTiming(rid: string) {
+  const t = timingOf.get(rid);
+  if (!t) return;
+  timingOf.delete(rid);
+  const { t0: _t0, ...rest } = t;
+  timings.push(rest);
+  while (timings.length > 20) timings.shift();
+}
+
 async function speak(rid: string, text: string) {
+  const s0 = Date.now();
   try {
     const mp3 = await synthesize(text);
     send({ type: "speech", rid, mime: "audio/mpeg", data: mp3.toString("base64") });
+    noteTiming(rid, { tts_ms: Date.now() - s0, tts: "ElevenLabs" });
+    finishTiming(rid);
   } catch (e: any) {
+    noteTiming(rid, { tts_ms: Date.now() - s0, tts: `xato: ${String(e?.message ?? e).slice(0, 80)}` });
+    finishTiming(rid);
     console.warn("[phone] tts:", e?.message ?? e);
     const msg = String(e?.message ?? e);
     const quota = /quota_exceeded|exceeds your quota|credits remaining/i.test(msg);
@@ -353,7 +385,10 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
           let text = String(m.text ?? "").trim();
           if (!text && typeof m.audio === "string" && m.audio.length > 100) {
             send({ type: "status", rid: m.rid, text: "Eshitdim, tushunyapman…" });
+            const s0 = Date.now();
+            timingOf.set(m.rid, { at: new Date().toISOString(), t0: s0, text: "" });
             text = (await transcribe(Buffer.from(m.audio, "base64"), `ares.${String(m.ext ?? "m4a").replace(/\W/g, "")}`, String(m.mime ?? "audio/mp4"))).trim();
+            noteTiming(m.rid, { stt_ms: Date.now() - s0 });
             send({ type: "heard", rid: m.rid, text });
           }
           if (!text) return send({ type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
