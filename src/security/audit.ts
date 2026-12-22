@@ -4,6 +4,7 @@
  * sessiyalarni bekor qilish, avto-javobni yoqish/o'chirish, videoni public qilish, xotirani o'chirish,
  * chatga fayl yuklash, vazifani qayta bajarish. Maxfiy qiymatlar (kalit, token, parol) HECH QACHON yozilmaydi.
  */
+import { tokenChangedAt } from "../claude-token.js";
 import { sql } from "../db.js";
 import { api, HttpError } from "../server.js";
 import { kvGet } from "../db.js";
@@ -51,7 +52,8 @@ async function keysStatus(): Promise<KeyState[]> {
   const env = (k: string) => Boolean(process.env[k]?.trim());
   const errs = await sql(
     `SELECT source, max(created_at) AS at, (array_agg(message ORDER BY created_at DESC))[1] AS message
-       FROM error_log WHERE created_at > now() - interval '6 hours' GROUP BY source`
+       FROM error_log WHERE created_at > greatest(now() - interval '6 hours', $1::timestamptz) GROUP BY source`,
+    [tokenChangedAt()]
   ).catch(() => [] as any[]);
   const errOf = (re: RegExp) => errs.find((e: any) => re.test(String(e.message ?? "")));
   const authErr = errOf(/401|403|authenticat|oauth|invalid.*(key|token)|credit balance|billing/i);

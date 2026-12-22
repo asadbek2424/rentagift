@@ -18,9 +18,14 @@ export type ImageBlock = { type: "image"; source: { type: "base64"; media_type: 
 
 const apiKey = process.env.JARVIS_ANTHROPIC_API_KEY;
 export const hasApiKey = Boolean(apiKey);
-export const hasSubscription = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);
+export let hasSubscription = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);
 /** AI umuman ishlay oladimi (qaysidir yo'l bilan) */
-export const jarvisEnabled = hasApiKey || hasSubscription;
+export let jarvisEnabled = hasApiKey || hasSubscription;
+/** Token Telegram'dan almashtirilganda (claude-token.ts) */
+export function refreshAuth() {
+  hasSubscription = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN);
+  jarvisEnabled = hasApiKey || hasSubscription;
+}
 
 const client = apiKey ? new Anthropic({ apiKey }) : null;
 const API_MODEL = process.env.JARVIS_MODEL ?? "claude-haiku-5-5";

@@ -8,6 +8,7 @@
  * Har 3 daqiqada (YouTube — 15 daqiqada); dashboard'dagi "Tekshirish" tugmasi — darhol.
  * WS: { type: "health", health: { service, ... } }
  */
+import { tokenChangedAt } from "../claude-token.js";
 import fs from "node:fs";
 import path from "node:path";
 import type { Bot } from "grammy";
@@ -132,7 +133,7 @@ export async function checkService(id: ServiceId, bot: Bot): Promise<Health> {
       case "claude": {
         const has = Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN || process.env.JARVIS_ANTHROPIC_API_KEY);
         const [e] = has
-          ? await sql(`SELECT message FROM error_log WHERE created_at > now() - interval '30 minutes' AND message ~* '(401|403|authenticat|oauth|invalid.*(key|token)|credit balance|billing)' ORDER BY id DESC LIMIT 1`).catch(() => [])
+          ? await sql(`SELECT message FROM error_log WHERE created_at > greatest(now() - interval '30 minutes', $1::timestamptz) AND message ~* '(401|403|authenticat|oauth|invalid.*(key|token)|credit balance|billing)' ORDER BY id DESC LIMIT 1`, [tokenChangedAt()]).catch(() => [])
           : [];
         const [u] = await sql(`SELECT max(created_at) AS at FROM ai_usage`).catch(() => [{ at: null }]);
         h = !has
