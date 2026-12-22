@@ -13,6 +13,7 @@ import type { Message } from "grammy/types";
 import fs from "node:fs";
 import path from "node:path";
 import { migrate, kvGet, kvSet, pool, sql } from "./db.js";
+import { isAuthError, loadClaudeToken, registerClaudeTokenEarly, registerClaudeTokenOwner, TOKEN_HINT } from "./claude-token.js";
 import { getAutonomy, initAutonomy, setAutonomy } from "./autonomy.js";
 import { memorySummary } from "./tools/memory.js";
 import { startReminderLoop } from "./tools/reminders.js";
@@ -84,6 +85,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 
 await migrate();
 // AVTO REJIM: holat bazadan (standart — avto)
+const tokenNote = await loadClaudeToken(); // Telegram'dan almashtirilgan Claude tokeni (bo'lsa)
 await initAutonomy({ get: () => kvGet<string | null>("autonomy", null), set: (v) => kvSet("autonomy", v) });
 await migrateAuth();
 await migrateFiles();
@@ -119,6 +121,8 @@ startEventsCleanup();
 const bot = new Bot(BOT_TOKEN);
 const talkChats = new Set<number>([OWNER_ID]); // egasi ARES bilan gaplashadigan chatlar (boshqa chatlar jurnalga yozilmaydi)
 trackOutgoing(bot, (id) => talkChats.has(id) || roomOf(id) !== null);
+registerClaudeTokenEarly(bot, OWNER_ID, (id) => roomOf(id) !== null); // eng birinchi: tokenli xabar boshqa modullarga o'tmasin
+if (tokenNote) void bot.api.sendMessage(OWNER_ID, `🔑 ${tokenNote}`).catch(() => {});
 registerApi(bot); // dashboard boshqaruv API (bot kerak: qoralama yuborish uchun)
 const core = createCore(bot, WORKSPACE); // markaziy orkestrator: Telegram va dashboard chat'i uchun umumiy
 registerWorkflowApi(); // /api/workflows — avtomatlashtirish (trigger → agentlar → hisobot)
@@ -190,6 +194,7 @@ bot.use(async (ctx, next) => {
 });
 
 registerApprovalHandlers(bot, OWNER_ID);
+registerClaudeTokenOwner(bot); // /token
 registerJarvisOwner(bot);
 registerGroupCommands(bot);
 registerSettings(bot);
@@ -444,6 +449,7 @@ function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
     onFinal: async (text) => {
       stopTyping();
       await quietly(() => sendAnswer(chatId, text));
+      if (text.length < 400 && /API Error: 401|failed to authenticate|run \/login|invalid bearer/i.test(text)) await say(TOKEN_HINT).catch(() => {});
       // said bo'sh — ONG hisoboti: bu chatning sessiyasida yo'q, keyingi topshiriqqa qo'shiladi
       if (said) await remember(chatId, "egasi", said, true);
       await remember(chatId, "ares", text, !!said);
@@ -464,7 +470,7 @@ function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
     onNotice: async (text) => void (await say(text.slice(0, 3900)).catch(() => {})),
     onError: async (msg, kind) => {
       stopTyping();
-      if (kind !== "aborted") await say(`⚠️ ${msg}`).catch(() => {});
+      if (kind !== "aborted") await say(`⚠️ ${msg}${isAuthError(msg) ? `\n\n${TOKEN_HINT}` : ""}`).catch(() => {});
     },
   };
 }
@@ -526,6 +532,7 @@ await bot.api.setMyCommands([
   { command: "memory", description: "Umumiy xotira" },
   { command: "new", description: "Shu chatda yangi suhbat" },
   { command: "stop", description: "⏹ Hamma ishni to'xtatish" },
+  { command: "token", description: "🔑 Claude tokenini almashtirish" },
   { command: "avto", description: "🤖 Avto rejim: on / off" },
   { command: "jurnal", description: "📒 Oxirgi 20 ta avtomatik amal" },
   { command: "studio", description: "🎬 Stick War Video Studio" },

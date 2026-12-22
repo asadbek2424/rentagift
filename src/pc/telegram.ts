@@ -34,7 +34,7 @@ const OFFLINE_DELAY = 90_000;
 const shownOnline = new Map<string, boolean>(); // egaga oxirgi ko'rsatilgan holat
 const offTimer = new Map<string, ReturnType<typeof setTimeout>>();
 let powerNotify = true;
-void kvGet<boolean>("pc:notify_power", true).then((v) => (powerNotify = v !== false));
+void kvGet<boolean>("pc:notify_power", true).then((v) => (powerNotify = v !== false)).catch(() => {}); // birinchi ishga tushishda jadval hali yo'q
 export function pcPowerNotify() {
   return powerNotify;
 }
