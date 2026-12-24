@@ -50,7 +50,7 @@ function stopAllCommands() {
 }
 const crypto = require("node:crypto");
 
-const VERSION = "1.7.3";
+const VERSION = "1.8.0";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -195,7 +195,15 @@ function sysInfo() {
     arch: os.arch(),
     ram_gb: Math.round(os.totalmem() / 1024 ** 3),
     agent: VERSION,
+    ...(laptop === null ? {} : { laptop }),
   };
+}
+let laptop = null; // noutbukmi (batareyasi bor) — miyadagi shakli uchun
+async function detectLaptop() {
+  if (!WIN) return;
+  try {
+    laptop = (await psRun("@(Get-CimInstance Win32_Battery).Count", {}, 20_000)).trim() !== "0";
+  } catch {}
 }
 
 /** Kalit: ARES-KOD@server.manzili */
@@ -239,7 +247,7 @@ async function pair(keyArg) {
       }
       const conf = { server: k.base, token: d.token, name: os.hostname(), paired_at: new Date().toISOString() };
       writeConf(conf);
-      console.log("  ✓ Ulandi!\n");
+      console.log("  ✓ Kod to'g'ri. Endi Telegram botda yoki saytda «Ha, meniki» ni bosing.\n");
       return conf;
     } catch (e) {
       console.log(`  ✗ Serverga ulanib bo'lmadi: ${e.message}\n`);
@@ -825,124 +833,6 @@ const browserActions = {
   },
 };
 
-// ---------------------------------------------------------------- 🔐 Parollar seyfi (faqat SHU kompyuterda)
-// Parollar serverda saqlanmaydi va AI'ga ko'rsatilmaydi: egasi Telegram'da /seyf bilan bir marta beradi,
-// agent shifrlab shu yerda saqlaydi (/seyf) (Windows: DPAPI — faqat shu Windows foydalanuvchisi ocha oladi).
-// browser_login parolni faqat seyfdagi saytning O'ZIDA (https) to'ldiradi — boshqa saytga hech qachon.
-const VAULT = path.join(DIR, "vault.dat");
-const normSite = (s) => String(s || "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[\/?#:].*$/, "").replace(/^www\./, "");
-async function protect(buf) {
-  if (WIN) {
-    const out = await psRun(
-      "Add-Type -AssemblyName System.Security; [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Convert]::FromBase64String($env:ARES_IN), $null, 'CurrentUser'))",
-      { ARES_IN: buf.toString("base64") }
-    );
-    return "dpapi:" + out;
-  }
-  const kf = path.join(DIR, "vault.key");
-  if (!fs.existsSync(kf)) fs.writeFileSync(kf, crypto.randomBytes(32), { mode: 0o600 });
-  const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv("aes-256-gcm", fs.readFileSync(kf), iv);
-  const enc = Buffer.concat([c.update(buf), c.final()]);
-  return "aes:" + Buffer.concat([iv, c.getAuthTag(), enc]).toString("base64");
-}
-async function unprotect(str) {
-  if (str.startsWith("dpapi:")) {
-    const out = await psRun(
-      "Add-Type -AssemblyName System.Security; [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($env:ARES_IN), $null, 'CurrentUser'))",
-      { ARES_IN: str.slice(6) }
-    );
-    return Buffer.from(out, "base64");
-  }
-  const b = Buffer.from(str.slice(4), "base64");
-  const d = crypto.createDecipheriv("aes-256-gcm", fs.readFileSync(path.join(DIR, "vault.key")), b.subarray(0, 12));
-  d.setAuthTag(b.subarray(12, 28));
-  return Buffer.concat([d.update(b.subarray(28)), d.final()]);
-}
-async function vaultRead() {
-  if (!fs.existsSync(VAULT)) return {};
-  try {
-    return JSON.parse((await unprotect(fs.readFileSync(VAULT, "utf8").trim())).toString("utf8")) || {};
-  } catch (e) {
-    throw new Error("Parollar seyfini ochib bo'lmadi: " + e.message);
-  }
-}
-async function vaultWrite(v) {
-  fs.writeFileSync(VAULT, await protect(Buffer.from(JSON.stringify(v), "utf8")), { mode: 0o600 });
-}
-const siteOf = (v, host) => {
-  const h = normSite(host);
-  return Object.keys(v).sort((a, b) => b.length - a.length).find((k) => h === k || h.endsWith("." + k)) || null;
-};
-
-const FILL_FIND_JS = `(() => {
-  const vis = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
-    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && !e.disabled && !e.readOnly; };
-  document.querySelectorAll('[data-ares-login]').forEach((e) => e.removeAttribute('data-ares-login'));
-  const ins = [...document.querySelectorAll('input')].filter(vis);
-  const pw = ins.find((e) => (e.type || '').toLowerCase() === 'password');
-  const txt = ins.filter((e) => ['text', 'email', 'tel', ''].includes((e.type || '').toLowerCase()));
-  let us = txt.find((e) => /username|email/i.test(e.autocomplete || ''));
-  if (!us) us = pw ? txt.filter((e) => e.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).pop() : txt.find((e) => /user|login|mail|phone|name|tel/i.test(e.name + ' ' + e.id + ' ' + (e.placeholder || '')));
-  if (us) us.setAttribute('data-ares-login', 'u');
-  if (pw) pw.setAttribute('data-ares-login', 'p');
-  return { u: !!us, p: !!pw, https: location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname), host: location.hostname };
-})()`;
-async function fillLogin(p, which, text) {
-  const r = await p.eval(`(() => { const e = document.querySelector('[data-ares-login="${which}"]'); if (!e) return null;
-    e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  if (!r) return false;
-  await clickAt(p, r.x, r.y);
-  await p.eval(`(() => { const e = document.querySelector('[data-ares-login="${which}"]'); if (e) { e.focus(); e.select && e.select(); } })()`);
-  await pressKey(p, "Backspace");
-  await p.send("Input.insertText", { text: String(text) });
-  return true;
-}
-
-const vaultActions = {
-  async vault_set({ site, user, pass }) {
-    const k = normSite(site);
-    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(k)) throw new Error("Sayt manzili noto'g'ri (masalan: repoly.pro)");
-    if (!pass) throw new Error("Parol bo'sh");
-    const v = await vaultRead();
-    v[k] = { user: String(user || ""), pass: String(pass), at: Date.now() };
-    await vaultWrite(v);
-    log(`🔐 Seyfga saqlandi: ${k}`);
-    return { site: k, user: v[k].user };
-  },
-  async vault_list() {
-    const v = await vaultRead();
-    return { sites: Object.entries(v).map(([k, e]) => ({ site: k, user: e.user })) };
-  },
-  async vault_del({ site }) {
-    const v = await vaultRead();
-    const k = normSite(site);
-    if (!v[k]) throw new Error(`Seyfda yo'q: ${k}`);
-    delete v[k];
-    await vaultWrite(v);
-    log(`🔐 Seyfdan o'chirildi: ${k}`);
-    return { site: k };
-  },
-  // Hozirgi sahifadagi login formasini seyfdan to'ldiradi (faqat o'sha saytning o'zida, https)
-  async browser_login({ submit }) {
-    const p = await current();
-    const f = await p.eval(FILL_FIND_JS);
-    const v = await vaultRead();
-    const k = siteOf(v, f.host);
-    if (!k) throw new Error(`«${normSite(f.host)}» uchun saqlangan parol yo'q. Egasi Telegram'da yozsin: /seyf ${normSite(f.host)} login parol`);
-    if (!f.https) throw new Error("Sahifa https emas — parol kiritilmaydi");
-    if (!f.u && !f.p) throw new Error("Bu sahifada login maydoni topilmadi — avval «Kirish» tugmasini bosing");
-    const e = v[k];
-    const did = [];
-    if (f.u && e.user && (await fillLogin(p, "u", e.user))) did.push("login");
-    if (f.p && (await fillLogin(p, "p", e.pass))) did.push("parol");
-    if (submit !== false) await pressKey(p, "Enter");
-    log(`🔐 ${k}: ${did.join(" + ")} to'ldirildi`);
-    bringBrowserToFront();
-    const snap = await afterAction(p);
-    return { ...snap, login: `${k}: ${did.join(" + ")} kiritildi${f.p ? "" : " (parol bosqichi keyingi sahifada bo'lsa — yana browser_login)"}` };
-  },
-};
 
 // ---------------------------------------------------------------- Telegram Desktop: egasi nomidan xabar
 const tgTarget = (to) => {
@@ -1483,12 +1373,48 @@ function protectedPath(abs) {
   const low = a.toLowerCase();
   return roots.some((r) => low === String(r).toLowerCase() || low.startsWith(String(r).toLowerCase() + "\\"));
 }
+// ---- EGASI TANLAGAN PAPKA VA ILOVALAR. Tanlanmagani uchun «RUXSAT_…» xatosi qaytadi: server egasidan tugma bilan so'raydi
+const DEFAULT_FOLDERS = ["desktop", "documents", "downloads", "pictures", "videos", "music"];
+const real = (p) => {
+  let x = path.resolve(p), tail = "";
+  while (!fs.existsSync(x) && path.dirname(x) !== x) (tail = path.join(path.basename(x), tail)), (x = path.dirname(x));
+  try {
+    x = fs.realpathSync.native(x);
+  } catch {}
+  return path.join(x, tail);
+};
+const low = (p) => (WIN ? p.toLowerCase() : p).replace(/[\\/]+$/, "");
+async function allowedRoots() {
+  const out = [];
+  for (const f of (conf && conf.policy && conf.policy.folders) || DEFAULT_FOLDERS) {
+    const d = (await knownFolder(f).catch(() => null)) || (path.isAbsolute(expand(f)) ? expand(f) : null);
+    if (d) out.push(real(d));
+  }
+  return out;
+}
+async function checkFolder(abs) {
+  const me = low(real(abs));
+  for (const r of await allowedRoots()) if (me === low(r) || me.startsWith(low(r) + path.sep)) return;
+  const dir = fs.existsSync(abs) && fs.statSync(abs).isDirectory() ? abs : path.dirname(abs);
+  throw new Error(`RUXSAT_PAPKA|${dir}`);
+}
+const BASE_APPS = new Set(["winword", "powerpnt", "excel", "outlook", "chrome", "msedge", "firefox", "notepad", "calc", "calculatorapp", "applicationframehost", "mspaint", "explorer", "code", "telegram", "tg://", "ms-settings:", "systemsettings", "taskmgr", "searchhost", "startmenuexperiencehost", "shellexperiencehost"]);
+// Hech qachon: buyruq oynalari (ixtiyoriy kod), registr, parol va bank dasturlari
+const NEVER_APP = /^(cmd|powershell|pwsh|powershell_ise|windowsterminal|wt|conhost|openconsole|regedit|mmc|consent|credentialuibroker|logonui)$|keepass|1password|bitwarden|lastpass|dashlane|nordpass|authenticator|\bbank|payme|\bclick\b|uzum bank|wallet/i;
+function checkApp(name) {
+  const n = String(name || "").toLowerCase().replace(/\.exe$/, "");
+  if (NEVER_APP.test(n)) throw new Error(`«${name}» ga ARES tegmaydi (buyruq oynasi, parol yoki bank dasturi)`);
+  const list = conf && conf.policy && conf.policy.apps;
+  if (list ? list.includes(n) : BASE_APPS.has(n)) return;
+  throw new Error(`RUXSAT_ILOVA|${name}`);
+}
 async function resolveUserPath(p, mustExist = true) {
   let x = expand(p);
   const kf = await knownFolder(x);
   if (kf) x = kf;
   x = path.resolve(x);
   if (WIN && protectedPath(x)) throw new Error("Tizim papkalariga (Windows, Program Files…) tegib bo'lmaydi");
+  await checkFolder(x);
   if (mustExist && !fs.existsSync(x)) throw new Error(`Topilmadi: ${x}`);
   return x;
 }
@@ -1507,24 +1433,6 @@ const fileActions = {
     await run("rundll32.exe", ["user32.dll,LockWorkStation"], false, false);
     log("🔒 Ekran qulflandi");
     return { locked: true };
-  },
-  // Brauzerning O'ZINING parol menejerini ochadi (parollarni o'qimaydi/uzatmaydi — Windows o'zi himoyalaydi)
-  async open_passwords({ browser }) {
-    if (!WIN) throw new Error("Faqat Windows'da");
-    const b = String(browser || "chrome").toLowerCase();
-    const map = {
-      chrome: ["chrome", "chrome://password-manager/passwords"],
-      edge: ["msedge", "edge://wallet/passwords"],
-      yandex: ["browser", "browser://passwords"],
-      opera: ["opera", "opera://settings/passwords"],
-    };
-    const m = map[b] || map.chrome;
-    if (DRY) return { opened: m[0], dry: true };
-    await psRun(`Start-Process '${m[0]}' -ArgumentList '${m[1]}'`, {}, 20_000).catch(async () => {
-      await run("cmd.exe", ["/d", "/c", `start "" ${m[0]} "${m[1]}"`], true, false);
-    });
-    log(`🔑 ${b} parol menejeri ochildi`);
-    return { browser: b, opened: m[1], note: "Parollarni ko'rish uchun Windows hisob parolingizni so'rashi mumkin" };
   },
   // Papka ichida yangi papka
   async folder_new({ path: p, name }) {
@@ -1845,11 +1753,8 @@ const extraActions = {
     let roots = [];
     if (root) roots = [await resolveUserPath(root, true)];
     else {
-      for (const k of ["desktop", "documents", "downloads", "pictures", "videos", "music"]) {
-        const d = await knownFolder(k).catch(() => null);
-        if (d && fs.existsSync(d)) roots.push(d);
-      }
-      if (!roots.length) roots.push(HOME);
+      roots = (await allowedRoots()).filter((d) => fs.existsSync(d));
+      if (!roots.length) throw new Error("Ruxsat berilgan papka yo'q");
     }
     roots = [...new Set(roots)];
     const out = [];
@@ -1961,6 +1866,132 @@ const adminActions = {
 };
 
 let conf = null;
+let lastShot = null;
+// ---------------------------------------------------------------- sichqoncha va klaviatura (1.8.0)
+// Bosishdan oldin nishon tekshiriladi: qaysi dastur, qanday tugma, parol maydonimi. Koordinata — oxirgi skrinshotdagi piksel.
+const INPUT_HEAD = String.raw`
+$ErrorActionPreference='Stop'
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);'
+[void][W.U]::SetProcessDPIAware()
+Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes,WindowsBase
+$v=[System.Windows.Forms.SystemInformation]::VirtualScreen
+function Pt($fx,$fy){ @([int]($v.Left+[double]::Parse($fx,[Globalization.CultureInfo]::InvariantCulture)*$v.Width),[int]($v.Top+[double]::Parse($fy,[Globalization.CultureInfo]::InvariantCulture)*$v.Height)) }
+function Who($el){
+  $o=@{name='';type='';password=$false;proc='';title='';value=''}
+  if($el){ try{ $c=$el.Current; $o.name=[string]$c.Name; $o.type=[string]$c.ControlType.ProgrammaticName; $o.password=[bool]$c.IsPassword; $p=Get-Process -Id $c.ProcessId; $o.proc=$p.ProcessName; $o.title=[string]$p.MainWindowTitle }catch{} }
+  $o
+}
+`;
+const PROBE_PS = INPUT_HEAD + String.raw`
+$el=$null
+if($env:ARES_FX){ $p=Pt $env:ARES_FX $env:ARES_FY; try{ $el=[System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point $p[0],$p[1])) }catch{} }
+else {
+  try{ $el=[System.Windows.Automation.AutomationElement]::FocusedElement }catch{}
+}
+$o=Who $el
+if(-not $o.proc){ $id=[uint32]0; [void][W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(),[ref]$id); try{ $q=Get-Process -Id $id; $o.proc=$q.ProcessName; $o.title=[string]$q.MainWindowTitle }catch{} }
+$j=$o|ConvertTo-Json -Compress
+[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j))`;
+const MOUSE_PS = INPUT_HEAD + String.raw`
+$p=Pt $env:ARES_FX $env:ARES_FY
+[void][W.U]::SetCursorPos($p[0],$p[1]); Start-Sleep -Milliseconds 60
+$d,$u = switch($env:ARES_BTN){ 'right'{8,16} 'middle'{32,64} default{2,4} }
+switch($env:ARES_ACT){
+ 'move' {}
+ 'scroll' { [W.U]::mouse_event(0x800,0,0,[int]$env:ARES_N,0) }
+ 'drag' { [W.U]::mouse_event($d,0,0,0,0); $q=Pt $env:ARES_TX $env:ARES_TY; 1..12|%{ [void][W.U]::SetCursorPos([int]($p[0]+($q[0]-$p[0])*$_/12),[int]($p[1]+($q[1]-$p[1])*$_/12)); Start-Sleep -Milliseconds 15 }; [W.U]::mouse_event($u,0,0,0,0) }
+ default { 1..[int]$env:ARES_N|%{ [W.U]::mouse_event($d,0,0,0,0); Start-Sleep -Milliseconds 25; [W.U]::mouse_event($u,0,0,0,0); Start-Sleep -Milliseconds 60 } }
+}
+Write-Output OK`;
+const KEYS_PS = INPUT_HEAD + String.raw`
+$t=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:ARES_KEYS))
+[System.Windows.Forms.SendKeys]::SendWait($t)
+Write-Output OK`;
+const COMBO = { enter: "{ENTER}", tab: "{TAB}", esc: "{ESC}", escape: "{ESC}", backspace: "{BACKSPACE}", delete: "{DELETE}", home: "{HOME}", end: "{END}", pageup: "{PGUP}", pagedown: "{PGDN}", up: "{UP}", down: "{DOWN}", left: "{LEFT}", right: "{RIGHT}", space: " ", insert: "{INSERT}" };
+for (let i = 1; i <= 12; i++) COMBO["f" + i] = `{F${i}}`;
+/** "ctrl+s" → "^s". Win tugmasi yo'q: u orqali buyruq oynasi ochiladi */
+function comboOf(k) {
+  const parts = String(k || "").toLowerCase().replace(/\s+/g, "").split("+").filter(Boolean);
+  const last = parts.pop();
+  let pre = "";
+  for (const m of parts) {
+    if (m === "ctrl") pre += "^";
+    else if (m === "alt") pre += "%";
+    else if (m === "shift") pre += "+";
+    else throw new Error(`Bu birikma ishlatilmaydi: ${k}`);
+  }
+  const key = COMBO[last] || (/^[a-z0-9]$/.test(last || "") ? last : null);
+  if (!key) throw new Error(`Noma'lum tugma: ${k}`);
+  return pre + key;
+}
+const frac = (x, y) => {
+  if (!lastShot || !lastShot.w) throw new Error("Avval skrinshot oling (pc_screenshot): koordinata shundan olinadi");
+  if (!(x >= 0 && y >= 0 && x <= lastShot.w && y <= lastShot.h)) throw new Error(`Koordinata ekrandan tashqarida (${lastShot.w}×${lastShot.h})`);
+  return [String((x + 0.5) / lastShot.w), String((y + 0.5) / lastShot.h)];
+};
+const probe = async (env) => JSON.parse(Buffer.from(await psRun(PROBE_PS, env, 20_000), "base64").toString("utf8"));
+function checkTarget(t) {
+  if (t.password) throw new Error("Parol maydoniga ARES tegmaydi, uni o'zingiz to'ldiring");
+  if (NEVER_APP.test(t.title || "") && !/^(chrome|msedge|firefox|explorer)$/i.test(t.proc)) throw new Error("Bu oynaga ARES tegmaydi (parol, bank yoki buyruq oynasi)");
+  if (t.proc) checkApp(t.proc);
+  return t;
+}
+const inputActions = {
+  async probe({ x, y }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const [fx, fy] = x === undefined ? [] : frac(Number(x), Number(y));
+    return checkTarget(await probe(fx ? { ARES_FX: fx, ARES_FY: fy } : {}));
+  },
+  async mouse({ x, y, act, button, count, scroll, to_x, to_y, proc }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const [fx, fy] = frac(Number(x), Number(y));
+    const t = checkTarget(await probe({ ARES_FX: fx, ARES_FY: fy }));
+    if (proc && t.proc !== proc) throw new Error("Ekran o'zgardi: bosilmadi. Qaytadan skrinshot oling");
+    const env = { ARES_FX: fx, ARES_FY: fy, ARES_ACT: String(act || "click"), ARES_BTN: String(button || "left"), ARES_N: String(act === "scroll" ? Math.max(-20, Math.min(20, Number(scroll) || -3)) * 120 : Math.max(1, Math.min(3, Number(count) || 1))) };
+    if (act === "drag") {
+      const [tx, ty] = frac(Number(to_x), Number(to_y));
+      Object.assign(env, { ARES_TX: tx, ARES_TY: ty });
+    }
+    await psRun(MOUSE_PS, env, 20_000);
+    log(`🖱 ${act || "click"} (${x}, ${y}) — ${t.proc}`);
+    return { done: true, target: t };
+  },
+  async keys({ text, combo, proc }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const t = checkTarget(await probe({}));
+    if (proc && t.proc !== proc) throw new Error("Oyna o'zgardi: yozilmadi. Qaytadan skrinshot oling");
+    const send = combo ? comboOf(combo) : String(text || "").slice(0, 3000).replace(/[+^%~(){}\[\]]/g, "{$&}").replace(/\r?\n/g, "+{ENTER}").replace(/\t/g, "{TAB}");
+    if (!send) throw new Error("Nima yozay?");
+    await psRun(KEYS_PS, { ARES_KEYS: Buffer.from(send, "utf8").toString("base64") }, 60_000);
+    log(`⌨️ ${combo ? combo : `${String(text).length} belgi`} — ${t.proc}`);
+    return { done: true, target: t };
+  },
+  // Fayl → serverga (egasiga botda yuborish uchun)
+  async file_get({ path: p }) {
+    const x = await resolveUserPath(p, true);
+    const st = fs.statSync(x);
+    if (!st.isFile()) throw new Error("Bu papka, fayl emas");
+    if (st.size > 28 * 1024 * 1024) throw new Error(`Fayl juda katta: ${Math.round(st.size / 1048576)} MB (28 MB gacha)`);
+    if (/(^|[\\/])(\.env.*|id_(rsa|ed25519|ecdsa).*|wallet\.dat|login data|cookies|web data)$|\.(kdbx?|pem|key|pfx|p12|ppk)$/i.test(x)) throw new Error("Bu maxfiy fayl (kalit yoki parol), yuborilmaydi");
+    log(`📤 Fayl yuborildi: ${x}`);
+    return { name: path.basename(x), path: x, size: st.size, data: fs.readFileSync(x).toString("base64") };
+  },
+  // Start menyusidagi istalgan ilova (nomi bo'yicha)
+  async app_start({ name }) {
+    if (!WIN) throw new Error("Faqat Windows'da");
+    const raw = await psRun("[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((@(Get-StartApps|Select-Object Name,AppID)|ConvertTo-Json -Compress)))", {}, 30_000);
+    const list = JSON.parse(Buffer.from(raw, "base64").toString("utf8"));
+    const q = String(name || "").toLowerCase().trim();
+    const hit = list.find((a) => a.Name.toLowerCase() === q) || list.filter((a) => a.Name.toLowerCase().includes(q)).sort((a, b) => a.Name.length - b.Name.length)[0];
+    if (!q || !hit) throw new Error(`«${name}» o'rnatilgan ilovalar ichida topilmadi`);
+    checkApp(hit.Name);
+    if (NEVER_APP.test(hit.AppID)) throw new Error(`«${hit.Name}» ga ARES tegmaydi`);
+    await run("explorer.exe", ["shell:AppsFolder\\" + hit.AppID], false, false);
+    log(`🚀 Ilova ochildi: ${hit.Name}`);
+    return { opened: hit.Name };
+  },
+};
+
 const actions = {
   async info() {
     return sysInfo();
@@ -1974,6 +2005,7 @@ const actions = {
     }
     if (kind === "app") {
       if (!APP_OK.test(target)) throw new Error("Bu ilova ruxsat etilganlar ro'yxatida yo'q");
+      checkApp(target);
       if (/:/.test(target)) await openWithDefault(target);
       // nom yuqorida ro'yxatdan tekshirilgan (faqat harf) — cmd'ga so'zma-so'z uzatish xavfsiz
       else if (WIN) await run("cmd.exe", ["/d", "/c", `start "" ${target}`], true);
@@ -1985,6 +2017,7 @@ const actions = {
       const kf = await knownFolder(p);
       if (kf) p = kf;
       if (blocked(p)) throw new Error("Dastur/skript fayllari ochilmaydi");
+      await checkFolder(path.resolve(p));
       if (!fs.existsSync(p)) throw new Error(`Topilmadi: ${p}`);
       if (fs.statSync(p).isDirectory()) await (WIN ? run("explorer.exe", [p], false, false) : openWithDefault(p));
       else await openWithDefault(p);
@@ -2000,6 +2033,7 @@ const actions = {
     const data = fs.readFileSync(file);
     fs.unlinkSync(file);
     const [w, h] = size.split("x").map(Number);
+    lastShot = { w: w || 0, h: h || 0 };
     return { mime: "image/jpeg", data: data.toString("base64"), width: w || 0, height: h || 0 };
   },
 
@@ -2007,6 +2041,7 @@ const actions = {
     let dir = expand(p || "desktop");
     const kf = await knownFolder(dir);
     if (kf) dir = kf;
+    await checkFolder(path.resolve(dir));
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`Papka topilmadi: ${dir}`);
     const items = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => !/^(desktop\.ini|thumbs\.db|\$.*|~\$.*)$/i.test(d.name));
     const entries = [];
@@ -2043,7 +2078,7 @@ const actions = {
   },
 };
 
-Object.assign(actions, browserActions, vaultActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions, adminActions, activateActions, wallpaperActions);
+Object.assign(actions, inputActions, browserActions, tgActions, wordActions, diagActions, fileActions, powerActions, extraActions, adminActions, activateActions, wallpaperActions);
 
 // ---------------------------------------------------------------- avtomatik yangilanish
 const UPDATE_URL = process.env.ARES_UPDATE_URL || "https://github.com/asadbek2424/rentagift/releases/download/pc-agent/version.json";
@@ -2229,6 +2264,15 @@ function connect() {
       return;
     }
     if (m.type === "ping") return;
+    if (m.type === "wait") return log("⏳ " + (m.text || "Botda yoki saytda «Ha, meniki» ni bosing — shundan keyin ulanadi."));
+    if (m.type === "policy") {
+      // egasi tanlagan papka va ilovalar — internet uzilsa ham amal qiladi
+      conf = { ...conf, policy: { folders: Array.isArray(m.folders) ? m.folders.map(String) : null, apps: Array.isArray(m.apps) ? m.apps.map((x) => String(x).toLowerCase()) : null } };
+      try {
+        writeConf(conf);
+      } catch {}
+      return;
+    }
     if (m.type === "cancel") {
       const n = stopAllCommands();
       if (n) log("⏹ Egasi to'xtatdi");
@@ -2390,6 +2434,7 @@ async function main() {
       process.exit(1);
     }
   }
+  void detectLaptop();
   await offerAutostart();
   // Oyna yopilsa agent o'chib qolmasin: avtomatik ishga tushish yoqilgan bo'lsa — orqa fonga o'tamiz
   if (WIN && IS_EXE && !HIDDEN && !DRY && !ARGS.includes("--foreground") && conf.autostart !== false) {
