@@ -59,7 +59,7 @@ canvas:active{cursor:grabbing}
  #note:has(+#thought:not([hidden])){display:none}
  &:has(#card:not([hidden])) #feed{display:none}
  #thought{margin:8px 16px 0;width:calc(100% - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:44px}
- #feed{left:16px;bottom:114px;width:calc(100vw - 96px)}
+ #feed{left:16px;bottom:114px;width:calc(46vw - 20px)}
  #side{left:0;right:0;top:12px;width:auto}#side h1{margin:0 16px;line-height:44px;font-size:18px}
  #regs{display:flex;gap:8px;overflow-x:auto;margin:8px 0 0;padding:0 16px;scrollbar-width:none}
  #regs button{flex:none;width:auto;min-height:44px;background:var(--glass);border:1px solid var(--line);padding:0 12px;gap:8px;font-size:14px}
@@ -70,6 +70,11 @@ canvas:active{cursor:grabbing}
  #tags div{width:118px}
 }
 canvas{transition:none}
+#devs{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+#devs button{position:absolute;left:0;top:0;width:64px;height:78px;min-height:0;padding:0;border:0;background:none;pointer-events:auto;display:flex;align-items:flex-end;justify-content:center;transition:opacity .4s}
+#devs button:hover span{color:#fff}#devs span{max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;line-height:1.3;color:#cfdef2;text-shadow:0 1px 5px #000,0 0 2px #000}
+#devs [data-on='0'] span{color:var(--dim)}
+@media(max-width:760px){#devs button{height:64px}#devs span{font-size:11.5px;max-width:70px}&:has(#card:not([hidden])) #devs button{visibility:hidden}}
 #stat[data-s=approval] i{background:#ffc23a}#stat[data-s=paused] i,#stat[data-s=sleep] i{background:#5f7596}
 #permit{left:50%;bottom:120px;transform:translateX(-50%);width:min(420px,calc(100vw - 32px));max-height:46vh;overflow:auto;z-index:4;background:rgba(20,15,2,.96);border:1px solid rgba(255,194,58,.65);border-radius:14px;padding:16px}
 #permit[hidden]{display:none}#permit h2{margin:0 0 8px;font-size:17px;line-height:1.3}#permit p{margin:0;color:#e9e2cf;white-space:pre-line}#permit .msg{color:#ffc2c2}#permit .msg:empty{display:none}
@@ -118,3 +123,10 @@ canvas{transition:none}
 .heart ol{list-style:none;margin:0;padding:0}.heart li{padding:9px 0;border-top:1px solid rgba(150,190,255,.16)}.heart li p{margin:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .heart li small{color:#9db4d3;font-size:13px}.heart li small b{color:#ffc2c2;font-weight:600}
 @media(max-width:760px){.heart{top:auto;bottom:12px;right:12px;max-height:calc(100dvh - 76px)}}
+
+/* Qurilmalar paneli */
+.devp .back{border:0;background:none;padding:0;min-height:44px;color:#9db4d3}.devp .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#5f7596;margin-right:6px}.devp .dot[data-on=true]{background:#5fe39a}
+.devlist{display:grid;gap:8px}.devlist button{display:flex;align-items:center;gap:6px;width:100%;text-align:left}.devlist span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.devlist small{color:#9db4d3;font-weight:400}
+.devp .chips{display:flex;flex-wrap:wrap;gap:8px}.devp .chips button{min-height:44px;padding:0 12px;font-size:14px;font-weight:500;color:#9db4d3;max-width:100%;overflow-wrap:anywhere}.devp .chips button[aria-pressed=true]{color:#04102a;background:#bfe0ff;border-color:#bfe0ff;font-weight:600}
+.devp .qr{display:block;margin:12px auto;border-radius:12px}.devp .steps{list-style:decimal;padding-left:22px}.devp .steps li{padding:6px 0;border:0}.devp a{color:#8fd0ff}
+.devp code{display:block;margin:8px 0;padding:12px;border-radius:10px;border:1px solid rgba(150,190,255,.28);overflow-wrap:anywhere;user-select:all;font:600 15px/1.4 ui-monospace,monospace}

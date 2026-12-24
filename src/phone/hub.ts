@@ -22,12 +22,14 @@ import { emitEvent } from "../events.js";
 import { transcribe, synthesize, speechText, ttsEnabled, pauseTts } from "../jarvis/voice.js";
 import type { CoreSink, CoreJob } from "../core.js";
 import { shareRun } from "../chat/chat.js";
+import { deviceCmd, devicesChanged, keyOf } from "../devices/log.js";
+import { Offline } from "../devices/offline.js";
 import { remember, talkSince } from "../chat/context.js";
 import { isStop, stopEverything } from "../life/stop.js";
 import { cleanNotif, HIDDEN } from "../life/private.js";
 
 type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob; stopAll(keep?: boolean): number };
-export type PhoneDevice = { id: number; name: string; info: Record<string, unknown> | null; last_seen: Date | null };
+export type PhoneDevice = { id: number; name: string; info: Record<string, unknown> | null; last_seen: Date | null; approved?: boolean };
 
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve("data");
 const WORKSPACE = path.join(DATA_DIR, "workspace");
@@ -44,6 +46,7 @@ export async function migratePhone() {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
       last_seen   TIMESTAMPTZ
     );
+    ALTER TABLE phone_devices ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT true;
     CREATE TABLE IF NOT EXISTS phone_notifications (
       id      BIGSERIAL PRIMARY KEY,
       pkg     TEXT NOT NULL,
@@ -79,7 +82,7 @@ async function redeem(code: string, name: string, info: Record<string, unknown>)
   if (!exp || exp < Date.now()) return null;
   codes.delete(c);
   const token = crypto.randomBytes(32).toString("base64url");
-  const [r] = await sql<{ id: number }>(`INSERT INTO phone_devices (name, token_hash, info, last_seen) VALUES ($1,$2,$3,now()) RETURNING id`, [
+  const [r] = await sql<{ id: number }>(`INSERT INTO phone_devices (name, token_hash, info, last_seen, approved) VALUES ($1,$2,$3,now(),false) RETURNING id`, [
     name.slice(0, 60) || "Telefon",
     hash(token),
     JSON.stringify(info ?? {}),
@@ -88,57 +91,107 @@ async function redeem(code: string, name: string, info: Record<string, unknown>)
 }
 async function byToken(token: string): Promise<PhoneDevice | null> {
   if (!token || token.length < 20) return null;
-  const [r] = await sql<PhoneDevice & { revoked: boolean }>(`SELECT id, name, info, last_seen, revoked FROM phone_devices WHERE token_hash=$1`, [hash(token)]);
+  const [r] = await sql<PhoneDevice & { revoked: boolean }>(`SELECT id, name, info, last_seen, revoked, approved FROM phone_devices WHERE token_hash=$1`, [hash(token)]);
   return r && !r.revoked ? r : null;
 }
+let known: PhoneDevice[] = [];
 export async function phoneDevices() {
-  const list = await sql<PhoneDevice>(`SELECT id, name, info, last_seen FROM phone_devices WHERE NOT revoked ORDER BY id DESC`);
-  return list.map((d) => ({ ...d, online: isOpen(conn) && conn!.device.id === d.id }));
+  known = await sql<PhoneDevice>(`SELECT id, name, info, last_seen FROM phone_devices WHERE NOT revoked AND approved ORDER BY id DESC`);
+  return known.map((d) => ({ ...d, info: conns.get(d.id)?.info ?? d.info, online: isOpen(conns.get(d.id)) }));
 }
 export async function revokePhone(id: number) {
   await sql(`UPDATE phone_devices SET revoked=true WHERE id=$1`, [id]);
-  if (conn?.device.id === id) conn.ws.close(4003, "revoked");
+  conns.get(id)?.ws.close(4003, "revoked");
+  pendingConn.get(id)?.ws.close(4003, "revoked");
+  pendingConn.delete(id);
+  await phoneDevices();
+  devicesChanged();
 }
 
-// ---------------------------------------------------------------- ulanish (bitta telefon — egasiniki)
+// ---------------------------------------------------------------- ulanishlar (bir nechta telefon bo'lishi mumkin)
 type Conn = { ws: WebSocket; device: PhoneDevice; info: Record<string, unknown>; since: number; alive: boolean };
-let conn: Conn | null = null;
-const waiting = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
-const isOpen = (c: Conn | null): c is Conn => Boolean(c && c.ws.readyState === WebSocket.OPEN);
-export const phoneOnline = () => isOpen(conn);
-export const phoneInfo = (): Record<string, unknown> | null =>
-  isOpen(conn) ? { ...conn.info, name: conn.device.name, since: new Date(conn.since).toISOString(), voice_timings: phoneTimings() } : null;
-const send = (o: unknown) => isOpen(conn) && conn.ws.send(JSON.stringify(o));
+const conns = new Map<number, Conn>();
+let lastUsed = 0; // egasi oxirgi gapirgan yoki ishlatgan telefon
+const waiting = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; dev: number }>();
+const isOpen = (c?: Conn | null): c is Conn => Boolean(c && c.ws.readyState === WebSocket.OPEN);
+const online = () => [...conns.values()].filter(isOpen);
+const plain = (t: string) => t.toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").trim();
+/** Gapda tilga olingan telefon («Redmida chiroqni yoq») */
+export const phoneFromText = (t: string) => known.filter((d) => d.name.length > 1 && plain(t).includes(plain(d.name))).sort((a, b) => b.name.length - a.name.length)[0] ?? null;
+/** Qaysi telefon: nomi yoki raqami aytilgan bo'lsa — o'sha; bo'lmasa oxirgi ishlatilgan yoki yagona ulangani */
+function pick(device?: string | number | null): Conn {
+  const on = online();
+  if (device !== undefined && device !== null && device !== "") {
+    const d = known.find((k) => k.id === Number(device)) ?? known.find((k) => plain(k.name) === plain(String(device))) ?? phoneFromText(String(device));
+    if (!d) throw new Error(`«${device}» nomli telefon yo'q. Ulanganlar: ${known.map((k) => k.name).join(", ") || "yo'q"}`);
+    const c = conns.get(d.id);
+    if (!isOpen(c)) throw new Offline(keyOf("phone", d.id), d.name);
+    return c;
+  }
+  if (!on.length) {
+    const d = known.find((k) => k.id === lastUsed) ?? known[0];
+    if (d) throw new Offline(keyOf("phone", d.id), d.name);
+    throw new Error("Hali telefon ulanmagan. Botda /ulash");
+  }
+  if (on.length === 1) return on[0];
+  const last = conns.get(lastUsed);
+  if (isOpen(last)) return last;
+  throw new Error(`Bir nechta telefon ulangan: ${on.map((c) => c.device.name).join(", ")}. Egasidan qaysi biri ekanini so'ra.`);
+}
+const quiet = (device?: string | number | null) => {
+  try {
+    return pick(device);
+  } catch {
+    return null;
+  }
+};
+export const phoneOnline = (device?: string | number | null) => quiet(device) !== null;
+export const phoneInfo = (device?: string | number | null): Record<string, unknown> | null => {
+  const c = quiet(device);
+  return c ? { ...c.info, name: c.device.name, since: new Date(c.since).toISOString(), voice_timings: phoneTimings() } : null;
+};
+const sendTo = (c: Conn | null | undefined, o: unknown) => isOpen(c) && c.ws.send(JSON.stringify(o));
 
-export function phoneCommand<T = any>(action: string, args: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<T> {
-  if (!isOpen(conn)) return Promise.reject(new Error("Telefon ulanmagan (ARES ilovasi o'chiq yoki internet yo'q)"));
+export function phoneCommand<T = any>(action: string, args: Record<string, unknown> = {}, timeoutMs = 30_000, device?: string | number | null): Promise<T> {
+  let c: Conn;
+  try {
+    c = pick(device);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+  lastUsed = c.device.id;
   const id = crypto.randomBytes(6).toString("hex");
-  return new Promise<T>((resolve, reject) => {
+  const log = deviceCmd("phone", c.device.id, action, args);
+  return new Promise<T>((ok, no) => {
+    const resolve = (v: T) => (log(true), ok(v));
+    const reject = (e: Error) => (log(false, e.message), no(e));
     const timer = setTimeout(() => {
       waiting.delete(id);
-      reject(new Error("Telefon javob bermadi (vaqt tugadi)"));
+      reject(new Error(`«${c.device.name}» javob bermadi (vaqt tugadi)`));
     }, timeoutMs);
-    waiting.set(id, { resolve, reject, timer });
-    send({ type: "cmd", id, action, args });
+    waiting.set(id, { resolve, reject, timer, dev: c.device.id });
+    sendTo(c, { type: "cmd", id, action, args });
   });
 }
-
-/** Telefondagi buyruqni bekor qilish */
-export function phoneCancelAll(): string[] {
-  const had = waiting.size > 0;
-  if (isOpen(conn)) conn.ws.send(JSON.stringify({ type: "cancel" }));
-  for (const [id, w] of waiting) (clearTimeout(w.timer), waiting.delete(id), w.reject(new Error("Egasi to'xtatdi")));
-  return had && isOpen(conn) ? [conn.device.name] : [];
+/** Telefondagi (bitta yoki hamma) buyruqni bekor qilish */
+export function phoneCancelAll(only?: number): string[] {
+  const busy = new Set([...waiting.values()].map((w) => w.dev).filter((d) => !only || d === only));
+  for (const c of online()) if (!only || c.device.id === only) sendTo(c, { type: "cancel" });
+  for (const [id, w] of waiting) if (!only || w.dev === only) (clearTimeout(w.timer), waiting.delete(id), w.reject(new Error("Egasi to'xtatdi")));
+  return online().filter((c) => busy.has(c.device.id)).map((c) => c.device.name);
 }
+const pendingConn = new Map<number, { enter: () => void; ws: WebSocket }>();
+export const phoneApproved = (id: number) => (pendingConn.get(id)?.enter(), pendingConn.delete(id));
 
 // ---------------------------------------------------------------- telefonga fayl (bir martalik havola)
 const outbox = new Map<string, { file: string; name: string; exp: number }>();
-export function offerPhoneFile(file: string, name = path.basename(file)) {
+export function offerPhoneFile(file: string, name = path.basename(file), device?: string | number | null) {
+  const to = pick(device);
   for (const [k, v] of outbox) if (v.exp < Date.now()) outbox.delete(k);
   const id = crypto.randomBytes(16).toString("base64url");
   outbox.set(id, { file, name, exp: Date.now() + 15 * 60_000 });
   const size = fs.existsSync(file) ? fs.statSync(file).size : 0;
-  send({ type: "file", id, name, size });
+  sendTo(to, { type: "file", id, name, size });
   return id;
 }
 
@@ -171,7 +224,9 @@ function noteTiming(rid: string, patch: Partial<Timing>) {
   if (t) Object.assign(t, patch);
 }
 
-async function ask(rid: string, text: string, voice = false) {
+async function ask(from: Conn, rid: string, text: string, voice = false) {
+  const send = (o: unknown) => sendTo(conns.get(from.device.id) ?? from, o); // javob aynan so'ragan telefonga
+  lastUsed = from.device.id;
   if (!core) return send({ type: "reply", rid, ok: false, text: "ARES hali tayyor emas" });
   if (isStop(text)) return send({ type: "reply", rid, ok: true, text: stopEverything(core, "telefon").text.replace(/\n.*$/s, ""), voice: false });
   // 30 daqiqa jimlikdan keyin yangi suhbat
@@ -206,7 +261,7 @@ async function ask(rid: string, text: string, voice = false) {
     },
     onFile: async (f) => {
       try {
-        offerPhoneFile(f.abs, f.name);
+        offerPhoneFile(f.abs, f.name, from.device.id);
         return null;
       } catch (e: any) {
         return String(e?.message ?? e);
@@ -220,13 +275,13 @@ async function ask(rid: string, text: string, voice = false) {
       if (tm && !say) (tm.tts = voice ? (ttsEnabled() ? "xato javob" : "ElevenLabs o'chiq/limit — telefon ovozi") : "ovoz o'chiq"), finishTiming(rid);
       // say_local — telefonning o'z ovozi uchun tayyor matn (raqamlar so'z bilan, uzunroq)
       send({ type: "reply", rid, ok, text: t.slice(0, 4000), voice: Boolean(say), say_local: speechText(t, 1200) });
-      if (say) void speak(rid, say);
+      if (say) void speak(from, rid, say);
     },
     onError: async (m) => void send({ type: "reply", rid, ok: false, text: m.slice(0, 500) }),
   };
   if (!timingOf.has(rid)) timingOf.set(rid, { at: new Date().toISOString(), t0: Date.now(), text: text.slice(0, 60) });
   else noteTiming(rid, { text: text.slice(0, 60) });
-  const shared = shareRun("telefon", text, sink);
+  const shared = shareRun("telefon", text, sink, keyOf("phone", from.device.id));
   const job = shared.bind(core.enqueue(text, shared.sink));
   jobs.set(rid, job);
   void job.done.finally(() => jobs.delete(rid));
@@ -264,7 +319,8 @@ function finishTiming(rid: string) {
   while (timings.length > 20) timings.shift();
 }
 
-async function speak(rid: string, text: string) {
+async function speak(from: Conn, rid: string, text: string) {
+  const send = (o: unknown) => sendTo(conns.get(from.device.id) ?? from, o);
   const s0 = Date.now();
   try {
     const mp3 = await synthesize(text);
@@ -327,10 +383,11 @@ const json = (res: import("node:http").ServerResponse, status: number, o: unknow
   res.end(JSON.stringify(o));
 };
 
-export function startPhone(c: Core, bot: Bot, ownerId: number) {
+export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: number, name: string, ip: string) => void, onOnline?: (id: number, name: string) => void) {
+  void phoneDevices().catch(() => {});
   BOT = bot;
   // eslatma vaqti kelganda — telefonda ham chiqsin
-  onReminder((text) => send({ type: "remind", text: text.slice(0, 1000) }));
+  onReminder((text) => online().forEach((c) => sendTo(c, { type: "remind", text: text.slice(0, 1000) })));
   core = c;
   OWNER = ownerId;
 
@@ -346,8 +403,8 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
       audit("phone", "Telefon ulash rad etildi", { decision: "kalit noto'g'ri yoki eskirgan", detail: ip });
       return json(res, 401, { error: "Kalit noto'g'ri yoki eskirgan. Telegram'da /telefon bilan yangisini oling." });
     }
-    audit("phone", "Telefon ulandi", { target: String(body?.name ?? ""), decision: "kalit to'g'ri", detail: ip });
-    void bot.api.sendMessage(ownerId, `📱 Telefon ulandi: <b>${String(body?.name ?? "Telefon").replace(/[<>&]/g, "")}</b>\nEndi «ARES» deb gapirsangiz yoki ilovada yozsangiz, men bajaraman.`, { parse_mode: "HTML" }).catch(() => {});
+    audit("phone", "Yangi telefon kodi to'g'ri, egasining tasdig'i kutilyapti", { target: String(body?.name ?? ""), decision: "kutilyapti", detail: ip });
+    onPaired?.(r.id, String(body?.name ?? "Telefon"), ip);
     return json(res, 200, { token: r.token, id: r.id });
   });
 
@@ -386,16 +443,29 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
           return ws.close(4003, "revoked");
         }
         const info = typeof m.info === "object" && m.info ? m.info : {};
-        if (conn && conn.ws !== ws) conn.ws.close(4000, "qayta ulanish");
-        me = { ws, device: dev, info, since: Date.now(), alive: true };
-        conn = me;
-        await sql(`UPDATE phone_devices SET last_seen=now(), info=$2 WHERE id=$1`, [dev.id, JSON.stringify(info)]).catch(() => {});
-        ws.send(JSON.stringify({ type: "ready", name: dev.name, tts: ttsEnabled() }));
-        // telefonda «Aha» eskirgan bo'lsa — yangisini yuboramiz
-        void ahaAudio().then((a) => {
-          if (a && a.id !== String(m.aha ?? "") && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "aha", id: a.id, data: a.data }));
-        });
-        void emitEvent("result", "core", "core", `📱 Telefon ulandi: ${dev.name}`, undefined, undefined, { status: "ok" });
+        const enter = async () => {
+          if (ws.readyState !== WebSocket.OPEN) return;
+          const old = conns.get(dev.id);
+          if (old && old.ws !== ws) old.ws.close(4000, "qayta ulanish");
+          me = { ws, device: dev, info, since: Date.now(), alive: true };
+          conns.set(dev.id, me);
+          if (!known.some((k) => k.id === dev.id)) await phoneDevices();
+          await sql(`UPDATE phone_devices SET last_seen=now(), info=$2 WHERE id=$1`, [dev.id, JSON.stringify(info)]).catch(() => {});
+          ws.send(JSON.stringify({ type: "ready", name: dev.name, tts: ttsEnabled() }));
+          // telefonda «Aha» eskirgan bo'lsa — yangisini yuboramiz
+          void ahaAudio().then((a) => {
+            if (a && a.id !== String(m.aha ?? "") && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "aha", id: a.id, data: a.data }));
+          });
+          void emitEvent("result", "core", "core", `📱 Telefon ulandi: ${dev.name}`, undefined, undefined, { status: "ok" });
+          devicesChanged();
+          onOnline?.(dev.id, dev.name);
+        };
+        if (!dev.approved) {
+          ws.send(JSON.stringify({ type: "wait", text: "Botda yoki saytda «Ha, meniki» ni bosing" }));
+          pendingConn.set(dev.id, { enter: () => void enter(), ws });
+          return;
+        }
+        await enter();
         return;
       }
       if (m?.type === "result" && typeof m.id === "string") {
@@ -411,24 +481,24 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
         try {
           let text = String(m.text ?? "").trim();
           if (!text && typeof m.audio === "string" && m.audio.length > 100) {
-            send({ type: "status", rid: m.rid, text: "Eshitdim, tushunyapman…" });
+            sendTo(me, { type: "status", rid: m.rid, text: "Eshitdim, tushunyapman…" });
             const s0 = Date.now();
             timingOf.set(m.rid, { at: new Date().toISOString(), t0: s0, text: "" });
             text = (await transcribe(Buffer.from(m.audio, "base64"), `ares.${String(m.ext ?? "m4a").replace(/\W/g, "")}`, String(m.mime ?? "audio/mp4"))).trim();
             noteTiming(m.rid, { stt_ms: Date.now() - s0 });
-            send({ type: "heard", rid: m.rid, text });
+            sendTo(me, { type: "heard", rid: m.rid, text });
           }
-          if (!text) return send({ type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
-          await ask(m.rid, text.slice(0, 4000), m.speak === true);
+          if (!text) return sendTo(me, { type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
+          await ask(me, m.rid, text.slice(0, 4000), m.speak === true);
         } catch (e: any) {
-          send({ type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
+          sendTo(me, { type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
         }
         return;
       }
       if (m?.type === "cancel") {
         const ids = typeof m.rid === "string" ? [m.rid] : [...jobs.keys()];
         for (const id of ids) jobs.get(id)?.cancel();
-        return send({ type: "status", rid: m.rid ?? "", text: ids.length ? "To'xtatildi" : "Hozir bajarilayotgan ish yo'q" });
+        return sendTo(me, { type: "status", rid: m.rid ?? "", text: ids.length ? "To'xtatildi" : "Hozir bajarilayotgan ish yo'q" });
       }
       if (m?.type === "notif" && Array.isArray(m.items)) {
         const items = m.items
@@ -449,21 +519,27 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
     ws.on("pong", () => me && (me.alive = true));
     ws.on("close", () => {
       clearTimeout(authTimer);
-      if (me && conn === me) {
-        conn = null;
-        for (const [id, w] of waiting) (clearTimeout(w.timer), w.reject(new Error("Telefon uzildi")), waiting.delete(id));
-        void sql(`UPDATE phone_devices SET last_seen=now() WHERE id=$1`, [me.device.id]).catch(() => {});
+      if (me && conns.get(me.device.id) === me) {
+        const id0 = me.device.id;
+        conns.delete(id0);
+        for (const [id, w] of waiting) if (w.dev === id0) (clearTimeout(w.timer), w.reject(new Error("Telefon uzildi")), waiting.delete(id));
+        void sql(`UPDATE phone_devices SET last_seen=now() WHERE id=$1`, [id0]).catch(() => {});
+        devicesChanged();
       }
     });
     ws.on("error", () => {});
   });
 
   setInterval(() => {
-    if (!conn) return;
-    if (!conn.alive) return void conn.ws.terminate();
-    conn.alive = false;
-    conn.ws.ping();
-    send({ type: "ping", t: Date.now() });
+    for (const c of conns.values()) {
+      if (!c.alive) {
+        c.ws.terminate();
+        continue;
+      }
+      c.alive = false;
+      c.ws.ping();
+      sendTo(c, { type: "ping", t: Date.now() });
+    }
   }, 25_000).unref();
   // bildirishnomalar 14 kun saqlanadi
   setInterval(() => void sql(`DELETE FROM phone_notifications WHERE at < now() - interval '14 days'`).catch(() => {}), 6 * 3600_000).unref();

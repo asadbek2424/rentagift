@@ -35,6 +35,8 @@ import { skillFromTool, skillsFromTask } from "./neural/skills.js";
 import { serviceRefs } from "./neural/health.js";
 import { decideAuto, getAutonomy } from "./autonomy.js";
 import { gate, type Ask } from "./life/gate.js";
+import { later } from "./devices/index.js";
+import { offlineDevice } from "./devices/offline.js";
 import { confirmAct, makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
 import { bus, emitEvent, emitScene, type AgentId, AGENT_IDS } from "./events.js";
 import { isAuthError } from "./claude-token.js";
@@ -334,8 +336,8 @@ export function createCore(bot: Bot, workspace: string) {
     const socialServer = createSocialServer(workspace, { tainted: () => agentSession.tainted });
     const devopsServer = createDevopsServer(workspace);
     const cs2Server = createCs2Server(bot);
-    const pc = createPcServer(workspace, { confirm });
-    const phone = createPhoneServer(workspace);
+    const pc = createPcServer(workspace, { confirm, give: files.give });
+    const phone = createPhoneServer(workspace, prompt);
     // WORD REJIMI: egasi "wordni ochib yoz" dedi va kompyuter tayyor — faqat pc_word_write (serverda .docx/python emas)
     const wordMode = wantsWordOnPc(prompt) && wordReady(pcNamed(prompt));
     const brainServer = createSdkMcpServer({
@@ -767,6 +769,12 @@ export function createCore(bot: Bot, workspace: string) {
       if (sink.owner && !failedMsg && finalText && !sink.noMemory && !sink.test) void logDialog(prompt, finalText); // kunlik xulosa uchun
       noteOutcome(failedMsg ? `${failedMsg} ${finalText}` : finalText, !failedMsg);
       if (sink.owner) learn(prompt, finalText, ledger, !failedMsg, sentBack, !!sink.noMemory);
+      // O'chiq qurilma: ish yo'qolmaydi, yonganda qayta so'raladi (oxirgi urinish ham shu sabab yiqilgan bo'lsa)
+      const off = ledger.map((c) => (c.ok ? null : offlineDevice(c.error ?? ""))).filter(Boolean).at(-1);
+      if (off && sink.owner && !sink.test && !failedMsg && !ledger.some((c) => c.ok && c.name.startsWith(off.startsWith("pc:") ? "mcp__pc__pc_" : "mcp__phone__") && isAction(c.name))) {
+        const name = await later(off, prompt, prompt.split("\n\n[")[0].slice(0, 1500)).catch(() => null);
+        if (name) finalText = `${finalText.replace(/\s*\[NAVBAT [^\]]*\]/g, "")}\n\n💤 «${name}» o'chiq, shuning uchun ish navbatda turibdi. Yonganda sizdan so'rab, bajaraman.`.trim();
+      }
       await sink.onFinal(finalText || "(bo'sh javob)", !failedMsg);
       // Fayllar: model send_file bilan yubormagan bo'lsa ham — output/ dagi yangi fayllar avtomatik yetkaziladi
       try {

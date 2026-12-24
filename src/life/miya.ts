@@ -2,7 +2,7 @@
  * MIYA SERVERI — bosh sahifadagi 3D miya uchun (hammasi login bilan: /api/*).
  *  GET  /api/miya               xotiralar va holat
  *  GET  /api/miya/events        SSE {type, data}: command, recall, thinking, tool, answer, memory_add, memory_delete, approval, error, paused, idle
- *                               (qo'shimcha: live — bot/chat/telefondagi javob, approvals, inner, control, event, flow, skill)
+ *                               (qo'shimcha: via, device, devices, live — bot/chat/telefondagi javob, approvals, inner, control, event, flow, skill)
  *  POST /api/miya/ask {q}       buyruq → Core'da bajariladi; javob SSE «answer» bilan keladi
  *  GET  /api/miya/answer?id=    (aloqa uzilgan bo'lsa) javobni so'rab olish
  *  GET  /api/miya/item?id=      yozuvning to'liq matni; POST /api/miya/item — tahrir; POST /api/miya/item/delete — o'chirish
@@ -23,6 +23,8 @@ import type { createCore } from "../core.js";
 import { collect, findFile, type Item } from "./items.js";
 import { budget, currentFault, currentStep, isPaused, setLimit, type Step } from "./control.js";
 import { noteChange } from "./recall.js";
+import { deviceList } from "../devices/index.js";
+import { healthAll } from "../neural/health.js";
 import { isStop, stopEverything } from "./stop.js";
 import { shareRun } from "../chat/chat.js";
 import { answerApproval, listApprovals, type Approval } from "./approval.js";
@@ -102,6 +104,12 @@ function listen() {
     if (st?.phase === "bajarish") send("tool", { text: st.text });
     pushState();
   });
+  bus.on("via", (v: unknown) => send("via", v)); // buyruq qayerdan keldi
+  bus.on("device", (d: unknown) => clients.size && send("device", d));
+  let dt: NodeJS.Timeout | null = null;
+  const pushDevices = () => void (dt ??= setTimeout(() => ((dt = null), void shapes().then((l) => send("devices", l)).catch(() => {})), 150));
+  bus.on("devices", pushDevices);
+  bus.on("health", (h: { service: string }) => h.service === "telegram" && botUp() !== shownBot && pushDevices());
   bus.on("live", (a: any) => send("live", { ...a, text: flat(a.text) })); // bot, sayt chati va telefondagi ish javobi ham miyada
   bus.on("inner", () => send("inner", inner()));
   bus.on("approval", () => void pushApprovals());
@@ -194,6 +202,11 @@ export async function deleteItem(id: string) {
   send("memory_delete", [id]);
 }
 
+// ---------------------------------------------------------------- bot va qurilmalar shakllari
+let shownBot = true;
+const botUp = () => healthAll().find((h) => h.service === "telegram")?.state !== "down";
+const shapes = async () => [{ key: "bot", name: "Bot", shape: "plane", online: (shownBot = botUp()) }, ...(await deviceList()).map((d) => ({ key: d.key, name: d.name, shape: d.shape, online: d.online }))];
+
 // ---------------------------------------------------------------- panel
 let coreRef: Core | null = null;
 export async function control() {
@@ -222,7 +235,7 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
   api("GET", /^\/api\/miya$/, async () => {
     const [o] = await sql(`SELECT id FROM mind_journal ORDER BY id DESC LIMIT 1`).catch(() => []);
     waiting = await listApprovals().catch(() => waiting);
-    return { items: await collect(), brain: brainState(), inner: inner(), approvals: waiting, thought: o ? `ong:${o.id}` : null, control: await control() };
+    return { items: await collect(), brain: brainState(), devices: await shapes(), inner: inner(), approvals: waiting, thought: o ? `ong:${o.id}` : null, control: await control() };
   });
   apiRaw("GET", /^\/api\/miya\/events$/, async ({ req, res }) => {
     if (clients.size >= 20) throw new HttpError(429, "Juda ko'p oyna ochiq");

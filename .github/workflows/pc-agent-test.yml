@@ -1,0 +1,26 @@
+# Kompyuter agentini haqiqiy Windows'da sinash: sichqoncha, klaviatura, fayl, papka qoidasi, to'xtatish
+name: PC Agent sinovi (Windows)
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["pc-agent/**", ".github/workflows/pc-agent-test.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save --ignore-scripts ws
+      - run: node pc-agent/test-windows.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekran
+          path: ekran.jpg
+          if-no-files-found: ignore

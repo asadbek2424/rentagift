@@ -6,7 +6,9 @@ import crypto from "node:crypto";
 import { sql } from "../db.js";
 import { kvSet } from "../db.js";
 
-export type PcDevice = { id: number; name: string; created_at: Date; last_seen: Date | null; revoked: boolean; info: Record<string, unknown> | null };
+export type PcDevice = { id: number; name: string; created_at: Date; last_seen: Date | null; revoked: boolean; approved: boolean; rules: Rules | null; info: Record<string, unknown> | null };
+/** Egasi tanlagan papka va ilovalar. null — standart ro'yxat */
+export type Rules = { folders?: string[] | null; apps?: string[] | null };
 
 export async function migratePc() {
   await sql(`
@@ -19,6 +21,8 @@ export async function migratePc() {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
       last_seen   TIMESTAMPTZ
     );
+    ALTER TABLE pc_devices ADD COLUMN IF NOT EXISTS approved BOOLEAN NOT NULL DEFAULT true; -- eskilari tasdiqlangan hisoblanadi
+    ALTER TABLE pc_devices ADD COLUMN IF NOT EXISTS rules JSONB;
   `);
   await kvSet("pc:fleet_code", null); // eski ko'p martalik (7 kunlik) kod endi ishlamaydi
 }
@@ -46,7 +50,7 @@ export async function redeemPairCode(code: string, name: string, info: Record<st
   }
   if (!ok) return null;
   const token = crypto.randomBytes(32).toString("base64url");
-  const [r] = await sql<{ id: number }>(`INSERT INTO pc_devices (name, token_hash, info, last_seen) VALUES ($1,$2,$3,now()) RETURNING id`, [
+  const [r] = await sql<{ id: number }>(`INSERT INTO pc_devices (name, token_hash, info, last_seen, approved) VALUES ($1,$2,$3,now(),false) RETURNING id`, [
     name.slice(0, 60) || "Kompyuter",
     hash(token),
     JSON.stringify(info ?? {}),
@@ -56,14 +60,14 @@ export async function redeemPairCode(code: string, name: string, info: Record<st
 
 export async function deviceByToken(token: string): Promise<PcDevice | null> {
   if (!token || token.length < 20) return null;
-  const [r] = await sql<PcDevice>(`SELECT id, name, created_at, last_seen, revoked, info FROM pc_devices WHERE token_hash=$1`, [hash(token)]);
+  const [r] = await sql<PcDevice>(`SELECT id, name, created_at, last_seen, revoked, approved, rules, info FROM pc_devices WHERE token_hash=$1`, [hash(token)]);
   return r && !r.revoked ? r : null;
 }
 export async function touchDevice(id: number, info?: Record<string, unknown>) {
   await sql(`UPDATE pc_devices SET last_seen=now()${info ? ", info=$2" : ""} WHERE id=$1`, info ? [id, JSON.stringify(info)] : [id]);
 }
 export async function listDevices(): Promise<PcDevice[]> {
-  return sql<PcDevice>(`SELECT id, name, created_at, last_seen, revoked, info FROM pc_devices WHERE NOT revoked ORDER BY id DESC`);
+  return sql<PcDevice>(`SELECT id, name, created_at, last_seen, revoked, approved, rules, info FROM pc_devices WHERE NOT revoked AND approved ORDER BY id DESC`);
 }
 export async function revokeDevice(id: number) {
   await sql(`UPDATE pc_devices SET revoked=true WHERE id=$1`, [id]);

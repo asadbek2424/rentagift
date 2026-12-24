@@ -119,5 +119,10 @@ export function createFileDelivery(workspace: string, send: FileSender | undefin
     return out;
   };
 
-  return { server, autoDeliver, newFiles, sentCount: () => sent.size };
+  /** Tayyor faylni darhol buyruq kelgan joyga yuborish (masalan kompyuterdan olingan fayl) */
+  const give = async (p: string) => {
+    const f = resolveDeliverable(workspace, p);
+    return typeof f === "string" ? f : deliver({ ...f, caption: `📎 ${f.name}` });
+  };
+  return { server, give, autoDeliver, newFiles, sentCount: () => sent.size };
 }

@@ -10,6 +10,7 @@ import { audit } from "../security/audit.js";
 import { answerPending, listPending } from "../permissions.js";
 import { decide } from "../mind/mind.js";
 import { applySelf, PROTECTED, readSelf, type Field } from "./self.js";
+import { answerNew, answerQueue, deviceApprovals } from "../devices/index.js";
 
 export type Approval = { id: string; title: string; detail: string };
 export async function migrateApproval() {
@@ -45,6 +46,7 @@ export async function listApprovals(): Promise<Approval[]> {
   const self = await sql(`SELECT id, field, value, why FROM self_proposals WHERE status='pending' ORDER BY id`).catch(() => []);
   const plan = await sql(`SELECT id, plan FROM mind_journal WHERE status='proposed' AND at > now() - interval '24 hours' ORDER BY id DESC LIMIT 1`).catch(() => []);
   return [
+    ...(await deviceApprovals()),
     ...listPending().map((p) => ({ id: `perm:${p.id}`, title: p.title, detail: p.preview })),
     ...self.map((s) => ({ id: `self:${s.id}`, title: `${LABEL[s.field as Field][0].toUpperCase()}${LABEL[s.field as Field].slice(1)}ni o'zgartirsammi?`, detail: `Taklif:\n${show(s.value)}\n\nSabab: ${s.why}` })),
     ...plan.map((p) => ({ id: `plan:${p.id}`, title: "Shu ishlarni bajarsammi?", detail: (p.plan as any[]).filter((x) => !x.auto).map((x, i) => `${i + 1}. ${x.action}\n   ${x.why}`).join("\n") })),
@@ -54,7 +56,9 @@ export async function answerApproval(id: string, ok: boolean, via: string): Prom
   const [kind, key] = [id.slice(0, 4), id.slice(5)];
   try {
     if (kind === "perm") return answerPending(key, ok) ? (ok ? "Ruxsat berildi." : "Rad etildi.") : "Bu so'rov allaqachon yopilgan.";
+    if (kind === "newd") return await answerNew(key, ok, via);
     if (!/^\d{1,18}$/.test(key)) return "Noto'g'ri so'rov.";
+    if (kind === "wait") return await answerQueue(key, ok);
     if (kind === "plan") return await decide(Number(key), ok, via);
     if (kind === "self") {
       const [r] = await sql(`UPDATE self_proposals SET status=$2, decided_at=now() WHERE id=$1 AND status='pending' RETURNING field, value`, [key, ok ? "approved" : "rejected"]);

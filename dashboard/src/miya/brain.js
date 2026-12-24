@@ -9,6 +9,7 @@ import '@fontsource/manrope/latin-600.css';
 import '@fontsource/manrope/latin-700.css';
 import '@fontsource/manrope/latin-ext-600.css';
 import {coreScreen} from '../lib/coreScreen';
+import {makeDevices} from './devices.js';
 import * as T from 'three';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
@@ -47,7 +48,7 @@ comp.addPass(new RenderPass(scene,cam));comp.addPass(bloom);comp.addPass(new Out
 
 const cols=THEMES[0].slice(0,7).map(c=>new T.Color(c));
 const U={ // barcha shaderlar uchun umumiy qiymatlar
-  uTime:{value:0},uPx:{value:1},uCol:{value:cols},uOff:{value:Array.from({length:7},()=>V3())},uHi:{value:new Array(7).fill(0)},
+  uTime:{value:0},uPx:{value:1},uDpr:{value:1},uCol:{value:cols},uOff:{value:Array.from({length:7},()=>V3())},uHi:{value:new Array(7).fill(0)},
   uBeat:{value:0},uWaveR:{value:9},uWaveA:{value:0},uInside:{value:0},uA:{value:V3()},uB:{value:V3(.25,-1.0,.1)},uGrow:{value:0},uPulse:{value:0},uFib:{value:1},uBg:{value:new T.Color(THEMES[0][7])}};
 const mat=(o,own={})=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,...o,uniforms:{...U,...own}});
 
@@ -193,7 +194,7 @@ function recall(ids,still){let n=0,prev=null;for(const id of new Set(ids)){const
 const day=d=>{const x=new Date(d);return isNaN(x)?'':x.getDate()+'-'+['yan','fev','mar','apr','may','iyn','iyl','avg','sen','okt','noy','dek'][x.getMonth()]};
 
 /* ───────── 4. KAMERA VA BOSHQARUV ───────── */
-let D=8,phoneView=false;const base=V3(),view={yaw:0,pitch:.05,d:8,t:V3()},want={yaw:0,pitch:.05,d:8,t:V3()};
+let devs=null;let D=8,phoneView=false;const base=V3(),view={yaw:0,pitch:.05,d:8,t:V3()},want={yaw:0,pitch:.05,d:8,t:V3()};
 let swing=0,lastTouch=-1e9,film=null,now=0;
 function layout(){
   const w=innerWidth,h=innerHeight;gl.setPixelRatio(dpr);gl.setSize(w,h,false);comp.setPixelRatio(dpr);comp.setSize(w,h);{const k=dpr>1.3?.6:1;bloom.setSize(w*dpr*k,h*dpr*k)}
@@ -203,7 +204,7 @@ function layout(){
   // sig'ishi kerak bo'lgan quti
   const bw=phoneView?3.15:4.1,bh=phoneView?5.6:3.7;
   D=Math.max(bh/2/tan,bw/2/tan/asp)+1;base.set(phoneView?0:-.22,phoneView?-.72:-.42,0);
-  cam.updateProjectionMatrix();U.uPx.value=h*dpr/(2*tan);
+  cam.updateProjectionMatrix();U.uPx.value=h*dpr/(2*tan);U.uDpr.value=dpr;devs?.layout();
   heart.grp.updateMatrixWorld();U.uA.value.set(.34,.3,.1).applyMatrix4(heart.grp.matrixWorld);
   if(!film&&now-lastTouch>5){want.d=D;want.t.copy(base)}}
 const touch=()=>{lastTouch=now;if(swing){swing=0;want.yaw=view.yaw;want.d=view.d}if(film){film=null;Object.assign(want,{yaw:view.yaw,pitch:view.pitch,d:view.d});want.t.copy(view.t);finishIntro()}};
@@ -341,7 +342,7 @@ function frame(dt){
   const q=cam.position,r=Math.hypot(q.x/1.42,(q.y-.2)/.98,q.z/1.12),ins=1-ease((r-.82)/.3);U.uInside.value=ins;
   brain.pre.visible=brain.own.uSolid.value>.9&&ins<.35;brain.bk.visible=net.visible=ins>.01;brain.sh.visible=ins<.98;
   heart.pre.visible=heart.own.uSolid.value>.9;heart.bk.visible=false;
-  comp.render(dt);drawTags(dt);
+  devs.frame(dt);comp.render(dt);drawTags(dt);
   // chat tolasi miyadan tushadi (ChatFiber)
   v1.set(0,.1,0).project(cam);coreScreen.x=(v1.x+1)/2*innerWidth;coreScreen.y=(1-v1.y)/2*innerHeight;coreScreen.visible=v1.z<1;coreScreen.scale=clamp(D/view.d,.5,2)*(phoneView?.8:1.5)}
 
@@ -413,6 +414,8 @@ function stream(region,dir='in',n=3){const r=REGIONS.findIndex(q=>q.id===region)
     if(dir==='in')at(i*.18,()=>arrive(slot,r,PHONE?16:30));
     else{const c=slotAt(slot,r).clone(),h=U.uB.value;shoot(h,h.clone().lerp(c,.5).multiplyScalar(.55),c,PHONE?14:22,{dur:1.1,tail:.4,delay:i*.15,spread:.03,size:.045,color:cols[r]})}}}
 
+devs=makeDevices({scene,U,mat,shoot,cam,rnd,view,fx,at,beat:()=>{beatNow=true},wake:()=>{lastWork=Date.now();if(state=='sleep')setState('idle')},PHONE,CALM,cols});
+
 /* ───────── 7. AGENT ULANADIGAN JOY ───────── */
 window.AgentBrain={
   regions:REGIONS.map(({id,name})=>({id,name})),
@@ -424,6 +427,9 @@ window.AgentBrain={
   addMemory:m=>fx(5,.5,()=>addMemory(m)), // yurakdan uchib, o'z bo'lagiga qo'nadi (bir xil id — yangilanadi)
   recall:ids=>{const l=ids.filter(id=>byId.has(id));if(l.length)fx(2,Math.min(1.6,.4+l.length*.08),()=>recall(l));return l.length}, // topilgan xotiralar birin-ketin yonadi
   command,tool,                      // buyruq keldi / vosita ishladi
+  // qurilmalar: ro'yxat (first — sahifa ochilganda), buyruq qayerdan keldi, qurilmadagi amal
+  setDevices:(l,first)=>devs.set(l,first),from:key=>{lastWork=Date.now();fx(3,.35,()=>devs.toBrain(key))},reply:key=>fx(4,.35,()=>devs.toDevice(key)),device:(key,phase)=>{lastWork=Date.now();fx(phase=='error'?1:4,.3,()=>devs.phase(key,phase))},
+  onDevice:f=>{devs.onOpen=f},
   setInner:m=>Object.assign(mood,m), // {ishonch, yuklama} 0–100
   // bot, sayt chati yoki telefondagi ish javobi: o'zimiz so'ramagan paytda ko'rsatiladi; ochiq xotira kartasi almashtirilmaydi
   tell:(text,ids,done)=>{const c=$('card');if(!c.hidden&&c.dataset.id)return void(done&&reply(text,mem.filter(m=>ids.includes(m.id))));answer(text,done?mem.filter(m=>ids.includes(m.id)):[])},
@@ -435,11 +441,11 @@ window.AgentBrain={
   show:id=>{const m=byId.get(id);if(m)show(m)},
   has:id=>byId.has(id),
   onAsk:null,                        // async savol => ({text:'javob', ids:['id1']})
-  _frame:frame,_get:()=>({state,bpm,dim,lum,fib:U.uFib.value,beat:U.uBeat.value,held:held.size,queue:queue.length,intro,awake,hi:[...hi]}),_sleep:s=>{lastWork=openedAt=Date.now()-s*1000;setState('idle')}};
+  _frame:frame,_get:()=>({state,bpm,dim,lum,fib:U.uFib.value,beat:U.uBeat.value,held:held.size,queue:queue.length,intro,awake,hi:[...hi],devs:devs._get()}),_sleep:s=>{lastWork=openedAt=Date.now()-s*1000;setState('idle')}};
 
 addEventListener('resize',layout);layout();Object.assign(view,{yaw:KEYS[0][1],pitch:KEYS[0][2],d:D*KEYS[0][3]});want.d=D;want.t.copy(base);
 setMemories([]);paint();if(CALM){intro=1;awake=true;view.d=D;view.yaw=0;view.t.copy(base)}else startFilm(false);
-$('load').classList.add('off');import('./live.js').then(m=>m.start(window.AgentBrain));
+devs.layout();$('load').classList.add('off');import('./live.js').then(m=>m.start(window.AgentBrain));
 let last=0,slow=0;
 /* Tezlik: telefonda tinch paytda kadr soni 30 ga, uyquda 20 ga tushadi (qizimaydi); sekin qurilmada avval aniqlik, keyin nuqtalar soni kamayadi.
    Sahifa yopiq yoki boshqa oynada bo'lsa brauzer kadr bermaydi — animatsiya butunlay to'xtaydi. */

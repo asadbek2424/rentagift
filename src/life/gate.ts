@@ -73,6 +73,15 @@ const DELETE = /(o'?chir|delete|remove|удал|trash|savat(ga)?\b)/i;
 const INSTALL = /(o'?rnat|install|установ)/i;
 const CHAT_SITE = /(^|\.)(web\.telegram\.org|web\.whatsapp\.com|instagram\.com|facebook\.com|messenger\.com|mail\.google\.com|outlook\.(live|office)\.com|mail\.ru|mail\.yandex\.\w+|vk\.com|x\.com|twitter\.com|linkedin\.com|discord\.com|slack\.com|ok\.ru)$/i;
 const plain = (t: string) => t.replace(/[‘’ʻʼ`´]/g, "'").replace(/\s+/g, " ").trim();
+const CHAT_APP = /^(telegram|whatsapp|whatsapp\.root|viber|discord|slack|skype|ms-teams|teams|outlook|olk|hxoutlook|thunderbird|signal|zoom)$/i;
+const CHAT_TITLE = /(telegram|whatsapp|instagram|facebook|messenger|gmail|outlook|mail\.ru|вконтакте|\bvk\b|discord|slack)/i;
+/** Kompyuterdagi ilova oynasi (sichqoncha/klaviatura) */
+export function appAsk(o: { name: string; proc: string; title: string; enter?: boolean; text?: string }): Ask | null {
+  const browser = /^(chrome|msedge|firefox|opera|browser|brave)$/i.test(o.proc);
+  if (o.enter) return CHAT_APP.test(o.proc) || (browser && CHAT_TITLE.test(o.title)) ? { title: "Yozilgani yuborilsinmi?", detail: `Oyna: ${o.title || o.proc}${o.text ? `\n\n${o.text.slice(0, 1500)}` : ""}` } : null;
+  const a = webAsk({ label: o.name, url: "" });
+  return a && { ...a, detail: `Oyna: ${o.title || o.proc}\nTugma: ${o.name.slice(0, 120)}` };
+}
 /** Saytda tugma bosish / Enter: yuborish, o'chirish, o'rnatish yoki to'lovga o'xshasa — so'raladi */
 export function webAsk(o: { label: string; url: string; enter?: boolean; text?: string }): Ask | null {
   const label = plain(o.label);

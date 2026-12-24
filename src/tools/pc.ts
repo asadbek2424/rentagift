@@ -9,10 +9,14 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcLock, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, pcAdminStatus, pcAdminEnable, pcAdminDisable, pcActivate, type BrowserSnap } from "../pc/actions.js";
+import { pcFileGet, pcKeys, pcMouse, pcProbe, type Target, pcBrowser, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcLock, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, pcAdminStatus, pcAdminEnable, pcAdminDisable, pcActivate, type BrowserSnap } from "../pc/actions.js";
 import { recentChat, sendAsOwner, showChatOnPc, type ChatLine } from "../pc/tgsend.js";
 import { untrusted } from "../security.js";
-import { webAsk, type Ask } from "../life/gate.js";
+import { appAsk, webAsk, type Ask } from "../life/gate.js";
+import { NeedRule } from "../devices/offline.js";
+import { addRule } from "../devices/index.js";
+import fs from "node:fs";
+import path from "node:path";
 import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, pcFixAll, type FixKind } from "../pc/diag.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
@@ -31,10 +35,34 @@ const chatBlock = (label: string, lines: ChatLine[], source: string) =>
     : `(${label} bilan yozishma topilmadi)`;
 const fail = (e: any) => ({ content: [{ type: "text" as const, text: `Xato: ${e?.message ?? e}` }], isError: true });
 
-export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => Promise<string | null> } = {}) {
+export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => Promise<string | null>; give?: (path: string) => Promise<string | null> } = {}) {
+  /** Tanlanmagan papka/ilova: egasidan tugma bilan so'raladi, ruxsat berilsa ro'yxatga qo'shilib, ish davom etadi */
+  const ruled = async <T>(f: () => Promise<T>): Promise<T> => {
+    for (let i = 0; ; i++) {
+      try {
+        return await f();
+      } catch (e) {
+        if (!(e instanceof NeedRule) || i > 3 || !opts.confirm) throw e;
+        const no = await opts.confirm({ title: e.kind === "PAPKA" ? "Shu papkaga ruxsat berasizmi?" : "Shu ilovaga ruxsat berasizmi?", detail: `${e.what}\nKompyuter: ${pcDevices().find((d) => d.id === (e as NeedRule).device)?.name ?? ""}\n\nRo'yxatga qo'shiladi. Keyin /qurilmalar da olib tashlaysiz.` });
+        if (no) throw new Error(no);
+        await addRule(e.device, e.kind, e.what);
+      }
+    }
+  };
   /** Chrome'da bosishdan oldin: tugma yuborish/o'chirish/to'lovga o'xshasa — egasidan ruxsat */
   let seen: BrowserSnap | null = null; // oxirgi ko'rilgan sahifa (element raqami → yozuvi)
   let typed = "";
+  /** Ilova oynasida bosish yoki Enter: yuborish, o'chirish, to'lovga o'xshasa — ruxsat */
+  const askApp = async (t: Target, o: { enter?: boolean; text?: string }) => {
+    const a = appAsk({ name: t.name, proc: t.proc, title: t.title, ...o });
+    const no = a && (await opts.confirm?.(a));
+    if (no) throw new Error(no);
+  };
+  const after = async (text: string, device?: string | null) => {
+    await new Promise((r) => setTimeout(r, 500));
+    const s = await pcScreenshot(device).catch(() => null);
+    return { content: [{ type: "text" as const, text }, ...(s ? [{ type: "image" as const, data: s.data, mimeType: s.mime }] : [])] };
+  };
   const look = (r: BrowserSnap) => ((seen = r), snap(r));
   const allow = async (o: { id?: number; enter?: boolean; text?: string }) => {
     const label = o.id ? (seen?.elements.split("\n").find((l) => l.trim().startsWith(`[${o.id}]`)) ?? "").replace(/^\s*\[\d+\]\s*/, "") : "";
@@ -86,12 +114,12 @@ export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => 
       ),
       tool(
         "pc_open",
-        "Egasining kompyuterida ochish: ilova nomi (word, powerpoint, excel, chrome, edge, notepad, kalkulyator, paint, explorer, vscode, telegram, sozlamalar), " +
+        "Egasining kompyuterida ochish: ilova nomi (Word, Chrome, Telegram… yoki o'rnatilgan boshqa ilova, masalan Photoshop, Spotify), " +
           "sayt (https://…) yoki kompyuterdagi hujjat/papka yo'li (masalan C:\\\\Users\\\\...\\\\Desktop\\\\hisobot.docx). Dastur/skript fayllari ochilmaydi.",
         { target: z.string().min(1).max(500), device: DEV },
         async ({ target, device }) => {
           try {
-            const r = await pcOpen(target, device);
+            const r = await ruled(() => pcOpen(target, device));
             return ok(`${r.device ?? "Kompyuter"}da ochildi: ${r.label}`);
           } catch (e) {
             return fail(e);
@@ -112,12 +140,72 @@ export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => 
         }
       ),
       tool(
+        "pc_mouse",
+        "Kompyuter ekranida SICHQONCHA: bosish, ikki marta bosish, o'ng tugma, sudrash, aylantirish. x, y — oxirgi pc_screenshot rasmidagi piksel (avval skrinshot ol). " +
+          "Chrome sahifalari uchun pc_browser_*, ilova ochish uchun pc_open aniqroq — sichqonchani boshqa yo'l bo'lmaganda ishlat. Natija: bosilgan joy va yangi ekran rasmi.",
+        {
+          x: z.number().int().min(0), y: z.number().int().min(0),
+          act: z.enum(["click", "move", "drag", "scroll"]).optional(), button: z.enum(["left", "right"]).optional(), count: z.number().int().min(1).max(3).optional(),
+          scroll: z.number().int().min(-20).max(20).optional().describe("act=scroll: minus — pastga"), to_x: z.number().int().optional(), to_y: z.number().int().optional(), device: DEV,
+        },
+        async ({ device, ...a }) => {
+          try {
+            return await ruled(async () => {
+              const t = await pcProbe(a.x, a.y, device);
+              if ((a.act ?? "click") === "click") await askApp(t, {});
+              await pcMouse({ ...a, proc: t.proc }, device);
+              return await after(`🖱 ${t.name || t.type || "joy"} (${t.title || t.proc})`, device);
+            });
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_keys",
+        "Kompyuterda KLAVIATURA: faol oynaga matn yozish (text) yoki tugma birikmasi (combo: enter, tab, esc, ctrl+s, ctrl+c, alt+f4, shift+end…). Avval kerakli joyni pc_mouse bilan bos. Parol maydoniga yozilmaydi.",
+        { text: z.string().max(3000).optional(), combo: z.string().max(30).optional(), device: DEV },
+        async ({ text, combo, device }) => {
+          try {
+            return await ruled(async () => {
+              const t = await pcProbe(undefined, undefined, device);
+              if (/enter/i.test(combo ?? "") || /\n/.test(text ?? "")) await askApp(t, { enter: true, text: text ?? t.value });
+              await pcKeys({ text, combo, proc: t.proc }, device);
+              return await after(`⌨️ ${combo ?? "Yozildi"} (${t.title || t.proc})`, device);
+            });
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "pc_file_fetch",
+        "Kompyuterdagi faylni EGASIGA YUBORISH (botga yoki saytdagi chatga, buyruq qayerdan kelgan bo'lsa). «Hisobot faylini topib, menga yubor»: pc_file_search → shu tool. Fayl workspace/kompyuter/ ga ham tushadi (Read bilan o'qisa bo'ladi). " +
+          "Bir nechta mos fayl chiqsa va qaysi biri ekani aniq bo'lmasa, bitta savol ber.",
+        { path: z.string().min(1).max(500), send: z.boolean().optional().describe("false — egasiga yuborilmaydi, faqat o'qish uchun olinadi"), device: DEV },
+        async ({ path: p, send, device }) => {
+          try {
+            const r = await ruled(() => pcFileGet(p, device));
+            const dir = path.join(workspace, "kompyuter");
+            fs.mkdirSync(dir, { recursive: true });
+            const abs = path.join(dir, r.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_"));
+            fs.writeFileSync(abs, Buffer.from(r.data, "base64"));
+            sentToPc.add(abs);
+            const err = send === false ? null : await opts.give?.(abs);
+            if (err) return fail(`Fayl olindi, lekin yuborilmadi: ${err}`);
+            return ok(`${send === false ? "Olindi" : "✅ Egasiga yuborildi"}: ${r.name} (${Math.max(1, Math.round(r.size / 1024))} KB)\nServerda: kompyuter/${path.basename(abs)}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
         "pc_list",
         "Kompyuterdagi papka ichini ko'rish: 'desktop' (ish stoli), 'downloads', 'documents' yoki to'liq yo'l. Fayl nomi, hajmi, sanasi.",
         { path: z.string().max(400).optional(), device: DEV },
         async ({ path, device }) => {
           try {
-            return ok(await pcList(path || "desktop", device));
+            return ok(await ruled(() => pcList(path || "desktop", device)));
           } catch (e) {
             return fail(e);
           }
@@ -356,7 +444,7 @@ export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => 
         { op: z.enum(["copy", "move", "rename"]), src: z.string().min(1).max(400), dst: z.string().max(400).optional(), name: z.string().max(200).optional(), device: DEV },
         async ({ op, src, dst, name, device }) => {
           try {
-            const r = await pcFileOp(op, src, { dst, name }, device);
+            const r = await ruled(() => pcFileOp(op, src, { dst, name }, device));
             return ok(`📦 ${op === "copy" ? "Nusxalandi" : op === "move" ? "Ko'chirildi" : "Nomi o'zgartirildi"}${r.device ? ` («${r.device}»)` : ""}: ${r.to}`);
           } catch (e) {
             return fail(e);
@@ -369,7 +457,7 @@ export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => 
         { path: z.string().min(1).max(400), device: DEV },
         async ({ path, device }) => {
           try {
-            const r = await pcFileDelete(path, device);
+            const r = await ruled(() => pcFileDelete(path, device));
             return ok(`🗑 Savatga tashlandi${r.device ? ` («${r.device}»)` : ""}: ${r.deleted}\nKerak bo'lsa Savatdan qaytarib olinadi.`);
           } catch (e) {
             return fail(e);
@@ -382,7 +470,7 @@ export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => 
         { path: z.string().max(400).optional(), name: z.string().max(100).optional(), device: DEV },
         async ({ path, name, device }) => {
           try {
-            const r = await pcFolderNew(path ?? "desktop", name ?? "Yangi papka", device);
+            const r = await ruled(() => pcFolderNew(path ?? "desktop", name ?? "Yangi papka", device));
             return ok(`📁 Papka yaratildi${r.device ? ` («${r.device}»)` : ""}: ${r.created}`);
           } catch (e) {
             return fail(e);
@@ -494,7 +582,7 @@ export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => 
         { query: z.string().min(1).max(100), root: z.string().max(200).optional().describe("Qayerdan (masalan \"yuklanmalar\"); bo'sh — asosiy papkalar"), limit: z.number().int().min(1).max(100).optional(), device: DEV },
         async ({ query, root, limit, device }) => {
           try {
-            const r = await pcFileSearch(query, { root, limit }, device);
+            const r = await ruled(() => pcFileSearch(query, { root, limit }, device));
             return ok(r.count ? `🔎 ${r.count} ta topildi:\n${r.results.map((x) => `${x.dir ? "📁" : "📄"} ${x.name} — ${x.path}`).join("\n")}` : `«${query}» bo'yicha fayl topilmadi.`);
           } catch (e) {
             return fail(e);
