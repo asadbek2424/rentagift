@@ -89,6 +89,7 @@ export const opsServer = createSdkMcpServer({
   ],
 });
 
+const DOWN_WAIT = Number(process.env.OPS_DOWN_WAIT_MS ?? 120_000);
 /** Fon kuzatuvi — real hodisalarga qarab ogohlantirish */
 export function startOpsMonitor(bot: Bot, ownerId: number) {
   const send = async (text: string, key: string, everyMin: number) => {
@@ -102,14 +103,23 @@ export function startOpsMonitor(bot: Bot, ownerId: number) {
   const esc = (s: string) => s.replace(/[<>&]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[c]!);
 
   // Xizmat holati o'zgarishi (real tekshiruvlardan)
+  // Bitta uzilish — signal emas: 2 daqiqadan keyin ham ishlamasa yoziladi, «tiklandi» ham faqat signal berilgan bo'lsa
   const prev = new Map<string, string>();
+  const told = new Set<string>();
+  const detail = new Map<string, string>();
   bus.on("health", (h: Health) => {
     const before = prev.get(h.service);
     prev.set(h.service, h.state);
+    detail.set(h.service, h.detail);
     if (!before || before === h.state) return;
     const name = SERVICE_LABEL[h.service] ?? h.service;
-    if (h.state === "down") void send(`🔴 <b>${esc(name)}</b> ishlamay qoldi.\n${esc(h.detail)}`, `down_${h.service}`, 30);
-    else if (before === "down" && h.state === "ok") void send(`🟢 <b>${esc(name)}</b> qayta ishlayapti${h.latency_ms != null ? ` (${h.latency_ms} ms)` : ""}.`, `up_${h.service}`, 5);
+    if (h.state === "down")
+      setTimeout(() => {
+        if (prev.get(h.service) !== "down" || told.has(h.service)) return;
+        told.add(h.service);
+        void send(`🔴 <b>${esc(name)}</b> ishlamay qoldi.\n${esc(detail.get(h.service) ?? h.detail)}`, `down_${h.service}`, 30);
+      }, DOWN_WAIT).unref();
+    else if (h.state === "ok" && told.delete(h.service)) void send(`🟢 <b>${esc(name)}</b> qayta ishlayapti${h.latency_ms != null ? ` (${h.latency_ms} ms)` : ""}.`, `up_${h.service}`, 5);
   });
 
   setInterval(async () => {

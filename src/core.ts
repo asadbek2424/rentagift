@@ -220,7 +220,7 @@ export function createCore(bot: Bot, workspace: string) {
   /** Oddiy savol: bitta qidiruv bilan darhol javob (reja, subagent, tekshiruv yo'q — tez). */
   async function runFast(prompt: string, sink: CoreSink, abort: AbortController, kind: "lookup" | "phone" = "lookup"): Promise<void> {
     const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
-    const coreTask = await beginTask("core", "command", prompt);
+    const coreTask = await beginTask("core", "command", prompt, { ref: sink.test ? "sinov" : null });
     const flowId = `cmd:${coreTask}`;
     const origin: AgentId = sink.source === "telegram" ? "telegram" : "core";
     void emitEvent("task", origin, "core", prompt, undefined, undefined, { taskId: coreTask, flowId, status: "running", size: Buffer.byteLength(prompt) });
@@ -310,7 +310,7 @@ export function createCore(bot: Bot, workspace: string) {
     const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
     const announced = new Set<string>();
     const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
-    const coreTask = await beginTask("core", "command", prompt);
+    const coreTask = await beginTask("core", "command", prompt, { ref: sink.test ? "sinov" : null });
     const flowId = `cmd:${coreTask}`;
     const subTasks = new Map<string, number>(); // Agent tool_use id → agent_tasks.id
     const backgrounded = new Set<string>(); // fonda ishlayotgan subagentlar (tool_use id)
