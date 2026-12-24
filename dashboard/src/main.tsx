@@ -10,12 +10,12 @@ import { Stickers, useStickersRoute } from "./ui/stickers/Stickers";
 import { CommandCenter, useCommandRoute } from "./ui/command/CommandCenter";
 import { Workflows, useWorkflowsRoute } from "./ui/workflows/Workflows";
 import { EventCard } from "./ui/Neural";
-import { NeuralUniverse } from "./neural/NeuralUniverse";
+import { Home } from "./home/Home";
 import { setState, useStore } from "./lib/store";
 import { useAres } from "./lib/useAres";
 import "./styles.css";
 
-/** ARES — yagona asosiy ko'rinish: Neural Universe. Bo'limlar (navbat, kontaktlar, chat, studio…) uning ustida ochiladi. */
+/** ARES — yagona asosiy ko'rinish: 3D miya (home/Home.tsx). Bo'limlar (navbat, kontaktlar, chat, studio…) uning ustida ochiladi. */
 function App() {
   useAres();
   useStudioRoute();
@@ -35,7 +35,7 @@ function App() {
   if (locked) return <LockScreen />;
   return (
     <>
-      <NeuralUniverse />
+      <Home />
       <div className="hud nu-over">
         <EventCard />
         <AgentPanel />

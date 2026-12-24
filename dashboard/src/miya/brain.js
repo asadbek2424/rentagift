@@ -8,6 +8,7 @@ import '@fontsource/manrope/latin-400.css';
 import '@fontsource/manrope/latin-600.css';
 import '@fontsource/manrope/latin-700.css';
 import '@fontsource/manrope/latin-ext-600.css';
+import {coreScreen} from '../lib/coreScreen';
 import * as T from 'three';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
@@ -288,7 +289,9 @@ function frame(dt){
   const q=cam.position,r=Math.hypot(q.x/1.42,(q.y-.2)/.98,q.z/1.12),ins=1-ease((r-.82)/.3);U.uInside.value=ins;
   brain.pre.visible=brain.own.uSolid.value>.9&&ins<.35;brain.bk.visible=net.visible=ins>.01;brain.sh.visible=ins<.98;
   heart.pre.visible=heart.own.uSolid.value>.9;heart.bk.visible=false;
-  comp.render(dt);drawTags(dt)}
+  comp.render(dt);drawTags(dt);
+  // chat tolasi miyadan tushadi (ChatFiber)
+  v1.set(0,.1,0).project(cam);coreScreen.x=(v1.x+1)/2*innerWidth;coreScreen.y=(1-v1.y)/2*innerHeight;coreScreen.visible=v1.z<1;coreScreen.scale=clamp(D/view.d,.5,2)*(phoneView?.8:1.5)}
 
 /* ───────── 8. JONLI OQIM (ARES) ───────── */
 // Bitta zarra: a → (b egri nuqta) → c yo'li bo'ylab t0 da chiqib, dur soniyada yetib boradi. Hamma oqim bitta geometriyada.
@@ -355,6 +358,6 @@ addEventListener('resize',layout);layout();Object.assign(view,{yaw:KEYS[0][1],pi
 setMemories([]);paint();if(CALM){intro=1;view.d=D;view.yaw=0;view.t.copy(base)}else startFilm(false);
 $('load').classList.add('off');import('./live.js').then(m=>m.start(window.AgentBrain));
 let last=0,slow=0;
-if(!window.__MANUAL)gl.setAnimationLoop(t=>{const raw=(t-last)/1000;last=t;frame(Math.min(raw,.05)||.016);
+if(!window.__MANUAL)gl.setAnimationLoop(t=>{if(window.__miyaPaused){last=t;return}const raw=(t-last)/1000;last=t;frame(Math.min(raw,.05)||.016);
   // sekin qurilmada aniqlik pasaytiriladi
   slow=raw>.03&&raw<.5?slow+1:Math.max(0,slow-1);if(slow>50&&dpr>1){dpr=Math.max(1,dpr*.8);slow=0;layout()}});

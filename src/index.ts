@@ -226,7 +226,7 @@ bot.command("start", (ctx) =>
   ctx.reply(
     "🧠 ARES tayyor.\n\nTopshiriq yozing — kerakli agentga taqsimlayman.\n\n" +
       "/new — yangi suhbat\n/memory — umumiy xotira\n/stop — hamma ishni to'xtatish\n/avto on|off — avto rejim\n/jurnal — avtomatik amallar\n" +
-      "/jarvis — Telegram avto-javobchi holati\n/settings — javob qoidalari\n/report — kunlik hisobot\n/groups — guruhlar\n/summary — guruh xulosasi\n/dashboard — 3D ARES Universe"
+      "/jarvis — Telegram avto-javobchi holati\n/settings — javob qoidalari\n/report — kunlik hisobot\n/groups — guruhlar\n/summary — guruh xulosasi\n/dashboard — ARES sayti (3D miya)"
   )
 );
 
@@ -298,7 +298,7 @@ bot.command("dashboard", async (ctx) => {
   const url = dashboardUrl(await createLoginLink());
   if (!url) return ctx.reply("Railway'da Settings → Networking → Generate Domain qiling yoki PUBLIC_URL o'rnating.");
   const sent = await ctx.reply(
-    "🌌 <b>ARES Universe</b>\n\n♾ Tugma muddatsiz — ochmaguningizcha ishlaydi (faqat <b>bir marta</b>; yangi /dashboard eskisini bekor qiladi).\nKirgandan keyin brauzer 30 kun eslab qoladi.\n\nHamma qurilmalardan chiqarish: /dashboard reset",
+    "🧠 <b>ARES</b>\n\n♾ Tugma muddatsiz — ochmaguningizcha ishlaydi (faqat <b>bir marta</b>; yangi /dashboard eskisini bekor qiladi).\nKirgandan keyin brauzer 30 kun eslab qoladi.\n\nHamma qurilmalardan chiqarish: /dashboard reset",
     { parse_mode: "HTML", reply_markup: new InlineKeyboard().url("🚀 Dashboard'ni ochish", url) }
   );
 
@@ -308,7 +308,7 @@ bot.command("miya", async (ctx) => {
   if (ctx.chat.type !== "private") return;
   const url = dashboardUrl(await createLoginLink());
   if (!url) return ctx.reply("Railway'da PUBLIC_URL o'rnatilmagan.");
-  await quietly(() => ctx.reply("🧠 ARES miyasi: xotira, o'ylar va jonli oqim.\n\nHavola bir marta ishlaydi, keyin brauzer 30 kun eslab qoladi.", { reply_markup: new InlineKeyboard().url("🧠 Miyani ochish", `${url}&to=miya`) }));
+  await quietly(() => ctx.reply("🧠 ARES miyasi: xotira, o'ylar va jonli oqim.\n\nHavola bir marta ishlaydi, keyin brauzer 30 kun eslab qoladi.", { reply_markup: new InlineKeyboard().url("🧠 Miyani ochish", url) }));
 });
 
 bot.command("new", async (ctx) => {
@@ -606,7 +606,7 @@ await bot.api.setMyCommands([
   { command: "rules", description: "ARES qoidalari" },
   { command: "rule", description: "Qoida qo'shish" },
   { command: "fact", description: "Tasdiqlangan ma'lumot qo'shish" },
-  { command: "dashboard", description: "3D ARES Universe havolasi" },
+  { command: "dashboard", description: "ARES sayti havolasi" },
   { command: "settings", description: "Javob qoidalari va sozlamalar" },
   { command: "report", description: "Kunlik hisobot (hozir)" },
   { command: "github_add", description: "🐙 GitHub akkaunt ulash" },

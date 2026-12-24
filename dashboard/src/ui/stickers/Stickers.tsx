@@ -203,7 +203,7 @@ export function Stickers() {
         {!data?.pack && !data?.emoji_pack && <p className="muted stk-note">Paket birinchi element qo'shilganda avtomatik yaratiladi.</p>}
         <p className="muted stk-note">Telegram'da ham: botga <b>/seriya 30 mavzu</b> (avto paket), <b>/emoji</b>, <b>/stiker</b>, <b>/uslub</b>. Rasmlarni albom qilib izohiga <b>/emoji</b> yozsangiz — hammasi harakatlanib paketga qo'shiladi. Tayyor animatsiyali stiker/emoji tashlasangiz — darhol emoji paketga qo'shiladi.</p>
         <button className="sw-back" onClick={() => (location.hash = "")}>
-          ← ARES Universe
+          ← ARES
         </button>
       </aside>
       <main className="sw-main">

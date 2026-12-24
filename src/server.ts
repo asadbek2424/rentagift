@@ -271,7 +271,7 @@ export function startServer() {
           recordFail(ip);
           return send(res, 401, loginPage("Havola eskirgan yoki allaqachon ishlatilgan."), "text/html; charset=utf-8");
         }
-        return send(res, 302, "", "text/plain", { location: url.searchParams.get("to") === "miya" ? "/miya/index.html" : "/", "set-cookie": sessionCookie(session) });
+        return send(res, 302, "", "text/plain", { location: "/", "set-cookie": sessionCookie(session) });
       }
 
       for (const r of externalRoutes) {
@@ -311,7 +311,7 @@ export function startServer() {
         return send(res, 404, JSON.stringify({ error: "not found" }));
       }
 
-      if (p === "/miya" || p === "/miya/") return send(res, 302, "", "text/plain", { location: "/miya/index.html" });
+      if (/^\/miya(\/(index\.html)?)?$/.test(p)) return send(res, 302, "", "text/plain", { location: "/" }); // miya — bosh sahifa
 
       const pg = pages.get(`${req.method} ${p}`);
       if (pg) {

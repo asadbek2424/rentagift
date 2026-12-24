@@ -2,7 +2,7 @@ import { useStore } from "../lib/store";
 import { useEffect, useRef, useState } from "react";
 
 /**
- * ARES kirish sahifasi (Neural Universe uslubi).
+ * ARES kirish sahifasi .
  * Kirish: 6 belgili parol (harf + raqam + belgi) — Telegram botda /parol bilan o'rnatiladi/almashtiriladi (/auth/password).
  * Fondagi tolalar, sayyora va halqalar — sahifa bezagi (ma'lumot yoki faoliyat sifatida ko'rsatilmaydi).
  */
@@ -179,7 +179,7 @@ export function LoginScreen() {
         <h1 className="lg-title">ARES</h1>
         <div className="lg-sub">
           <i />
-          <span>Neural Universe</span>
+          <span>Shaxsiy AI tizimi</span>
           <i />
         </div>
 
