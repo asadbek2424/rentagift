@@ -3,13 +3,14 @@
  *   1) Userbot (egasining akkaunti, MTProto) — istalgan @username yoki kontaktga; Telegram yuborilganini tasdiqlaydi.
  *   2) Telegram Business ulanishi — oxirgi 24 soatda yozishgan chatlarga; Telegram tasdiqlaydi.
  *   3) Faqat ikkalasi ham bo'lmasa — kompyuterdagi Telegram Desktop (oyna boshqaruvi; tekshirib bo'lmaydi).
- * Qabul qiluvchi: @username, t.me/havola, chat_id yoki kontakt ismi (ARES bazasidagi kontaktlardan, bitta mos kelsa).
+ * Qabul qiluvchi: @username, t.me/havola, chat_id yoki egasi saqlagan kontakt nomi (userbot/contacts.ts).
  */
 import type { Bot } from "grammy";
 import { sql, kvGet } from "../db.js";
 import { emitEvent } from "../events.js";
 import { guardOutbound } from "../jarvis/handlers.js";
 import { userbotClient } from "../userbot/userbot.js";
+import { findPerson, people } from "../userbot/contacts.js";
 import { pcInfo, pcOnline } from "./hub.js";
 import { pcTelegramOpen, pcTelegramSend } from "./actions.js";
 
@@ -19,28 +20,22 @@ export const setTgSendBot = (b: Bot) => void (bot = b);
 type Contact = { chat_id: string; name: string | null; username: string | null };
 export type SendResult = { via: "userbot" | "business" | "desktop"; to: string; verified: boolean; note?: string; username?: string | null };
 
-/** Qabul qiluvchini aniqlash: aniq username / chat_id / bitta mos ism. Bir nechta bo'lsa — xato bilan ro'yxat. */
-async function resolve(to: string): Promise<{ contact: Contact | null; username: string | null; chatId: string | null; label: string }> {
-  const q = to.trim().replace(/^(https?:\/\/)?(www\.)?(t|telegram)\.me\//i, "").replace(/^@/, "").replace(/\/$/, "");
-  if (/^-?\d{5,}$/.test(q)) {
-    const [c] = await sql<Contact>(`SELECT chat_id::text, name, username FROM contacts WHERE chat_id=$1`, [q]);
-    return { contact: c ?? null, username: c?.username ?? null, chatId: q, label: c?.name ?? q };
+type Target = { username: string | null; chatId: string | null; label: string; entity?: any };
+/** Qabul qiluvchi: @username, t.me havola, chat_id yoki egasi saqlagan nom. Oddiy ism hech qachon username deb olinmaydi (begonaga ketmasin). */
+async function resolve(to: string): Promise<Target> {
+  const raw = to.trim();
+  const link = /^(?:https?:\/\/)?(?:www\.)?(?:t|telegram)\.me\/([A-Za-z]\w{3,31})\/?$/i.exec(raw)?.[1] ?? /^@([A-Za-z]\w{3,31})$/.exec(raw)?.[1];
+  if (link) {
+    const [c] = await sql<Contact>(`SELECT chat_id::text, name, username FROM contacts WHERE lower(username)=lower($1) LIMIT 1`, [link]);
+    return { username: link, chatId: c?.chat_id ?? null, label: `${c?.name ?? ""} @${link}`.trim() };
   }
-  const rows = await sql<Contact & { exact: boolean }>(
-    `SELECT chat_id::text, name, username, lower(coalesce(username,''))=lower($1) AS exact
-       FROM contacts
-      WHERE NOT coalesce(is_spam,false) AND (lower(coalesce(username,''))=lower($1) OR name ILIKE '%'||$1||'%')
-      ORDER BY exact DESC, last_seen DESC LIMIT 6`,
-    [q]
-  );
-  const exact = rows.find((r) => r.exact);
-  if (exact) return { contact: exact, username: exact.username, chatId: exact.chat_id, label: `${exact.name ?? ""} @${exact.username}`.trim() };
-  if (rows.length === 1) return { contact: rows[0], username: rows[0].username, chatId: rows[0].chat_id, label: `${rows[0].name ?? ""}${rows[0].username ? ` @${rows[0].username}` : ""}` };
-  if (rows.length > 1)
-    throw new Error(`«${q}» ismli bir nechta odam bor: ${rows.map((r) => `${r.name ?? "?"}${r.username ? ` (@${r.username})` : ""}`).join(", ")} — qaysi biri? @username bilan ayting.`);
-  // bazada yo'q: username ko'rinishida bo'lsa — userbot o'zi topadi
-  if (/^[a-zA-Z][\w]{3,31}$/.test(q)) return { contact: null, username: q, chatId: null, label: `@${q}` };
-  throw new Error(`«${to}» topilmadi. @username yoki t.me havolasini ayting.`);
+  const id = /^(?:id\s*)?(-?\d{5,})$/i.exec(raw)?.[1];
+  if (id) {
+    const p = (await people()).list.find((x) => x.id === id);
+    return { username: p?.username ?? null, chatId: id, label: p?.name ?? id, entity: p?.entity };
+  }
+  const p = await findPerson(raw);
+  return { username: p.username, chatId: p.id, label: `${p.name}${p.username ? ` @${p.username}` : ""}`, entity: p.entity };
 }
 
 export async function sendAsOwner(
@@ -62,7 +57,7 @@ export async function sendAsOwner(
   const ub = userbotClient();
   if (ub && (r.username || r.chatId)) {
     try {
-      const peer: any = r.username ? r.username : r.chatId;
+      const peer: any = r.entity ?? r.username ?? r.chatId;
       const m: any = await ub.sendMessage(peer, { message: body });
       if (m?.id) {
         await done(r, body, "userbot");
@@ -131,7 +126,7 @@ export async function recentChat(to: string, limit = 12): Promise<{ label: strin
   const ub = userbotClient();
   if (ub && (r.username || r.chatId)) {
     try {
-      const msgs: any[] = await ub.getMessages(r.username ?? r.chatId!, { limit: n });
+      const msgs: any[] = await ub.getMessages(r.entity ?? r.username ?? r.chatId!, { limit: n });
       const lines = msgs
         .reverse()
         .map((m) => ({ me: Boolean(m.out), text: String(m.message || (m.media ? "[media]" : "")).slice(0, 600), at: fmt(new Date(Number(m.date) * 1000)) }))
