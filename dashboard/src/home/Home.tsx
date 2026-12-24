@@ -9,6 +9,7 @@ import { useStore } from "../lib/store";
 import { HeartPanel } from "./HeartPanel";
 import { MARKUP } from "../miya/markup";
 import "../miya/brain.css";
+import { loadBrain } from "../miya/loader";
 
 /**
  * ARES BOSH SAHIFASI — 3D miya (src/miya). Bo'limlar (navbat, chat, studio…) uning ustida ochiladi.
@@ -23,24 +24,11 @@ function brainRoot() {
   root.innerHTML = MARKUP;
   return root;
 }
-const fail = (text: string) => {
-  const el = document.getElementById("load");
-  if (el) el.textContent = text;
-};
-/** Geometriya (1,3 MB) va 3D kod faqat kirilgandan keyin yuklanadi */
+/** Geometriya va 3D kod faqat kirilgandan keyin yuklanadi */
 function startBrain() {
   if (started) return;
   started = true;
-  const s = document.createElement("script");
-  s.src = "/miya/models.js?v=1";
-  s.onload = () =>
-    // @ts-expect-error — oddiy JS modul
-    void import("../miya/brain.js").catch((e) => {
-      console.error("miya:", e);
-      fail("3D miya ochilmadi. Brauzeringiz WebGL ni qo'llamayotgan bo'lishi mumkin. Menyu ishlayveradi.");
-    });
-  s.onerror = () => fail("Miya yuklanmadi. Internetni tekshirib, sahifani yangilang.");
-  document.head.append(s);
+  void loadBrain();
 }
 
 /** Shu qurilmadan chiqish: serverda sessiya o'chiriladi, cookie tozalanadi */
