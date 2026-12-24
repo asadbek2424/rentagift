@@ -246,7 +246,7 @@ export function Workflows() {
           {data && !data.items.length && <p className="muted wf-note">Hali workflow yo'q. Yuqoridagi shablondan boshlang.</p>}
         </div>
         <button className="sw-back" onClick={() => (location.hash = "")}>
-          ← ARES Universe
+          ← ARES
         </button>
       </aside>
 

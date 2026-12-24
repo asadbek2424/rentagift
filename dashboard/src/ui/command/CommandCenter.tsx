@@ -20,7 +20,7 @@ export function useCommandRoute() {
 /* ------------------------------------------------------------------ nav */
 const NAV: { id: string; label: string; icon: string; badge?: () => number | undefined; go?: () => void }[] = [
   { id: "overview", label: "Overview", icon: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
-  { id: "universe", label: "Neural Universe", icon: "M12 2a4 4 0 0 1 4 4 3 3 0 0 1 3 3 3 3 0 0 1-1 5.2 4 4 0 0 1-6 3.3 4 4 0 0 1-6-3.3A3 3 0 0 1 5 9a3 3 0 0 1 3-3 4 4 0 0 1 4-4z", go: () => (location.hash = "") },
+  { id: "universe", label: "Miya", icon: "M12 2a4 4 0 0 1 4 4 3 3 0 0 1 3 3 3 3 0 0 1-1 5.2 4 4 0 0 1-6 3.3 4 4 0 0 1-6-3.3A3 3 0 0 1 5 9a3 3 0 0 1 3-3 4 4 0 0 1 4-4z", go: () => (location.hash = "") },
   { id: "agents", label: "Agents", icon: "M16 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zM8 13a3 3 0 1 0-3-3 3 3 0 0 0 3 3zM2 20a6 6 0 0 1 12 0zM14 20a6 6 0 0 1 8-5" },
   { id: "tasks", label: "Tasks", icon: "M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" },
   { id: "workflows", label: "Workflows", icon: "M6 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM18 16a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 8v4a4 4 0 0 0 4 4h6" },
@@ -308,7 +308,7 @@ export function CommandCenter() {
         <button className="cc-brief"><Svg d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" s={14} />Executive Briefing</button>
       </footer>
 
-      <button className="cc-exit" onClick={() => (location.hash = "")} title="Neural Universe'ga qaytish">✕</button>
+      <button className="cc-exit" onClick={() => (location.hash = "")} title="Bosh sahifaga qaytish">✕</button>
     </div>
   );
 }

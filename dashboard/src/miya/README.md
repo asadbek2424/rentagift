@@ -1,6 +1,7 @@
-# ARES miyasi (/miya/index.html)
+# ARES miyasi (bosh sahifa)
 
 - `brain.js` — sahna, shaderlar, animatsiya (egasining «Agent miyasi» prototipi) va jonli oqim qatlami
+- `markup.ts`, `brain.css` — belgilash va uslub; `../home/Home.tsx` — bosh sahifa va menyu
 - `live.js` — ARES bilan ulanish: `/api/miya`, `/api/miya/ask`, `/ws`
 - `../../public/miya/models.js` — geometriya, `build_models.py` yaratgan (qo'lda tahrirlanmaydi)
 - Server: `src/mind/miya.ts`

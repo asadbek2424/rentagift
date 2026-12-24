@@ -5,6 +5,8 @@
  *  - bo'lim ishga tushdi / natija keldi → bo'lakka / bo'lakdan oqim
  *  - ARES o'ylayapti                    → yurak tez uradi
  */
+import { setState } from "../lib/store";
+
 const AGENT = { telegram: "chats", social: "chats", business: "chats", research: "facts", memory: "facts", browser: "facts", critic: "facts", security: "facts", data: "files", developer: "files", studio: "files", stickers: "files", computer: "files", secretary: "tasks", planner: "tasks", phone: "skills", pc: "skills", devops: "skills", ops: "skills", cs2: "skills" };
 const NAME = { telegram: "Telegram", research: "Internet", memory: "Xotira", browser: "Brauzer", data: "Tahlil", developer: "Kod", computer: "Server", secretary: "Eslatma", planner: "Reja", critic: "Tekshiruv", security: "Xavfsizlik", studio: "Studio", stickers: "Stiker", social: "Kanallar", business: "Biznes", pc: "Kompyuter", devops: "Deploy", ops: "Monitor", cs2: "CS2" };
 const $ = (i) => document.getElementById(i);
@@ -12,16 +14,12 @@ const $ = (i) => document.getElementById(i);
 async function get(url, body) {
   const r = await fetch(url, body ? { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : { credentials: "same-origin", cache: "no-store" });
   if (r.status === 401) {
-    gate("Miyani ko‘rish uchun ARES’ga kiring.");
+    setState({ link: "locked" }); // kirish sahifasi ochiladi
     throw new Error("401");
   }
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(d.error ?? r.status), { userText: d.error });
   return d;
-}
-function gate(text) {
-  $("gate").querySelector("p").textContent = text;
-  $("gate").hidden = false;
 }
 
 /** Jonli lenta: oxirgi 4 ta hodisa */
