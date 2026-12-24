@@ -8,3 +8,8 @@ dashboard/dist
 # pc-agent yig'ish natijalari
 pc-agent/sea-prep.blob
 pc-agent/ares-agent.exe
+
+# Android emulyator sinovi vaqtincha yaratadi
+android/test/tmp/
+android/test/node_modules/
+android/app/src/debug/

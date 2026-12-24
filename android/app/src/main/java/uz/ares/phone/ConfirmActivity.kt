@@ -24,6 +24,7 @@ class ConfirmActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        current = java.lang.ref.WeakReference(this)
         setFinishOnTouchOutside(true) // tashqariga bosilsa — «Yo'q»
         id = intent.getStringExtra("id")
         val dp = { v: Int -> TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt() }
@@ -71,6 +72,13 @@ class ConfirmActivity : Activity() {
     override fun onBackPressed() = answer(false)
 
     companion object {
+        @Volatile private var current: java.lang.ref.WeakReference<ConfirmActivity>? = null
+
+        /** «To'xtat»: ochiq savol yopiladi, javob «Yo'q» */
+        fun dismiss() {
+            current?.get()?.let { a -> a.runOnUiThread { a.answer(false) } }
+        }
+
         private val waits = ConcurrentHashMap<String, Pair<CountDownLatch, BooleanArray>>()
 
         private fun done(c: Context, id: String, ok: Boolean) {
@@ -83,6 +91,7 @@ class ConfirmActivity : Activity() {
 
         /** Fon oqimidan chaqiriladi: oyna ochib, javobni kutadi */
         fun ask(c: Context, title: String, body: String): Boolean {
+            Halt.check()
             // avval ARES panelida (har qanday ekran ustida, Xiaomi'da ham chiqadi)
             run {
                 val latch = CountDownLatch(1)
@@ -114,9 +123,12 @@ class ConfirmActivity : Activity() {
                 )
             } catch (_: SecurityException) {
             }
-            val answered = latch.await(60, TimeUnit.SECONDS)
-            waits.remove(id)
-            c.getSystemService(NotificationManager::class.java).cancel(id.hashCode())
+            val answered = try {
+                latch.await(60, TimeUnit.SECONDS)
+            } finally {
+                waits.remove(id)
+                c.getSystemService(NotificationManager::class.java).cancel(id.hashCode())
+            }
             return answered && res[0]
         }
     }

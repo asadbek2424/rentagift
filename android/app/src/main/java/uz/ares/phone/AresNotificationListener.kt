@@ -32,8 +32,10 @@ class AresNotificationListener : NotificationListenerService() {
         } catch (e: Exception) {
             s.packageName
         }
+        // parol, bank va SMS kodlar telefondan chiqmaydi
+        val (t, x) = Maxfiy.notif(s.packageName, app, title, text) ?: return
         AresService.queueNotif(
-            JSONObject().put("pkg", s.packageName).put("app", app).put("title", title.take(300)).put("text", text.take(2000)).put("at", s.postTime)
+            JSONObject().put("pkg", s.packageName).put("app", app).put("title", t.take(300)).put("text", x.take(2000)).put("at", s.postTime)
         )
     }
 

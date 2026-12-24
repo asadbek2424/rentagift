@@ -100,6 +100,13 @@ class MainActivity : Activity() {
     }
 
     private fun handleIntent(i: Intent?) {
+        // QR yoki havola: ares://ulash?kod=ARES-…@manzil
+        val d = i?.data
+        if (i?.action == Intent.ACTION_VIEW && d?.scheme == "ares" && d.host == "ulash") {
+            i.data = null // oyna qayta yaralsa, ikkinchi marta so'ralmasin
+            val key = (d.getQueryParameter("kod") ?: "").trim()
+            main.post { askPair(key) }
+        }
         // «Yordamchi» sifatida chaqirildi — darhol tinglaymiz
         if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) {
             if (Prefs.paired(this)) AresService.start(this, AresService.ACTION_LISTEN)
@@ -653,7 +660,7 @@ class MainActivity : Activity() {
     private fun pairCard() {
         val c = card()
         text(c, "Telefonni ARES'ga ulash", 17f, GOLD, true)
-        text(c, "Telegram'da botga /telefon yozing → «Ulash kaliti» → kalitni shu yerga qo'ying (10 daqiqa amal qiladi).", 14f, DIM)
+        text(c, "Botga /ulash yozing va «Android»ni tanlang. Chiqqan kodni shu yerga qo'ying (5 daqiqa ishlaydi). Keyin botda «Ha, meniki»ni bosing.", 14f, DIM)
         val input = EditText(this).apply {
             hint = "ARES-XXXXXXXX@manzil"
             setHintTextColor(Color.parseColor("#55607a"))
@@ -666,7 +673,27 @@ class MainActivity : Activity() {
         button(c, "Ulash", true) { pair(input.text.toString().trim(), err) }
     }
 
-    private fun pair(key: String, err: TextView) {
+    /** Havola o'zi ulab qo'ymaydi: qaysi server ekanini egasi ko'rib tasdiqlaydi */
+    private fun askPair(key: String) {
+        val host = key.substringAfterLast('@', "").removePrefix("https://").removeSuffix("/")
+        if (!key.uppercase().startsWith("ARES-") || host.isEmpty()) {
+            AlertDialog.Builder(this).setMessage("Havoladagi kod noto'g'ri. Botda /ulash bilan yangisini oling.").setPositiveButton("Yopish", null).show()
+            return
+        }
+        val note = TextView(this).apply {
+            text = "Server: $host\n\nShu server telefoningizda siz ruxsat bergan ishlarni bajara oladi." + (if (Prefs.paired(this@MainActivity)) "\nHozirgi ulanish almashtiriladi." else "")
+            textSize = 15f
+            setPadding(dp(24), dp(12), dp(24), dp(4))
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("ARES'ga ulansinmi?").setView(note)
+            .setPositiveButton("Ulash", null).setNegativeButton("Yo'q", null).create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { pair(key, note) { dlg.dismiss() } }
+        }
+        dlg.show()
+    }
+
+    private fun pair(key: String, err: TextView, ok: () -> Unit = {}) {
         val at = key.lastIndexOf('@')
         if (!key.uppercase().startsWith("ARES-") || at < 6) {
             err.text = "Kalit «ARES-…@…» ko'rinishida bo'lishi kerak"
@@ -697,6 +724,7 @@ class MainActivity : Activity() {
             }
             main.post {
                 if (msg == null) {
+                    ok()
                     AresService.instance?.reconnect() ?: AresService.start(this)
                     askBasics()
                     render()

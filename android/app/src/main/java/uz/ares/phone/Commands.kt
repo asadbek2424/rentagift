@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 
 /** Server (ARES) buyruqlari. Har biri JSON qaytaradi yoki tushunarli xato tashlaydi. */
 object Commands {
-    fun run(c: Context, action: String, a: JSONObject): Any = when (action) {
+    fun run(c: Context, action: String, a: JSONObject): Any = Halt.check().let { when (action) {
         "info" -> info(c)
         "apps" -> apps(c, a.optString("query"))
         "open_app" -> openApp(c, a.getString("query"))
@@ -47,7 +47,7 @@ object Commands {
         "brightness" -> Device.brightness(c, a)
         "settings" -> Device.settings(c, a.optString("panel", "main"))
         else -> throw IllegalArgumentException("Noma'lum buyruq: $action")
-    }
+    } }
 
     private fun info(c: Context): JSONObject {
         val bm = c.getSystemService(android.os.BatteryManager::class.java)
@@ -90,6 +90,7 @@ object Commands {
         val app = all.firstOrNull { it.pkg.lowercase() == ql } ?: all.firstOrNull { it.label.lowercase() == ql }
             ?: all.firstOrNull { it.label.lowercase().startsWith(ql) } ?: all.firstOrNull { it.label.lowercase().contains(ql) || it.pkg.lowercase().contains(ql) }
             ?: throw IllegalArgumentException("«$q» ilovasi topilmadi")
+        if (Maxfiy.app(app.pkg, app.label)) throw SecurityException("«${app.label}» bank yoki parol ilovasi. Uni o'zingiz oching")
         val i = c.packageManager.getLaunchIntentForPackage(app.pkg) ?: throw IllegalStateException("${app.label} ochilmaydi")
         start(c, i)
         return afterOpen(JSONObject().put("opened", app.label).put("pkg", app.pkg))
@@ -118,6 +119,7 @@ object Commands {
     private fun afterOpen(o: JSONObject): JSONObject {
         val a = AresAccessibility.instance ?: return o.put("note", "Ekranni o'qish uchun Maxsus imkoniyatlarda ARES'ni yoqing")
         SystemClock.sleep(1800)
+        Halt.check()
         return try {
             o.put("screen", a.dump())
         } catch (e: Exception) {

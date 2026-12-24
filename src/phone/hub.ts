@@ -401,7 +401,7 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
     if (!r) {
       list.push(Date.now());
       audit("phone", "Telefon ulash rad etildi", { decision: "kalit noto'g'ri yoki eskirgan", detail: ip });
-      return json(res, 401, { error: "Kalit noto'g'ri yoki eskirgan. Telegram'da /telefon bilan yangisini oling." });
+      return json(res, 401, { error: "Kalit noto'g'ri yoki eskirgan. Botda /ulash bilan yangisini oling." });
     }
     audit("phone", "Yangi telefon kodi to'g'ri, egasining tasdig'i kutilyapti", { target: String(body?.name ?? ""), decision: "kutilyapti", detail: ip });
     onPaired?.(r.id, String(body?.name ?? "Telefon"), ip);
@@ -439,7 +439,7 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
         const dev = await byToken(String(m.token ?? ""));
         clearTimeout(authTimer);
         if (!dev) {
-          ws.send(JSON.stringify({ type: "auth_failed", error: "Telefon uzilgan yoki token noto'g'ri — /telefon bilan qayta ulang" }));
+          ws.send(JSON.stringify({ type: "auth_failed", error: "Telefon uzilgan yoki token noto'g'ri — botda /ulash bilan qayta ulang" }));
           return ws.close(4003, "revoked");
         }
         const info = typeof m.info === "object" && m.info ? m.info : {};

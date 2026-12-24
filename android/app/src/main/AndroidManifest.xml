@@ -46,6 +46,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Ulash havolasi (QR): ares://ulash?kod=… — ilova baribir tasdiq so'raydi -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ares" android:host="ulash" />
+            </intent-filter>
             <!-- «Yordamchi» sifatida chaqirish (ba'zi telefonlarda uy tugmasini bosib turish) -->
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />

@@ -266,7 +266,7 @@ object Overlay {
                     setOnClickListener { answer(v) }
                 }
                 row.addView(btn("Yo'q", Color.parseColor("#1b2336"), Color.WHITE, false))
-                row.addView(btn("Ha, yubor", Color.parseColor("#2f8bff"), Color.WHITE, true))
+                row.addView(btn("Ha, bajar", Color.parseColor("#2f8bff"), Color.WHITE, true))
                 box.addView(row)
                 box.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) answer(false); false }
                 val lp = WindowManager.LayoutParams(
@@ -291,6 +291,12 @@ object Overlay {
         }
         latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
         return ok
+    }
+
+    /** «To'xtat»: ochiq savol yopiladi, javob «Yo'q» */
+    fun dismissAsk() {
+        main.post { answer(false) }
+        main.postDelayed({ answer(false) }, 400) // shu lahzada ochilayotgani ham
     }
 
     private val askTimeout = Runnable { answer(false) }
