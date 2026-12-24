@@ -28,6 +28,7 @@ type Thought = { self?: { field: Field; value: string[]; why: string }[];
   mood: string;
   goals: { id?: number; title: string; why: string; status: "active" | "done" | "dropped"; progress: number }[];
   plan: PlanAction[];
+  questions?: string[];
 };
 
 const TZ = "Asia/Tashkent";
@@ -60,17 +61,22 @@ export async function migrateMind() {
       updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     );
   `);
+  await sql(`ALTER TABLE mind_journal ADD COLUMN IF NOT EXISTS questions JSONB NOT NULL DEFAULT '[]'`);
   await sql(`UPDATE mind_journal SET status='interrupted' WHERE status='running'`);
 }
 
+/** /sinov ishlari kun voqeasi emas; egasi (yoki sinov) to'xtatgan ish — xato emas */
+const REAL_TASK = `coalesce(ref,'') <> 'sinov' AND coalesce(flow_id,'') NOT IN (SELECT 'cmd:' || id FROM agent_tasks WHERE ref='sinov')
+  AND title !~* '(sinov laqabim|sinovdagi sevimli|sinov-[a-z0-9]{4,8}|sinov cheklovi)'`;
+const REAL_FAIL = `status='failed' AND coalesce(error,'') NOT ILIKE 'to_xtatildi%'`;
 /** Oxirgi 24 soatning REAL holati (hech narsa o'ylab topilmaydi) */
 async function gatherContext() {
   const q = async (s: string, p: unknown[] = []) => sql(s, p).catch(() => [] as any[]);
   const [tasks] = await q(
-    `SELECT count(*) FILTER (WHERE status='done')::int AS done, count(*) FILTER (WHERE status='failed')::int AS failed, count(*)::int AS total
-       FROM agent_tasks WHERE started_at > now() - interval '24 hours'`
+    `SELECT count(*) FILTER (WHERE status='done')::int AS done, count(*) FILTER (WHERE ${REAL_FAIL})::int AS failed, count(*)::int AS total
+       FROM agent_tasks WHERE started_at > now() - interval '24 hours' AND ${REAL_TASK}`
   );
-  const failed = await q(`SELECT agent_id, title, error FROM agent_tasks WHERE status='failed' AND started_at > now() - interval '24 hours' ORDER BY id DESC LIMIT 8`);
+  const failed = await q(`SELECT agent_id, title, error FROM agent_tasks WHERE ${REAL_FAIL} AND started_at > now() - interval '24 hours' AND ${REAL_TASK} ORDER BY id DESC LIMIT 8`);
   const errors = await q(`SELECT source, left(message, 160) AS message, count(*)::int AS n FROM error_log WHERE created_at > now() - interval '24 hours' GROUP BY 1,2 ORDER BY n DESC LIMIT 8`);
   const [msgs] = await q(
     `SELECT count(*) FILTER (WHERE direction='in')::int AS received, count(*) FILTER (WHERE direction='ai')::int AS replied, count(DISTINCT chat_id) FILTER (WHERE direction='in')::int AS people
@@ -87,7 +93,7 @@ async function gatherContext() {
   const studio = await q(`SELECT name, status, left(coalesce(error,''), 120) AS error FROM studio_videos WHERE updated_at > now() - interval '48 hours' ORDER BY updated_at DESC LIMIT 6`);
   const decisions = await q(`SELECT category, title, left(content, 200) AS content FROM memory WHERE category IN ('decision','project','task','instruction') ORDER BY updated_at DESC LIMIT 12`);
   const goals = await q(`SELECT id, title, why, progress FROM mind_goals WHERE status='active' ORDER BY id`);
-  const journal = await q(`SELECT at, summary, status, left(coalesce(result,''), 300) AS result FROM mind_journal ORDER BY id DESC LIMIT 3`);
+  const journal = await q(`SELECT at, summary, questions, status, left(coalesce(result,''), 300) AS result FROM mind_journal ORDER BY id DESC LIMIT 3`);
   const [graph] = await q(
     `SELECT (SELECT count(*)::int FROM graph_nodes WHERE gone_at IS NULL) AS nodes, (SELECT count(*)::int FROM graph_edges) AS edges,
             (SELECT count(*)::int FROM graph_nodes WHERE born_at > now() - interval '24 hours') AS new_nodes`
@@ -121,6 +127,10 @@ Vazifang:
    action (aniq topshiriq — agent nima qiladi), why (nega), kind:
    safe — ichki ish (xotira, eslatma, hisobot, tahlil); message — kimgadir xabar yozish; code — ARES kodini yaxshilash (faqat PR orqali); other.
    Muammo bo'lmasa, plan bo'sh bo'lishi mumkin — keraksiz ish o'ylab topma.
+   Egasiga savol, eslatma yoki ro'yxat yuborish — plan EMAS: questions ga yoz.
+6) questions — egasining qarorini kutayotgan ishlar bo'yicha unga savollar (0-5 ta). Ular shu xabarning o'zida egasiga ko'rinadi. Har biri 1 gap, o'zi tushunarli: kim, nima haqida, qanday javob kerak.
+   Faqat ma'lumotda bor ish bo'yicha. Kecha so'ralgan savol hali ochiq bo'lsa — qisqa qayta so'ra.
+   Eslatma: «sleep 45» ishlari va sinov laqabi — /sinov tekshiruvi, u ataylab to'xtatiladi. Bu xato ham, dars ham emas: xulosa chiqarma, tilga olma.
    "code" qadamini faqat selfImprovement=true bo'lsa va real takrorlanuvchi xato/kamchilik ko'rinsa taklif qil.`;
 
 const SCHEMA = {
@@ -135,6 +145,7 @@ const SCHEMA = {
       description: "O'zlikni (self.json) tajribaga qarab yangilash taklifi. Faqat aniq sabab bo'lsa, odatda bo'sh. value — maydonning TO'LIQ yangi qiymati",
       items: { type: "object", properties: { field: { type: "string", enum: ["qadriyatlar", "qobiliyatlar", "cheklovlar", "maqsad"] }, value: { type: "array", items: { type: "string" } }, why: { type: "string" } }, required: ["field", "value", "why"] },
     },
+    questions: { type: "array", maxItems: 5, items: { type: "string" }, description: "Egasining qarori kerak bo'lgan savollar" },
     goals: {
       type: "array",
       maxItems: 6,
@@ -154,7 +165,7 @@ const SCHEMA = {
       },
     },
   },
-  required: ["summary", "insights", "mood", "goals", "plan"],
+  required: ["summary", "insights", "mood", "goals", "plan", "questions"],
 };
 
 export type MindDeps = {
@@ -188,14 +199,15 @@ export async function think(trigger: "morning" | "evening" | "manual"): Promise<
     const ctx = await gatherContext();
     const t = await askMind<Thought>(SYSTEM, `Hozir: ${new Date().toLocaleString("uz-UZ", { timeZone: TZ })} (${trigger}).\n${MODE[trigger]}\n\nO'ZLIK: ${JSON.stringify(readSelf())}\n\nREAL ma'lumot:\n${JSON.stringify(ctx, null, 1).slice(0, 24000)}`, SCHEMA);
     if (trigger === "evening") t.summary = fiveSentences(t.summary);
+    t.questions = (t.questions ?? []).map((x) => x.replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean).slice(0, 5);
     // TASHABBUS: xavfsiz (faqat ichki) qadamlar darhol bajariladi, qolgani ruxsat kutadi
     const plan = (trigger === "evening" ? [] : (t.plan ?? [])).filter((p) => p.action?.trim()).slice(0, 5).map((p) => ({ ...p, auto: isSafe(p) }));
     const wait = plan.filter((p) => !p.auto);
     const auto = plan.filter((p) => p.auto);
     for (const s of (t.self ?? []).slice(0, 2)) if ((FIELDS as readonly string[]).includes(s.field) && s.value?.length) await propose(s.field, s.field === "ism" || s.field === "maqsad" ? s.value[0] : s.value, s.why).catch((e) => console.warn("o'zlik taklifi:", e?.message));
     const [j] = await sql(
-      `INSERT INTO mind_journal (trigger, summary, insights, mood, plan, status, context) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [trigger, t.summary, JSON.stringify(t.insights ?? []), t.mood ?? null, JSON.stringify(plan), wait.length ? "proposed" : auto.length ? "running" : "noplan", JSON.stringify(ctx)]
+      `INSERT INTO mind_journal (trigger, summary, insights, mood, plan, status, context, questions) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [trigger, t.summary, JSON.stringify(t.insights ?? []), t.mood ?? null, JSON.stringify(plan), wait.length ? "proposed" : auto.length ? "running" : "noplan", JSON.stringify(ctx), JSON.stringify(t.questions)]
     );
     // Maqsadlar
     for (const g of t.goals ?? []) {
@@ -232,7 +244,8 @@ async function sendProposal(id: number, t: Thought, plan: PlanAction[], trigger:
   if (!deps) return;
   let text =
     `${trigger === "evening" ? "🌙 <b>Bugungi kundaligim</b>" : trigger === "morning" ? "☀️ <b>Bugungi rejam</b>" : "🧠 <b>Tahlil</b>"}\n\n${esc(t.summary)}\n` +
-    (t.insights?.length ? `\n<b>Xulosalarim:</b>\n${t.insights.map((x) => `• ${esc(x)}`).join("\n")}\n` : "");
+    (t.insights?.length ? `\n<b>Xulosalarim:</b>\n${t.insights.map((x) => `• ${esc(x)}`).join("\n")}\n` : "") +
+    (t.questions?.length ? `\n<b>Sizdan javob kerak:</b>\n${t.questions.map((x, i) => `${i + 1}. ${esc(x)}`).join("\n")}\n<i>Raqami bilan yozing, masalan: «1 — ha».</i>\n` : "");
   if (!plan.length) {
     if (trigger !== "evening") text += "\nHozir qo'shimcha ish kerak emas.";
     await deps.bot.api.sendMessage(deps.ownerId, text.slice(0, 4000), { parse_mode: "HTML" }).catch(() => {});
