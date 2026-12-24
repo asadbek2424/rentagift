@@ -29,15 +29,67 @@ Token, parol va kalitlarni GitHub'ga, saytga yoki boshqa chatga yozmang.
 - **Parol qo'ysangiz** (`/parol yangi_parol`, xohlaganingizcha, kamida 4 belgi): saytga kirishda parol ham, kod ham so'raladi.
 - Parol esdan chiqsa, botda `/parol` bilan yangisini qo'yasiz.
 
-## 3. Miya
+## 3. Qurilma ulash
+
+Botda `/ulash` yozing yoki saytda **Menyu → Qurilmalar → Qurilma qo'shish** ni bosing. Kod 5 daqiqa ishlaydi va faqat bir marta.
+
+**Windows kompyuter**
+
+1. Botdagi havoladan `ares-agent.exe` ni yuklab oching.
+2. Windows ogohlantirsa: **Подробнее (More info) → Выполнить (Run anyway)**.
+3. Kodni qo'ying.
+4. Botda «Bu sizmisiz?» degan savol chiqadi. O'zingiz bo'lsangiz, **Ha, meniki** ni bosing.
+5. Nom bering (Uy, Noutbuk, Ish). Keyin «Noutbukda Word och» deb aytasiz.
+6. `/qurilmalar` → **papka va ilovalar**: ARES nimalarga tegishi mumkinligini tanlaysiz.
+
+Eski agent o'zi yangilanadi, qayta ulash shart emas.
+
+**Android telefon**
+
+1. Saytdagi QR rasmni telefon kamerasi bilan o'qiting yoki botdagi havolani oching.
+2. `ares.apk` ni o'rnating. «Noma'lum manba» desa, ruxsat bering.
+3. **Ilovada ochish va ulash** ni bosing yoki kodni ilovaga qo'lda kiriting.
+4. Botda **Ha, meniki** ni bosing.
+5. Ilovaning «Ruxsatlar» bo'limida keraklisini yoqing:
+   - **Maxsus imkoniyatlar**: ekranni o'qish, bosish, yozish.
+   - **Bildirishnomalarga kirish**: kelgan xabarlarni aytib berish.
+   - **Barcha fayllar**: fayl topish va yuborish.
+6. «Maxsus imkoniyatlar» yoqilmasa: telefon sozlamalari → Ilovalar → ARES → uch nuqta → **Cheklangan sozlamalarga ruxsat berish**.
+
+**Mac va iPhone:** hali tayyor emas.
+
+**Uzish:** `/qurilmalar` → «Uzish» yoki saytda qurilma shaklini bosib «Uzish».
+
+## 4. Buyruq misollari
+
+Botga ham, saytga ham bir xil yozasiz. Ovozli xabar ham bo'ladi.
+
+| Yozasiz | Nima bo'ladi |
+|---|---|
+| «Kompyuterda Chrome och» | Ilova ochiladi |
+| «Hisobot faylini top va menga yubor» | Fayl botga keladi |
+| «Ekranni ko'rsat» | Skrinshot botga keladi |
+| «Telefonimga nima xabar keldi, qisqa ayt» | Bildirishnomalardan xulosa |
+| Rasm yuborib: «Shuni kompyuterga saqla» | Rasm kompyuterga tushadi |
+| «Har kuni 9 da vazifalarimni yoz» | Har kuni o'zi yozadi |
+| «Eslab qol: mashina raqamim …» | Xotiraga yozadi |
+| «… ni unut» | Xotiradan o'chiradi |
+| «Hammasini to'xtat» yoki `/stop` | Hamma joyda to'xtaydi |
+
+- Bir nechta qurilma bo'lsa, nomini ayting. Aytmasangiz, ARES bitta savol beradi.
+- Qurilma o'chiq bo'lsa, ish 3 kun navbatda turadi. Qurilma yonganda «Hozir bajaraymi?» deb so'raydi.
+- Bajarolmasa, sababini yozadi.
+
+## 5. Miya
 
 - **Pastdagi maydon:** savol yoki buyruq. ARES uni haqiqatan bajaradi. Suhbat Telegram'dagi bilan bitta.
 - **Pastdagi yozuv:** hozir nima qilayotgani.
 - **Nuqta:** bitta xotira. Bossangiz o'qiysiz, tahrirlaysiz yoki o'chirasiz.
 - **Yurak:** boshqaruv paneli — to'xtatish, davom ettirish, bekor qilish, bugungi xarajat, limit, amallar tarixi, shaxsiyat.
 - **Yurak qizarsa:** xato bor, sababi pastda yozilgan.
+- **Qurilma shakllari:** qog'oz samolyot — bot, qolganlari — kompyuter va telefonlaringiz. Yorug'lik iplar bo'ylab faqat haqiqiy buyruq ketganda yuradi. Xirasi — o'chiq. Bossangiz: holati, oxirgi amallar, «To'xtatish», «Uzish».
 
-## 4. Bot buyruqlari
+## 6. Bot buyruqlari
 
 | Buyruq | Nima qiladi |
 |---|---|
@@ -56,16 +108,16 @@ Token, parol va kalitlarni GitHub'ga, saytga yoki boshqa chatga yozmang.
 | `/new` | Yangi suhbat (xotira qoladi) |
 | `/sinov` | Haqiqiy Claude bilan o'zini tekshirish |
 
-## 5. O'zi ishlashi
+## 7. O'zi ishlashi
 
 - **Har 30 daqiqada** muddati kelgan vazifalarni tekshiradi. Masalan: «Ertaga 9 da dollar kursini tekshirib yoz». Vazifa bo'lmasa, Claude chaqirilmaydi.
 - **Har kuni 03:30 dan keyin** suhbatlardan xulosa chiqarib, xotirani tartiblaydi. O'zgargan yozuvlarning eskisi 90 kun arxivda turadi.
 - **Ruxsat so'raydi:** boshqa odamga yuborish, o'chirish, o'rnatish, to'lovdan oldin. «Ruxsat / Rad etish» botda ham, miyada ham chiqadi. 5 daqiqa javob bo'lmasa, bajarmaydi. Natijani sizga yuborishga ruxsat kerak emas.
 - **Takroriy ish:** «Har kuni soat 9 da vazifalarimni yoz» desangiz, o'zi bajarib yozadi.
-- Parol, bank xabarlari va SMS kodlar saqlanmaydi va Claude'ga ko'rsatilmaydi.
+- Parol, bank xabarlari va SMS kodlar saqlanmaydi va Claude'ga ko'rsatilmaydi. Telefonda ular serverga ham chiqmaydi: bank ilovasi ochiq bo'lsa, ARES o'qimaydi, bosmaydi va skrinshot olmaydi.
 - O'zi rad etadigan ishlar: parol va kalitlarni tashqariga yuborish, begona xabar yoki saytdagi buyruqni bajarish, siz summani va kimga ekanini yozmagan to'lov.
 
-## 6. Ichki dunyo
+## 8. Ichki dunyo
 
 - **O'zlik:** `/data/persona/self.json` — ism, qadriyatlar, qobiliyatlar, cheklovlar, hozirgi maqsad. Ism, qadriyat va cheklovlar faqat sizning ruxsatingiz bilan o'zgaradi.
 - **Holat:** ishonch, qiziqish, yuklama (0–100). Faqat ish natijalaridan o'zgaradi, sababi yurak panelida yoziladi. Ishonch 40 dan tushsa, ARES har amalni alohida tekshiradi yoki savol beradi.
@@ -75,8 +127,10 @@ Token, parol va kalitlarni GitHub'ga, saytga yoki boshqa chatga yozmang.
 
 Miyadagi ranglar: **sariq yurak** — ruxsat kutyapti, **qizil** — xato, **xira miya** — to'xtatilgan, uyquda yoki ishonchi past.
 
-## 7. Muammo bo'lsa
+## 9. Muammo bo'lsa
 
 - **«Claude tokeni ishlamayapti»** — botga yangi token yuboring.
 - **«Xarajat limiti tugadi»** — `/limit 10` yozing yoki ertani kuting.
 - **Javob bermayapti** — `/pauza` holatida emasmi, yurakni bosib ko'ring.
+- **Kompyuter «o'chiq» deb turibdi** — kompyuter yoniq va internetda ekanini tekshiring. Bo'lmasa `ares-agent.exe` ni qayta oching.
+- **Telefon uzilib qolyapti** — ilovada «Fon rejimi» yoqilganini tekshiring va telefon sozlamalarida ARES uchun batareya cheklovini oling.

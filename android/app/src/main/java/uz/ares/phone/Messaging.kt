@@ -175,6 +175,7 @@ object Messaging {
         // matn (WhatsApp/SMS'da oldindan qo'yilgan bo'lishi mumkin)
         val cur = input.text?.toString()?.trim() ?: ""
         if (cur != text) {
+            Halt.check()
             input.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             val b = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
             if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) throw IllegalStateException("Matnni yozib bo'lmadi")
@@ -191,6 +192,7 @@ object Messaging {
         if (!ok) return JSONObject().put("sent", false).put("cancelled", true).put("note", "Egasi rad etdi — matn chat maydonida qoldi, yuborilmadi")
 
         val btn = findSend(acc, chatPkg) ?: return JSONObject().put("sent", false).put("error", "«Yuborish» tugmasi topilmadi — matn yozib qo'yildi, egasi o'zi bossin").put("screen", acc.dump())
+        Halt.check() // «To'xtat» bosilgan bo'lsa, yuborilmaydi
         val clicked = btn.performAction(AccessibilityNodeInfo.ACTION_CLICK) || acc.gestureTap(btn, false)
         if (!clicked) throw IllegalStateException("Yuborish tugmasini bosib bo'lmadi")
         SystemClock.sleep(1200)
@@ -202,6 +204,7 @@ object Messaging {
     }
 
     private fun confirm(c: Context, title: String, body: String): Boolean {
+        Halt.check()
         val latch = CountDownLatch(1)
         val res = booleanArrayOf(false)
         if (Overlay.confirm(title, body) { v -> res[0] = v; latch.countDown() }) {
@@ -219,6 +222,7 @@ object Messaging {
                 editable(root)?.let { return it }
             }
             SystemClock.sleep(300)
+            Halt.check()
         }
         return null
     }
@@ -245,6 +249,7 @@ object Messaging {
             }.maxByOrNull { val r = Rect(); it.getBoundsInScreen(r); r.right + r.bottom }
             if (best != null) return best
             SystemClock.sleep(300)
+            Halt.check()
         }
         return null
     }

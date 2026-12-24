@@ -39,6 +39,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     private val main = Handler(Looper.getMainLooper())
     private val pool = Executors.newFixedThreadPool(3)
     private val http = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val running = ArrayList<java.util.concurrent.Future<*>>()
     private var ws: WebSocket? = null
     private var connected = false
     private var retryMs = 2000L
@@ -154,6 +155,12 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 }
             }
 
+            // server yopdi (masalan «Uzish» bosildi): javob yopilishini kutmasdan darhol bilamiz
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                dropped(webSocket, code)
+            }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket, code)
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dropped(webSocket, 0)
         })
@@ -161,9 +168,10 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     private fun dropped(w: WebSocket, code: Int) {
         if (w !== ws) return
+        ws = null
         connected = false
         if (code == 4003) {
-            setStatus("Bu telefon ARES'dan uzilgan — Telegram'da /telefon bilan qayta ulang")
+            setStatus("Bu telefon ARES'dan uzilgan — botda /ulash bilan qayta ulang")
             return
         }
         setStatus("Aloqa yo'q — qayta ulanmoqda…")
@@ -205,14 +213,20 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 val id = m.getString("id")
                 val action = m.getString("action")
                 val args = m.optJSONObject("args") ?: JSONObject()
-                pool.execute {
+                val f = pool.submit {
                     val res = JSONObject().put("type", "result").put("id", id)
                     try {
                         res.put("ok", true).put("data", Commands.run(this, action, args))
+                    } catch (e: InterruptedException) {
+                        res.put("ok", false).put("error", Halt.MSG)
                     } catch (e: Exception) {
-                        res.put("ok", false).put("error", e.message ?: e.javaClass.simpleName)
+                        res.put("ok", false).put("error", if (Thread.currentThread().isInterrupted) Halt.MSG else e.message ?: e.javaClass.simpleName)
                     }
                     w.send(res.toString())
+                }
+                synchronized(running) {
+                    running.removeAll { it.isDone }
+                    running.add(f)
                 }
             }
             "status" -> Overlay.status(this, m.optString("text"))
@@ -270,6 +284,28 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                             .setStyle(Notification.BigTextStyle().bigText(t)).setAutoCancel(true).build()
                     )
                 } catch (_: SecurityException) {
+                }
+            }
+            // server tasdiq kutyapti: «Bu sizmisiz?»
+            "wait" -> setStatus(m.optString("text", "Botda «Ha, meniki» ni bosing"))
+            // /stop: bajarilayotgan amal, ochiq savol va ovoz to'xtaydi (serverga qaytarib yuborilmaydi)
+            "cancel" -> {
+                synchronized(running) {
+                    running.forEach { it.cancel(true) }
+                    running.clear()
+                }
+                Overlay.dismissAsk()
+                ConfirmActivity.dismiss()
+                main.post {
+                    tts?.stop()
+                    pendingVoice = null
+                    stopVoice()
+                    followCount = 0
+                    if (busy) {
+                        busy = false
+                        Overlay.remove()
+                    }
+                    MainActivity.refresh()
                 }
             }
             "ping" -> {}

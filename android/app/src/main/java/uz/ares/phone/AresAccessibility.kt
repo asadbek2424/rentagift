@@ -56,24 +56,34 @@ class AresAccessibility : AccessibilityService() {
     // ------------------------------------------------------------ ekranni matnga aylantirish
     private val refs = ArrayList<AccessibilityNodeInfo>()
 
+    /** Ochiq ilova bank/to'lov/parol ilovasi bo'lsa — to'xtaymiz. Har bir o'qish va bosishdan oldin chaqiriladi. */
+    private fun open(): AccessibilityNodeInfo {
+        Halt.check()
+        val root = rootInActiveWindow ?: throw IllegalStateException("Ekran o'qilmadi (ekran qulflangan bo'lishi mumkin)")
+        val pkg = root.packageName?.toString() ?: ""
+        val name = appName(pkg)
+        if (Maxfiy.app(pkg, name)) throw SecurityException("«$name» bank yoki parol ilovasi. ARES uni o'qimaydi va bosmaydi")
+        return root
+    }
+
     @Synchronized
     fun dump(): JSONObject {
         refs.clear()
-        val root = rootInActiveWindow ?: throw IllegalStateException("Ekran o'qilmadi (ekran qulflangan bo'lishi mumkin)")
-        val sb = StringBuilder()
-        walk(root, 0, sb)
+        val root = open()
+        val rows = ArrayList<Pair<String, String>>() // (chekinish va turi, yozuv)
+        walk(root, 0, rows)
         val pkg = root.packageName?.toString() ?: ""
-        val app = try {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-        } catch (e: Exception) {
-            pkg
-        }
+        val app = appName(pkg)
+        val hide = Maxfiy.hide(rows.map { it.second }, Maxfiy.messages(this, pkg))
+        val sb = StringBuilder()
+        rows.forEachIndexed { i, r -> sb.append(r.first).append(if (i in hide) Maxfiy.HIDDEN else r.second).append('\n') }
         var text = sb.toString()
         if (text.length > 14_000) text = text.take(14_000) + "\n… (qisqartirildi — phone_scroll bilan davomini ko'ring)"
         return JSONObject().put("app", app).put("pkg", pkg).put("text", text.ifBlank { "(ekranda o'qiladigan matn yo'q)" })
     }
 
-    private fun walk(n: AccessibilityNodeInfo, depth: Int, sb: StringBuilder) {
+    private fun walk(n: AccessibilityNodeInfo, depth: Int, rows: ArrayList<Pair<String, String>>) {
+        val sb = StringBuilder()
         if (!n.isVisibleToUser) return
         if (depth > 40 || refs.size > 400) return
         val label = when {
@@ -95,15 +105,15 @@ class AresAccessibility : AccessibilityService() {
                 sb.append("  ".repeat(depth.coerceAtMost(8))).append('[').append(refs.size - 1).append("] ")
             } else sb.append("  ".repeat(depth.coerceAtMost(8)))
             if (kind.isNotEmpty()) sb.append('(').append(kind).append(") ")
-            sb.append(label.ifEmpty { n.viewIdResourceName?.substringAfter('/') ?: "" }).append('\n')
+            rows.add(sb.toString() to label.ifEmpty { n.viewIdResourceName?.substringAfter('/') ?: "" })
         }
-        for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1, sb) }
+        for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1, rows) }
     }
 
     @Synchronized
     private fun node(ref: Int?, text: String?): AccessibilityNodeInfo {
+        val root = open()
         if (ref != null) return refs.getOrNull(ref) ?: throw IllegalArgumentException("[$ref] topilmadi — avval phone_screen chaqiring")
-        val root = rootInActiveWindow ?: throw IllegalStateException("Ekran o'qilmadi")
         val found = root.findAccessibilityNodeInfosByText(text ?: "").filter { it.isVisibleToUser }
         return found.firstOrNull { clickableOf(it) != null } ?: found.firstOrNull() ?: throw IllegalArgumentException("«$text» ekranda topilmadi")
     }
@@ -137,13 +147,14 @@ class AresAccessibility : AccessibilityService() {
             val ok = ConfirmActivity.ask(this, "ARES «${label.take(60)}» tugmasini bosmoqchi", "Ilova: ${appName(pkg)}\n\nRuxsat berasizmi?")
             if (!ok) throw SecurityException("Egasi rad etdi — bosilmadi")
         }
+        Halt.check()
         val done = target.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK) || gestureTap(target, long)
         if (!done) throw IllegalStateException("Bosib bo'lmadi")
         return settle()
     }
 
     fun type(ref: Int?, text: String): JSONObject {
-        val n = if (ref != null) node(ref, null) else rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: throw IllegalArgumentException("Fokusdagi maydon yo'q — ref bering")
+        val n = if (ref != null) node(ref, null) else open().findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: throw IllegalArgumentException("Fokusdagi maydon yo'q — ref bering")
         if (n.isPassword) throw SecurityException("Parol maydoniga ARES yozmaydi")
         if (!n.isEditable) throw IllegalArgumentException("Bu matn maydoni emas")
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -153,7 +164,7 @@ class AresAccessibility : AccessibilityService() {
     }
 
     fun scroll(dir: String): JSONObject {
-        val root = rootInActiveWindow ?: throw IllegalStateException("Ekran o'qilmadi")
+        val root = open()
         val s = findScrollable(root)
         val act = if (dir == "up") AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         if (s == null || !s.performAction(act)) swipe(dir)
@@ -167,6 +178,7 @@ class AresAccessibility : AccessibilityService() {
     }
 
     fun nav(key: String): JSONObject {
+        Halt.check()
         val a = when (key) {
             "back" -> GLOBAL_ACTION_BACK
             "home" -> GLOBAL_ACTION_HOME
@@ -175,11 +187,16 @@ class AresAccessibility : AccessibilityService() {
             else -> throw IllegalArgumentException("Noma'lum tugma: $key")
         }
         performGlobalAction(a)
-        return settle(900)
+        return try {
+            settle(900)
+        } catch (e: SecurityException) {
+            JSONObject().put("ok", true).put("note", e.message)
+        }
     }
 
     /** Ilovani ochish — maxsus imkoniyat xizmati fondan ilova ochishi mumkin */
     fun launch(i: Intent) {
+        Halt.check()
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(i)
     }
@@ -228,6 +245,8 @@ class AresAccessibility : AccessibilityService() {
 
     fun screenshot(): JSONObject {
         if (Build.VERSION.SDK_INT < 30) throw UnsupportedOperationException("Skrinshot Android 11+ da ishlaydi")
+        // rasmdagi kodni yashirib bo'lmaydi — ekranda kod yoki karta ko'rinsa, rasm olinmaydi
+        if (dump().optString("text").contains(Maxfiy.HIDDEN)) throw SecurityException("Ekranda kod yoki karta raqami bor. Skrinshot olinmadi")
         val latch = CountDownLatch(1)
         var out: JSONObject? = null
         var err: String? = null
@@ -264,7 +283,7 @@ class AresAccessibility : AccessibilityService() {
         @Volatile var instance: AresAccessibility? = null
 
         /** Bularni bosish xabar/pul/post yuboradi — har safar egasidan so'raladi */
-        private val SEND = Regex("send|post|publish|submit|share|pay|buy|order|confirm|transfer|reply|tweet|yubor|jo'nat|jonat|tasdiq|to'la|tola|sotib|ulash|joyla|e'lon|отправ|опубликов|подтверд|оплат|купить|заказ|перевест|поделит|ответ")
+        private val SEND = Regex("send|post|publish|submit|share|pay|buy|order|confirm|transfer|reply|tweet|yubor|jo'nat|jonat|delete|remove|erase|uninstall|install|o'chir|ochir|o'rnat|удал|стереть|установ|tasdiq|to'la|tola|sotib|ulash|joyla|e'lon|отправ|опубликов|подтверд|оплат|купить|заказ|перевест|поделит|ответ")
 
         fun need(): AresAccessibility = instance ?: throw IllegalStateException("«Maxsus imkoniyatlar»da ARES yoqilmagan — ilovani ochib yoqing")
     }
