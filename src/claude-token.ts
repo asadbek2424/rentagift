@@ -13,6 +13,7 @@ import { kvGet, kvSet } from "./db.js";
 import { agentEnv } from "./security.js";
 import { open, seal } from "./security/secretbox.js";
 import { audit } from "./security/audit.js";
+import { clearFault } from "./life/control.js";
 import { refreshAuth } from "./jarvis/brain.js";
 import { quietly } from "./chat/context.js";
 
@@ -32,6 +33,7 @@ function use(token: string, at: number) {
   if (token) process.env[ENV] = token;
   else delete process.env[ENV];
   changedAt = at;
+  clearFault();
   refreshAuth();
 }
 

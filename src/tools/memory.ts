@@ -1,6 +1,8 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
+import { recallFor } from "../life/recall.js";
+import { profileSet } from "../life/persona.js";
 import { bus } from "../events.js";
 import { forgetNode, observeMemory } from "../neural/graph.js";
 
@@ -66,6 +68,11 @@ export const memoryServer = createSdkMcpServer({
         limit: z.number().int().min(1).max(50).optional(),
       },
       async ({ query, category, limit }) => {
+        // ma'nosi bo'yicha: savolga so'zma-so'z mos kelmasa ham topiladi
+        if (query.trim() && !category) {
+          const m = (await recallFor(query).catch(() => [])).filter((h) => h.id.startsWith("memory:")).slice(0, limit ?? 10);
+          if (m.length) return text(m.map((h) => `[${h.id.slice(7)}] ${h.title}\n${h.text}`).join("\n\n"));
+        }
         const words = query.toLowerCase().split(/\s+/).filter(Boolean).map((w) => `%${w}%`);
         const rows = await sql(
           `SELECT id, category, title, left(content, 400) AS content,
@@ -90,6 +97,15 @@ export const memoryServer = createSdkMcpServer({
       return text(r.length ? JSON.stringify(r[0], null, 2) : "Topilmadi.");
     }),
 
+    tool(
+      "profile_update",
+      "Egasi haqidagi doimiy ma'lumotni (ismi, shahri, ishi, oilasi, afzalligi) profil fayliga yozish yoki o'zgartirish. value bo'sh — o'chirish. Faqat egasi o'zi aytgan narsa.",
+      { key: z.string().min(1).max(60), value: z.string().max(300).default("") },
+      async ({ key, value }) => {
+        await profileSet(key, value || null);
+        return text(value ? `Profilga yozildi: ${key} — ${value}` : `Profildan o'chirildi: ${key}`);
+      }
+    ),
     tool(
       "memory_delete",
       "Xotiradan yozuvni o'chirish (faqat foydalanuvchi so'rasa).",

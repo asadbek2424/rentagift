@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { recordUsage, type UsageSource } from "../usage.js";
+import { assertBudget } from "../life/control.js";
 import { ARES_STYLE, NO_INTRO_RULE } from "./style.js";
 import { attachmentsPrompt, type Attachment } from "./files.js";
 
@@ -199,6 +200,7 @@ export async function decide(o: DecideOpts): Promise<Decision> {
 }
 
 async function viaApi<T>(system: string, user: string, schema: object, source: UsageSource, images: ImageBlock[] = [], model = API_MODEL, maxTokens = 1200): Promise<T> {
+  await assertBudget();
   const res = await client!.messages.create({
     model,
     max_tokens: maxTokens,
@@ -215,6 +217,7 @@ async function viaApi<T>(system: string, user: string, schema: object, source: U
 
 /** Pro obuna orqali (Agent SDK). Hech qanday tool yo'q — faqat matn tahlili. */
 async function viaSubscription<T>(system: string, user: string, schema: object, source: UsageSource, images: ImageBlock[] = [], model = DRAFT_MODEL): Promise<T> {
+  await assertBudget();
   const env: Record<string, string | undefined> = { ...process.env, ANTHROPIC_API_KEY: undefined };
   let out: T | null = null;
   let error = "";

@@ -30,7 +30,12 @@ import { migrateChat, registerChat } from "./chat/chat.js";
 import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
 import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
-import { registerMiyaApi } from "./mind/miya.js";
+import { registerMiyaApi } from "./life/miya.js";
+import { initPersona } from "./life/persona.js";
+import { budget, initControl, onBudgetNotice, setLimit } from "./life/control.js";
+import { migrateLife, startLife } from "./life/heartbeat.js";
+import { runSinov, sinovAfterRestart } from "./life/sinov.js";
+import { toolLabel } from "./life/labels.js";
 import { migrateMind, registerMindApi, startMind } from "./mind/mind.js";
 import { migrateSocial, registerSocial } from "./tools/social.js";
 import { startOpsMonitor } from "./tools/ops.js";
@@ -111,6 +116,9 @@ await migrateChat();
 await migrateMemoryEngine();
 await migrateAudit();
 await migrateMind();
+await migrateLife();
+await initPersona(); // shaxsiyat: DATA_DIR/persona/ARES.md, EGASI.md
+await initControl(); // pauza, kunlik limit
 await migrateSocial();
 await migrateGithub();
 await migrateDevChannel();
@@ -141,7 +149,7 @@ startHealth(bot);
 startOpsMonitor(bot, OWNER_ID); // Monitor/Ops AI: xizmat ishdan chiqsa, xatolar ko'paysa, xarajat oshsa — ogohlantirish
 registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
 registerLegalPages(); // /privacy va /terms — Google OAuth uchun ochiq sahifalar
-registerMiyaApi(); // 3D MIYA: /miya/index.html
+registerMiyaApi(core, bot, OWNER_ID); // 3D MIYA: /miya/index.html
 registerMindApi(); // ARES ONG: kundalik, maqsadlar, reja
 // ARES ONG: kuniga belgilangan vaqtda o'zi fikrlaydi; rejaga BITTA ruxsat — Core butun rejani qayta so'ramasdan bajaradi
 startMind({
@@ -305,6 +313,27 @@ bot.command("dashboard", async (ctx) => {
 
 });
 
+// BOSHQARUV: /pauza, /davom, /limit, /sinov
+bot.command("pauza", async (ctx) => {
+  const had = await core.pause();
+  await quietly(() => ctx.reply(`⏸ To'xtadim.${had ? " Boshlangan ish esimda, davom ettirsam bo'ladi." : ""} Yangi buyruqlar navbatda kutadi.\nDavom ettirish: /davom · Butunlay bekor qilish: /stop`));
+});
+bot.command("davom", async (ctx) => {
+  const had = await core.resume();
+  await quietly(() => ctx.reply(had ? "▶️ To'xtagan ishni davom ettiryapman." : "▶️ Davom etyapman."));
+});
+bot.command("limit", async (ctx) => {
+  const v = Number(ctx.match.trim().replace(",", ".").replace("$", ""));
+  if (ctx.match.trim() && Number.isFinite(v) && v >= 0) await setLimit(v);
+  const b = await budget();
+  await quietly(() => ctx.reply(`💵 Bugun: ${b.spent.toFixed(2)} $ / ${b.limit ? `${b.limit} $` : "limitsiz"}\n(Obunada bu haqiqiy pul emas, taxminiy sarf.)\n\nO'zgartirish: /limit 10 · Limitsiz: /limit 0`));
+});
+bot.command("sinov", async (ctx) => {
+  if (ctx.chat.type !== "private") return;
+  await quietly(() => ctx.reply("🧪 Haqiqiy Claude bilan 5 ta sinov boshlandi. 3–5 daqiqa ketadi, tugagach natijasini yozaman. Miyani ochib tursangiz, jonli ko'rasiz."));
+  void runSinov(core, OWNER_ID, WORKSPACE, (t) => quietly(() => bot.api.sendMessage(OWNER_ID, t))).catch((e) => console.error("sinov:", e));
+});
+
 bot.command("miya", async (ctx) => {
   if (ctx.chat.type !== "private") return;
   const url = dashboardUrl(await createLoginLink());
@@ -462,12 +491,6 @@ const AGENT_NAMES: Record<string, string> = {
   security: "🛡 Security AI",
 };
 
-/** Jonli holat uchun tool nomi → oddiy so'z */
-const toolLabel = (n: string) =>
-  /^Web(Search)/.test(n) ? "🔍 Internetdan qidiryapman" : n === "WebFetch" ? "🌐 Sahifani o'qiyapman" : n === "Bash" ? "🖥 Buyruq bajaryapman" : /^(Write|Edit|NotebookEdit)$/.test(n) ? "✏️ Fayl yozyapman"
-  : /^(Read|Glob|Grep)$/.test(n) ? "📖 Fayllarni o'qiyapman" : /^browser_|^site_|^doc_|^table_/.test(n) ? "🌐 Brauzerda ishlayapman" : /^phone_/.test(n) ? "📱 Telefonda ishlayapman" : /^(pc_|telegram_)/.test(n) ? "💻 Kompyuter/Telegram bilan ishlayapman"
-  : /^image_/.test(n) ? "🖼 Rasm qidiryapman" : /^media_/.test(n) ? "⬇️ Yuklab olyapman" : /^memory_/.test(n) ? "🧠 Xotirani ko'ryapman" : n === "send_file" ? "📎 Fayl yuboryapman" : "⚙️ Ishlayapman";
-
 function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
   const say = (t: string) => quietly(() => bot.api.sendMessage(chatId, t)); // jarayon xabarlari — kontekst jurnaliga yozilmaydi
   let seenUpTo = 0;
@@ -593,6 +616,9 @@ async function sendLong(chatId: number, text: string) {
   }
 }
 
+onBudgetNotice((t) => void quietly(() => bot.api.sendMessage(OWNER_ID, t)).catch(() => {}));
+startLife((prompt) => core.enqueue(prompt, telegramSink(OWNER_ID, "(ARES o'zi uyg'ondi)")));
+setTimeout(() => void sinovAfterRestart(core, OWNER_ID, (t) => quietly(() => bot.api.sendMessage(OWNER_ID, t))).catch((e) => console.error("sinov:", e)), 15_000).unref();
 startReminderLoop((m) => bot.api.sendMessage(OWNER_ID, m));
 bot.catch((e) => console.error("Bot xatosi:", e));
 
@@ -628,6 +654,10 @@ await bot.api.setMyCommands([
   { command: "new", description: "Shu chatda yangi suhbat" },
   { command: "stop", description: "⏹ Hamma ishni to'xtatish" },
   { command: "miya", description: "🧠 ARES miyasi: jonli 3D xotira" },
+  { command: "pauza", description: "⏸ To'xtatib turish" },
+  { command: "davom", description: "▶️ Davom ettirish" },
+  { command: "limit", description: "💵 Kunlik xarajat limiti" },
+  { command: "sinov", description: "🧪 O'zini haqiqiy Claude bilan tekshirish" },
   { command: "model", description: "🧠 Model va rejimni tanlash" },
   { command: "telegram", description: "📲 Boshqa Telegram akkauntni ulash (o'qish)" },
   { command: "token", description: "🔑 Claude tokenini almashtirish" },

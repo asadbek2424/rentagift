@@ -6,6 +6,7 @@ import { IC } from "../ui/icons";
 import { closeChat, getChat, openChat } from "../lib/chat";
 import { isDemo } from "../lib/api";
 import { useStore } from "../lib/store";
+import { HeartPanel } from "./HeartPanel";
 import { MARKUP } from "../miya/markup";
 import "../miya/brain.css";
 
@@ -52,6 +53,7 @@ async function logout() {
 export function Home() {
   const host = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
+  const [heart, setHeart] = useState(false);
   const link = useStore((s) => s.link);
   const queue = useStore((s) => s.snapshot?.telegram.queue?.total ?? 0);
   const covered = useStore((s) => Boolean(s.studio || s.stickersOpen || s.command || s.workflows));
@@ -62,10 +64,17 @@ export function Home() {
     const btn = el.querySelector("#menu")!;
     const toggle = () => {
       (el.querySelector("#card") as HTMLElement).hidden = true; // ochiq xotira kartasi bo'lim ostida qolib ketmasin
+      setHeart(false);
       setMenu((m) => !m);
     };
     btn.addEventListener("click", toggle);
+    const beat = () => (setMenu(false), setHeart((h) => !h));
+    const stat = el.querySelector("#stat")!;
+    stat.addEventListener("click", beat);
+    window.addEventListener("ares:heart", beat);
     return () => {
+      stat.removeEventListener("click", beat);
+      window.removeEventListener("ares:heart", beat);
       btn.removeEventListener("click", toggle);
       el.remove();
     };
@@ -100,6 +109,7 @@ export function Home() {
     <>
       <div ref={host} />
       <Menu open={menu} close={() => setMenu(false)} />
+      {heart && <HeartPanel close={() => setHeart(false)} />}
       <GraphCard />
     </>
   );

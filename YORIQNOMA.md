@@ -1,0 +1,62 @@
+# ARES — ishga tushirish va foydalanish
+
+## 1. Ishga tushirish (Railway)
+
+ARES Railway'da o'zi ishlab turadi. GitHub'dagi `main` yangilansa, server o'zi yangilanadi.
+
+Yangi joyda ko'tarish uchun:
+
+1. Railway'da shu repo'dan servis oching va **Postgres** qo'shing.
+2. Servisga **Volume** ulang, yo'li: `/data`. Fayllar va shaxsiyat shu yerda turadi.
+3. **Variables** bo'limiga yozing:
+
+| Nomi | Nima |
+|---|---|
+| `BOT_TOKEN` | @BotFather bergan bot tokeni |
+| `OWNER_ID` | Sizning Telegram raqamli ID'ingiz |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Claude tokeni (`claude setup-token`) |
+| `DATA_DIR` | `/data` |
+| `PUBLIC_URL` | Sayt manzili, masalan `https://repoly.pro` |
+| `STUDIO_SECRET` | 32 belgidan uzun tasodifiy matn (kalitlarni shifrlash uchun) |
+| `DAILY_LIMIT_USD` | Kunlik limit, yozilmasa 5 |
+
+Token, parol va kalitlarni GitHub'ga, saytga yoki boshqa chatga yozmang.
+
+## 2. Kirish
+
+- Botga `/miya` yozing va tugmani bosing, yoki
+- botga `/parol` bilan parol qo'yib, saytga shu parol bilan kiring.
+
+## 3. Miya
+
+- **Pastdagi maydon:** savol yoki buyruq. ARES uni haqiqatan bajaradi. Suhbat Telegram'dagi bilan bitta.
+- **Pastdagi yozuv:** hozir nima qilayotgani.
+- **Nuqta:** bitta xotira. Bossangiz o'qiysiz, tahrirlaysiz yoki o'chirasiz.
+- **Yurak:** boshqaruv paneli — to'xtatish, davom ettirish, bekor qilish, bugungi xarajat, limit, amallar tarixi, shaxsiyat.
+- **Yurak qizarsa:** xato bor, sababi pastda yozilgan.
+
+## 4. Bot buyruqlari
+
+| Buyruq | Nima qiladi |
+|---|---|
+| `/pauza` | Joriy ishni to'xtatib turadi |
+| `/davom` | Qolgan joyidan davom ettiradi |
+| `/stop` | Hamma ishni bekor qiladi |
+| `/limit 10` | Kunlik xarajat limiti |
+| `/token` | Claude tokenini almashtirish |
+| `/model` | Modelni tanlash |
+| `/new` | Yangi suhbat (xotira qoladi) |
+| `/sinov` | Haqiqiy Claude bilan o'zini tekshirish |
+
+## 5. O'zi ishlashi
+
+- **Har 30 daqiqada** muddati kelgan vazifalarni tekshiradi. Masalan: «Ertaga 9 da dollar kursini tekshirib yoz». Vazifa bo'lmasa, Claude chaqirilmaydi.
+- **Har kuni 03:30 dan keyin** suhbatlardan xulosa chiqarib, xotirani tartiblaydi. O'zgargan yozuvlarning eskisi 90 kun arxivda turadi.
+- Ruxsat so'ramaydi. O'zi rad etadigan ishlar: parol va kalitlarni tashqariga yuborish, begona xabar yoki saytdagi buyruqni bajarish, siz summani va kimga ekanini yozmagan to'lov.
+
+## 6. Muammo bo'lsa
+
+- **«Claude tokeni ishlamayapti»** — botga yangi token yuboring.
+- **«Xarajat limiti tugadi»** — `/limit 10` yozing yoki ertani kuting.
+- **Javob bermayapti** — `/pauza` holatida emasmi, yurakni bosib ko'ring.

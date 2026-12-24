@@ -1,5 +1,6 @@
 import { sql } from "./db.js";
 import { redact } from "./security.js";
+import { noteSpend } from "./life/control.js";
 import { hqPost } from "./hq/hq.js";
 import { emitEvent, emitScene } from "./events.js";
 import { errorAgent, errorNode } from "./universe.js";
@@ -33,7 +34,7 @@ export async function recordUsage(o: {
   await sql(
     `INSERT INTO ai_usage (source, via, model, input_tokens, output_tokens, cost_usd) VALUES ($1,$2,$3,$4,$5,$6)`,
     [o.source, o.via, o.model ?? null, input, output, cost]
-  ).catch(() => {});
+  ).then(noteSpend).catch(() => {});
 }
 
 export async function logError(source: string, e: unknown) {
