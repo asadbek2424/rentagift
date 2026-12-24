@@ -111,6 +111,6 @@ export function makeDevices({scene,U,mat,shoot,cam,rnd,view,fx,at,beat,wake,PHON
   function dispose(it){for(const m of[it.pts,it.line]){scene.remove(m);m.geometry.dispose();m.material.dispose()}it.b.remove()}
   /** Joylar: [x, y, o'lcham] piksel. Telefonda yurakning o'ng yonida 2×2, kompyuterda o'ng chetda ustun */
   function place(){const w=innerWidth,h=innerHeight,n=order.length;
-    slots=w/h<.85?[[w*.60,h-206,44],[w*.79,h-206,44],[w*.60,h-134,44],[w*.79,h-134,44]]
+    slots=w/h<.85?[[w*.555,h-210,48],[w*.745,h-210,48],[w*.555,h-134,48],[w*.745,h-134,48]]
       :Array.from({length:n},(_,i)=>[w-74-(i>=Math.floor((h-330)/104)?104:0),292+(i%Math.max(1,Math.floor((h-330)/104)))*104,62])}
   return api}

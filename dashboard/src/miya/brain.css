@@ -59,7 +59,7 @@ canvas:active{cursor:grabbing}
  #note:has(+#thought:not([hidden])){display:none}
  &:has(#card:not([hidden])) #feed{display:none}
  #thought{margin:8px 16px 0;width:calc(100% - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:44px}
- #feed{left:16px;bottom:114px;width:calc(100vw - 96px)}
+ #feed{left:16px;bottom:114px;width:calc(46vw - 20px)}
  #side{left:0;right:0;top:12px;width:auto}#side h1{margin:0 16px;line-height:44px;font-size:18px}
  #regs{display:flex;gap:8px;overflow-x:auto;margin:8px 0 0;padding:0 16px;scrollbar-width:none}
  #regs button{flex:none;width:auto;min-height:44px;background:var(--glass);border:1px solid var(--line);padding:0 12px;gap:8px;font-size:14px}
