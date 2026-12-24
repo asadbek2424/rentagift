@@ -42,3 +42,11 @@ test("xulosa faqat muhim ishdan keyin", () => {
   assert.ok(!important([], false) && !important([{ name: "WebSearch", ok: true }], false));
   assert.ok(important([{ name: "Bash", ok: true }], false) && important([], true));
 });
+
+test("fayl yuborib bo'lmaydigan kanal — ishning xatosi emas, lekin yolg'on «yubordim» o'tmaydi", async () => {
+  const { verdict, NO_FILE_CHANNEL } = await import("../src/life/verify.js");
+  const calls = [{ name: "Bash", ok: true }, { name: "mcp__files__send_file", ok: false, error: `❌ Yuborilmadi: ${NO_FILE_CHANNEL}.` }];
+  assert.equal(verdict(calls, "Fayl yaratildi va tekshirildi."), null);
+  assert.ok(verdict(calls, "Faylni yubordim."));
+  assert.ok(verdict([calls[0], { ...calls[1], error: "Telegram 400" }], "Fayl yaratildi."));
+});

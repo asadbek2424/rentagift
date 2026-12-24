@@ -48,7 +48,7 @@ import { logDialog } from "./life/heartbeat.js";
 import { personaBlock } from "./life/persona.js";
 import { changesFor, markSession, recallBlock, recallFor } from "./life/recall.js";
 import { toolStep } from "./life/labels.js";
-import { isAction, verdict, type Call } from "./life/verify.js";
+import { isAction, isChannelLimit, verdict, type Call } from "./life/verify.js";
 import { feel, innerBlock, isUnsure } from "./life/inner.js";
 import { important, reflect } from "./life/reflect.js";
 
@@ -199,7 +199,7 @@ function noteOutcome(text: string, ok: boolean) {
 function learn(prompt: string, text: string, calls: Call[], ok: boolean, sentBack: number, quiet: boolean) {
   if (isLimitError(text) || isAuthError(text)) return;
   // javob halol bo'lsa ham oxirgi amal chiqmagan bo'lsa — ish bajarilmagan
-  if (calls.filter((c) => isAction(c.name)).at(-1)?.ok === false) ok = false;
+  if (calls.filter((c) => isAction(c.name) && !isChannelLimit(c)).at(-1)?.ok === false) ok = false;
   const big = important(calls, !ok);
   if (big) void feel(ok ? "bajarildi" : "xato", prompt).catch(() => {});
   if (big && !quiet) void reflect(prompt, text, calls, ok, sentBack);
