@@ -3,6 +3,7 @@
  * ekranni ko'rish, papkani ko'rish va ARES yasagan faylni (Word, PowerPoint…) kompyuterga tushirib ochish.
  * Xavfsizlik: dastur/skript ishga tushirilmaydi, faqat workspace'dagi (maxfiy bo'lmagan) fayllar yuboriladi.
  */
+import { match, people, personText } from "../userbot/contacts.js";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
@@ -242,7 +243,7 @@ export function createPcServer(workspace: string) {
       }),
       tool(
         "telegram_send",
-        "EGASI NOMIDAN Telegram'da xabar yuborish (uning akkauntidan). to: @username, t.me/havola, chat_id yoki kontakt ismi (bazada bitta mos kelsa). " +
+        "EGASI NOMIDAN Telegram'da xabar yuborish (uning akkauntidan). to: odamni egasi qanday aytgan bo'lsa shunday («ukam», «Ali aka») — Telegram kontaktlarida saqlangan nom bo'yicha topiladi; @username, t.me/havola yoki chat_id ham bo'ladi. Oldindan qidirib o'tirma. " +
           "Avval userbot, keyin Telegram Business orqali yuboradi — Telegram yuborilganini tasdiqlaydi; ikkalasi bo'lmasa kompyuterdagi Telegram Desktop. " +
           "Faqat egasi aniq so'raganda. Natijada 'tasdiqlangan' bo'lmasa — egasiga ekranda tekshirishni ayt. Brauzerda t.me orqali yuborishga URINMA.",
         {
@@ -267,6 +268,21 @@ export function createPcServer(workspace: string) {
                 shown +
                 (chat ? `\n\nOXIRGI YOZISHMA (egasiga qisqa ko'rsat):\n${chatBlock(chat.label, chat.lines, chat.source)}` : "")
             );
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "telegram_contacts",
+        "Egasining Telegram kontaktlari va shaxsiy chatlaridan odam qidirish (saqlangan nomi bo'yicha). query bo'sh — ro'yxat boshi. Xabar yuborish uchun shart emas: telegram_send nomni o'zi topadi.",
+        { query: z.string().max(100).default("") },
+        async ({ query }) => {
+          try {
+            const { list, full } = await people();
+            const m = query.trim() ? match(query, list) : { sure: list, maybe: [] };
+            const hits = [...m.sure, ...m.maybe];
+            return ok((hits.length ? `${hits.length} ta: ${hits.slice(0, 40).map(personText).join(", ")}` : "Topilmadi.") + (full ? "" : "\n(Telegram kontaktlari ochilmadi: asosiy akkaunt ulanmagan, faqat ARES'ga yozganlar ko'rildi. Ulash: /telegram)"));
           } catch (e) {
             return fail(e);
           }

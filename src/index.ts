@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { migrate, kvGet, kvSet, pool, sql } from "./db.js";
 import { redact } from "./security.js";
+import { chunks, toHtml } from "./chat/format.js";
 import { fullMode, initCoreMode, registerCoreMode } from "./core-mode.js";
 import { isAuthError, loadClaudeToken, registerClaudeTokenEarly, registerClaudeTokenOwner, TOKEN_HINT } from "./claude-token.js";
 import { getAutonomy, initAutonomy, setAutonomy } from "./autonomy.js";
@@ -582,8 +583,13 @@ async function sendAnswer(chatId: number, text: string) {
 }
 
 async function sendLong(chatId: number, text: string) {
-  for (let i = 0; i < text.length; i += 4000) {
-    await bot.api.sendMessage(chatId, text.slice(i, i + 4000));
+  for (const part of chunks(text)) {
+    try {
+      await bot.api.sendMessage(chatId, toHtml(part), { parse_mode: "HTML" });
+    } catch (e: any) {
+      if (!/can't parse|too long/i.test(String(e?.description ?? ""))) throw e;
+      await bot.api.sendMessage(chatId, part.replace(/\*\*/g, "")); // format yaramasa ham javob yetib borsin
+    }
   }
 }
 

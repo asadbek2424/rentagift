@@ -87,6 +87,12 @@ async function clientOf(row: Row): Promise<any> {
   return opening.get(row.id);
 }
 
+/** Egasining asosiy akkaunti /telegram orqali ulangan bo'lsa — kontakt nomlarini o'qish uchun */
+export async function ownerAccountClient(): Promise<any | null> {
+  const [r] = await sql<Row>(`SELECT id, name, username, box FROM tg_accounts WHERE id=$1`, [String(Number(process.env.OWNER_ID))]);
+  return r ? clientOf(r) : null;
+}
+
 const rowsAll = () => sql<Row>(`SELECT id, name, username, box FROM tg_accounts ORDER BY added_at`);
 const norm = (s: string) => s.toLowerCase().replace(/[\s\-_/.@'`‘’]+/g, "");
 
