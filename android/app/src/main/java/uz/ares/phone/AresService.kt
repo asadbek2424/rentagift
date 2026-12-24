@@ -155,6 +155,12 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 }
             }
 
+            // server yopdi (masalan «Uzish» bosildi): javob yopilishini kutmasdan darhol bilamiz
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                dropped(webSocket, code)
+            }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = dropped(webSocket, code)
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = dropped(webSocket, 0)
         })
@@ -162,6 +168,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     private fun dropped(w: WebSocket, code: Int) {
         if (w !== ws) return
+        ws = null
         connected = false
         if (code == 4003) {
             setStatus("Bu telefon ARES'dan uzilgan — botda /ulash bilan qayta ulang")

@@ -90,7 +90,12 @@ object Commands {
         val app = all.firstOrNull { it.pkg.lowercase() == ql } ?: all.firstOrNull { it.label.lowercase() == ql }
             ?: all.firstOrNull { it.label.lowercase().startsWith(ql) } ?: all.firstOrNull { it.label.lowercase().contains(ql) || it.pkg.lowercase().contains(ql) }
             ?: throw IllegalArgumentException("«$q» ilovasi topilmadi")
-        if (Maxfiy.app(app.pkg, app.label)) throw SecurityException("«${app.label}» bank yoki parol ilovasi. Uni o'zingiz oching")
+        val full = try {
+            c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(app.pkg, 0)).toString()
+        } catch (_: Exception) {
+            ""
+        }
+        if (Maxfiy.app(app.pkg, "${app.label} $full")) throw SecurityException("«${app.label}» bank yoki parol ilovasi. Uni o'zingiz oching")
         val i = c.packageManager.getLaunchIntentForPackage(app.pkg) ?: throw IllegalStateException("${app.label} ochilmaydi")
         start(c, i)
         return afterOpen(JSONObject().put("opened", app.label).put("pkg", app.pkg))

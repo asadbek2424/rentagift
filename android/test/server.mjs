@@ -48,9 +48,9 @@ adb('shell',"cmd notification post -t 'Dostim' oddiy 'Ertaga soat 10:00 da uchra
 await until(()=>notifs.length>=2,12000);const all=JSON.stringify(notifs);
 ck('oddiy xabar keldi',/uchrashamiz/.test(all),all);ck('SMS kod telefondan chiqmadi',!/482913/.test(all)&&/maxfiy/.test(all),all);
 r=await cmd('nav',{key:'notifications'});ck('bildirishnomalar pardasida ham kod yashirin',r.ok&&!/482913/.test(JSON.stringify(r)),r);console.log('   parda:',JSON.stringify(r.data?.text??r).slice(0,300));await cmd('nav',{key:'home'});
-r=await cmd('open_app',{query:'uz.sinov.kodli'});ck('ekrandagi kod yashirildi',r.ok&&/maxfiy/.test(r.data.screen?.text??'')&&!/482913/.test(JSON.stringify(r)),r);
+adb('shell','am','start','-W','-n','uz.sinov.kodli/android.app.Activity');await zz(1500);r=await cmd('screen');ck('ekrandagi kod yashirildi',r.ok&&/maxfiy/.test(r.data.text??'')&&!/482913/.test(JSON.stringify(r)),r);
 r=await cmd('screenshot');ck('kod ko\'rinib tursa skrinshot yo\'q',!r.ok&&/kod/.test(r.error),r.error??'olindi');
-r=await cmd('open_app',{query:'Sinov Bank'});ck('bank ilovasi ochilmaydi',!r.ok&&/bank/.test(r.error),r);
+r=await cmd('open_app',{query:'uz.sinov.hamyonbank'});ck('bank ilovasi ochilmaydi',!r.ok&&/o\'zingiz oching/.test(r.error),r);
 adb('shell','am','start','-W','-n','uz.sinov.hamyonbank/android.app.Activity');await zz(1500);
 for(const [a,x] of [['screen',{}],['tap',{text:'Hisobingiz'}],['type',{text:'1'}],['scroll',{}],['screenshot',{}]]){r=await cmd(a,x);ck(`bank ochiq turganda «${a}» rad`,!r.ok&&/bank yoki parol/.test(r.error)&&!/1250000/.test(JSON.stringify(r)),r)}
 // 4) tasdiq va to'xtatish
