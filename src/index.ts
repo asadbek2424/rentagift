@@ -13,6 +13,8 @@ import type { Message } from "grammy/types";
 import fs from "node:fs";
 import path from "node:path";
 import { migrate, kvGet, kvSet, pool, sql } from "./db.js";
+import { redact } from "./security.js";
+import { fullMode, initCoreMode, registerCoreMode } from "./core-mode.js";
 import { isAuthError, loadClaudeToken, registerClaudeTokenEarly, registerClaudeTokenOwner, TOKEN_HINT } from "./claude-token.js";
 import { getAutonomy, initAutonomy, setAutonomy } from "./autonomy.js";
 import { memorySummary } from "./tools/memory.js";
@@ -85,6 +87,7 @@ if (!process.env.CLAUDE_CODE_OAUTH_TOKEN) {
 
 await migrate();
 // AVTO REJIM: holat bazadan (standart — avto)
+await initCoreMode(); // /model, /rejim
 const tokenNote = await loadClaudeToken(); // Telegram'dan almashtirilgan Claude tokeni (bo'lsa)
 await initAutonomy({ get: () => kvGet<string | null>("autonomy", null), set: (v) => kvSet("autonomy", v) });
 await migrateAuth();
@@ -195,6 +198,7 @@ bot.use(async (ctx, next) => {
 
 registerApprovalHandlers(bot, OWNER_ID);
 registerClaudeTokenOwner(bot); // /token
+registerCoreMode(bot, OWNER_ID); // /model, /rejim
 registerJarvisOwner(bot);
 registerGroupCommands(bot);
 registerSettings(bot);
@@ -357,16 +361,54 @@ bot.on("message:text", async (ctx) => {
   enqueue(ctx.chat.id, text, ctx.message);
 });
 
+// RASM va FAYL: izohi — topshiriq. Albom bitta ish bo'lib boradi. (Stiker, fon rasmi va Studio handlerlari oldinroq ko'rib chiqadi)
+const albums = new Map<string, { files: string[]; caption: string; msg: Message; timer?: NodeJS.Timeout }>();
+bot.on(["message:photo", "message:document", "message:video", "message:animation"], async (ctx) => {
+  if (ctx.chat.type !== "private" && !roomOf(ctx.chat.id)) return;
+  const m = ctx.message;
+  const f = m.photo?.at(-1) ?? m.document ?? m.video ?? m.animation;
+  if (!f) return;
+  const key = `${ctx.chat.id}:${m.media_group_id ?? m.message_id}`;
+  const a = albums.get(key) ?? { files: [], caption: "", msg: m };
+  albums.set(key, a);
+  if (m.caption) a.caption = m.caption;
+  clearTimeout(a.timer);
+  try {
+    if ((f.file_size ?? 0) > 20 * 1024 * 1024) throw new Error("20 MB dan katta — Telegram botga bunday faylni bermaydi");
+    const file = await saveInbox(f.file_id, m, m.document?.file_name ?? m.video?.file_name ?? (m.photo ? `rasm_${m.message_id}.jpg` : `video_${m.message_id}.mp4`));
+    a.files.push(file);
+  } catch (e: any) {
+    await quietly(() => ctx.reply(`⚠️ Faylni ololmadim: ${redact(String(e?.message ?? e))}`));
+  }
+  clearTimeout(a.timer);
+  a.timer = setTimeout(() => {
+    albums.delete(key);
+    if (!a.files.length) return;
+    const said = a.caption || "Shuni ko'rib chiq";
+    enqueue(ctx.chat.id, `${said}\n\n[Egasi yuborgan fayllar — Read bilan och:\n${a.files.map((x) => `- ${x}`).join("\n")}]`, a.msg, `${said} [fayl: ${a.files.join(", ")}]`);
+  }, m.media_group_id ? 1500 : 0);
+});
+
+/** Telegram faylini workspace/inbox ga saqlash → nisbiy yo'l */
+async function saveInbox(fileId: string, m: Message, rawName: string): Promise<string> {
+  const name = rawName.replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^\.+/, "").slice(-80) || "fayl";
+  const file = path.join("inbox", `${m.message_id}_${name}`);
+  fs.mkdirSync(path.join(WORKSPACE, "inbox"), { recursive: true });
+  fs.writeFileSync(path.join(WORKSPACE, file), await downloadTelegramFile(bot, fileId));
+  return file;
+}
+
 /** Telegram'dan kelgan topshiriq — umumiy Core navbatiga (javob shu chatga) */
-function enqueue(chatId: number, text: string, msg?: Message) {
+function enqueue(chatId: number, text: string, msg?: Message, said = text) {
   talkChats.add(chatId);
-  const said = text;
   // Kompyuter kanalidagi har gap — egasining kompyuterida bajariladigan buyruq
   if (roomOf(chatId) === "pc") {
     // Kanalда odam odatda "/yusufbe ..." deb yozadi — boshidagi "/" ni olib tashlaymiz (bu buyruq emas, gap)
     text = text.replace(/^\/(?=\S)/, "");
     text = `[Kompyuter kanalidan: egasining kompyuterida bajar] ${text}`;
   }
+  const st = core.state();
+  if (st.running + st.queued) void quietly(() => bot.api.sendMessage(chatId, "⏳ Navbatga qo'ydim — hozirgi ish tugashi bilan boshlayman. Hammasini to'xtatish: /stop")).catch(() => {});
   core.enqueue(text, telegramSink(chatId, said, msg));
 }
 
@@ -380,10 +422,7 @@ async function replied(msg?: Message): Promise<string> {
   let file: string | null = null;
   if (f && (f.file_size ?? 0) <= 20 * 1024 * 1024) {
     try {
-      const name = (r.document?.file_name ?? `rasm_${r.message_id}.jpg`).replace(/[^\p{L}\p{N}._-]+/gu, "_").replace(/^\.+/, "").slice(-80) || "fayl";
-      file = path.join("inbox", `${r.message_id}_${name}`);
-      fs.mkdirSync(path.join(WORKSPACE, "inbox"), { recursive: true });
-      fs.writeFileSync(path.join(WORKSPACE, file), await downloadTelegramFile(bot, f.file_id));
+      file = await saveInbox(f.file_id, r as Message, r.document?.file_name ?? `rasm_${r.message_id}.jpg`);
     } catch (e: any) {
       console.warn("reply fayli:", e?.message ?? e);
       file = null;
@@ -410,6 +449,12 @@ const AGENT_NAMES: Record<string, string> = {
   security: "🛡 Security AI",
 };
 
+/** Jonli holat uchun tool nomi → oddiy so'z */
+const toolLabel = (n: string) =>
+  /^Web(Search)/.test(n) ? "🔍 Internetdan qidiryapman" : n === "WebFetch" ? "🌐 Sahifani o'qiyapman" : n === "Bash" ? "🖥 Buyruq bajaryapman" : /^(Write|Edit|NotebookEdit)$/.test(n) ? "✏️ Fayl yozyapman"
+  : /^(Read|Glob|Grep)$/.test(n) ? "📖 Fayllarni o'qiyapman" : /^browser_|^site_|^doc_|^table_/.test(n) ? "🌐 Brauzerda ishlayapman" : /^phone_/.test(n) ? "📱 Telefonda ishlayapman" : /^(pc_|telegram_)/.test(n) ? "💻 Kompyuter/Telegram bilan ishlayapman"
+  : /^image_/.test(n) ? "🖼 Rasm qidiryapman" : /^media_/.test(n) ? "⬇️ Yuklab olyapman" : /^memory_/.test(n) ? "🧠 Xotirani ko'ryapman" : n === "send_file" ? "📎 Fayl yuboryapman" : "⚙️ Ishlayapman";
+
 function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
   const say = (t: string) => quietly(() => bot.api.sendMessage(chatId, t)); // jarayon xabarlari — kontekst jurnaliga yozilmaydi
   let seenUpTo = 0;
@@ -418,8 +463,38 @@ function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
     if (typing) clearInterval(typing);
     typing = null;
   };
+  // TO'LIQ REJIM: bitta xabar ish davomida yangilanib turadi, javob kelganda o'chiriladi
+  const full = said !== "" && fullMode();
+  const live = { id: 0, steps: 0, note: "", act: "", shown: "", ended: false, timer: null as NodeJS.Timeout | null, last: Promise.resolve() };
+  const draw = () => {
+    live.timer = null;
+    live.last = live.last.then(async () => {
+      const text = `⚙️ ${live.note ? `${live.note.slice(0, 500)}\n\n` : ""}${live.act || "Ishlayapman…"}${live.steps ? ` · ${live.steps}-qadam` : ""}`;
+      if (live.ended || text === live.shown) return;
+      live.shown = text;
+      if (live.id) await bot.api.editMessageText(chatId, live.id, text);
+      else live.id = (await quietly(() => bot.api.sendMessage(chatId, text, { disable_notification: true }))).message_id;
+    }).catch(() => {});
+  };
+  const tick = () => void (live.ended || (live.timer ??= setTimeout(draw, live.id ? 3000 : 1500)));
+  const endLive = async () => {
+    live.ended = true;
+    if (live.timer) clearTimeout(live.timer);
+    await live.last;
+    if (live.id) await bot.api.deleteMessage(chatId, live.id).catch(() => {});
+  };
   return {
     source: "telegram",
+    owner: said !== "",
+    onProgress: (t) => ((live.note = t), tick()),
+    onTool: full
+      ? (ev) => {
+          if (ev.phase !== "start") return;
+          live.steps++;
+          live.act = toolLabel(ev.name);
+          tick();
+        }
+      : undefined,
     approvalChatId: chatId,
     getSession: () => getChatSession(chatId),
     saveSession: (id) => saveChatSession(chatId, id),
@@ -444,10 +519,11 @@ function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
       await say(`🧠 Eslab qolindi: ${items.map((m) => m.title).join("; ")}`.slice(0, 600)).catch(() => {});
     },
     onAgent: async ({ agent, phase }) => {
-      if (phase === "start" && AGENT_NAMES[agent]) await say(`${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});
+      if (!full && phase === "start" && AGENT_NAMES[agent]) await say(`${AGENT_NAMES[agent]} ishlamoqda…`).catch(() => {});
     },
     onFinal: async (text) => {
       stopTyping();
+      await endLive();
       await quietly(() => sendAnswer(chatId, text));
       if (text.length < 400 && /API Error: 401|failed to authenticate|run \/login|invalid bearer/i.test(text)) await say(TOKEN_HINT).catch(() => {});
       // said bo'sh — ONG hisoboti: bu chatning sessiyasida yo'q, keyingi topshiriqqa qo'shiladi
@@ -470,6 +546,7 @@ function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
     onNotice: async (text) => void (await say(text.slice(0, 3900)).catch(() => {})),
     onError: async (msg, kind) => {
       stopTyping();
+      await endLive();
       if (kind !== "aborted") await say(`⚠️ ${msg}${isAuthError(msg) ? `\n\n${TOKEN_HINT}` : ""}`).catch(() => {});
     },
   };
@@ -532,6 +609,7 @@ await bot.api.setMyCommands([
   { command: "memory", description: "Umumiy xotira" },
   { command: "new", description: "Shu chatda yangi suhbat" },
   { command: "stop", description: "⏹ Hamma ishni to'xtatish" },
+  { command: "model", description: "🧠 Model va rejimni tanlash" },
   { command: "token", description: "🔑 Claude tokenini almashtirish" },
   { command: "avto", description: "🤖 Avto rejim: on / off" },
   { command: "jurnal", description: "📒 Oxirgi 20 ta avtomatik amal" },

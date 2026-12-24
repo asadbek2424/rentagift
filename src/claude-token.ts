@@ -73,8 +73,8 @@ export function classify(ok: boolean, text: string): Check {
   return /limit|\b429\b|rate/i.test(text) ? "limit" : "unknown";
 }
 
-/** Tokenni bitta juda kichik so'rov bilan haqiqatan sinash */
-async function check(token: string): Promise<Check> {
+/** Token yoki modelni bitta juda kichik so'rov bilan haqiqatan sinash (token berilmasa — hozirgisi) */
+export async function probe(model?: string, token?: string): Promise<Check> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 60_000);
   let text = "";
@@ -83,14 +83,14 @@ async function check(token: string): Promise<Check> {
     for await (const m of query({
       prompt: "ok",
       options: {
-        model: process.env.DRAFT_MODEL ?? "claude-haiku-5-5",
+        model: model ?? process.env.DRAFT_MODEL ?? "claude-haiku-5-5",
         systemPrompt: "Faqat «ok» deb javob ber.",
         tools: [],
         settingSources: [],
         maxTurns: 1,
         persistSession: false,
         abortController: abort,
-        env: { ...agentEnv(), [ENV]: token },
+        env: { ...agentEnv(), ...(token ? { [ENV]: token } : {}) },
       },
     }))
       if (m.type === "result") {
@@ -112,7 +112,7 @@ async function replace(tokens: string[]): Promise<string> {
   try {
     let res: Check = "bad";
     for (const t of tokens) {
-      res = await check(t);
+      res = await probe(undefined, t);
       if (res === "bad") continue;
       if (res === "unknown") break;
       const at = Date.now();

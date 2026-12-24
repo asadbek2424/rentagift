@@ -122,6 +122,7 @@ function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
     source: "web",
     approvalChatId: ownerId,
     timeoutMs: TIMEOUT_MS,
+    owner: true,
     extraSystem:
       "JAVOB KANALI: ARES dashboard chat'i (Neural Chat). Markdown ishlat: sarlavhalar, ro'yxatlar, **qalin**, `kod`, ```til ... ``` bloklar, jadvallar. " +
       "Telegram uzunlik cheklovi yo'q, lekin aniq va tuzilgan yoz. Ruxsat kerak bo'lgan amallar uchun tasdiq Yusufbekning Telegram'iga tugma bo'lib boradi — kerak bo'lsa shuni ayt.",

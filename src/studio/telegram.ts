@@ -302,6 +302,9 @@ export function registerStudioOwner(b: Bot, actions: { approve: (id: number) => 
     if (ctx.chat?.type !== "private") return next();
     const info = videoInfo(ctx.message);
     if (!info) return next();
+    // Izohida boshqa topshiriq yozilgan video — ARES'ning o'ziga
+    const cap = ctx.message!.caption ?? "";
+    if (cap.trim() && !/stick|studio|gameplay|geympley|montaj/i.test(cap)) return next();
     // ≤ 2 MB .webm — bu video stiker/emoji (Sticker Studio oladi), gameplay emas
     if (/webm/i.test(info.mime) && info.size > 0 && info.size <= 2 * 1024 * 1024) return next();
     if (info.size > BOT_API_MAX) {
