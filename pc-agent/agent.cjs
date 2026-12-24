@@ -1871,11 +1871,13 @@ let lastShot = null;
 // Bosishdan oldin nishon tekshiriladi: qaysi dastur, qanday tugma, parol maydonimi. Koordinata — oxirgi skrinshotdagi piksel.
 const INPUT_HEAD = String.raw`
 $ErrorActionPreference='Stop'
-Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);'
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p); [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point p); [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h,int m,IntPtr w,IntPtr l); [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h,System.Text.StringBuilder s,int n); [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a,uint b,bool f); [DllImport("user32.dll")] public static extern IntPtr GetFocus(); [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();' -ReferencedAssemblies System.Drawing
 [void][W.U]::SetProcessDPIAware()
 Add-Type -AssemblyName System.Windows.Forms,UIAutomationClient,UIAutomationTypes,WindowsBase
 $v=[System.Windows.Forms.SystemInformation]::VirtualScreen
 function Pt($fx,$fy){ @([int]($v.Left+[double]::Parse($fx,[Globalization.CultureInfo]::InvariantCulture)*$v.Width),[int]($v.Top+[double]::Parse($fy,[Globalization.CultureInfo]::InvariantCulture)*$v.Height)) }
+# eski uslubdagi parol maydonini UIAutomation har doim tanimaydi — oynaning o'zidan so'raymiz (EM_GETPASSWORDCHAR)
+function Secret($h){ if($h -eq [IntPtr]::Zero){ return $false }; $c=New-Object Text.StringBuilder 200; [void][W.U]::GetClassName($h,$c,200); ($c.ToString() -match 'edit') -and ([W.U]::SendMessage($h,0xD2,[IntPtr]::Zero,[IntPtr]::Zero) -ne [IntPtr]::Zero) }
 function Who($el){
   $o=@{name='';type='';password=$false;proc='';title='';value=''}
   if($el){ try{ $c=$el.Current; $o.name=[string]$c.Name; $o.type=[string]$c.ControlType.ProgrammaticName; $o.password=[bool]$c.IsPassword; $p=Get-Process -Id $c.ProcessId; $o.proc=$p.ProcessName; $o.title=[string]$p.MainWindowTitle }catch{} }
@@ -1889,6 +1891,9 @@ else {
   try{ $el=[System.Windows.Automation.AutomationElement]::FocusedElement }catch{}
 }
 $o=Who $el
+if($env:ARES_FX){ $h=[W.U]::WindowFromPoint((New-Object System.Drawing.Point $p[0],$p[1])) }
+else { $x=[uint32]0; $th=[W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(),[ref]$x); $me=[W.U]::GetCurrentThreadId(); [void][W.U]::AttachThreadInput($me,$th,$true); $h=[W.U]::GetFocus(); [void][W.U]::AttachThreadInput($me,$th,$false) }
+if(Secret $h){ $o.password=$true }
 if(-not $o.proc){ $id=[uint32]0; [void][W.U]::GetWindowThreadProcessId([W.U]::GetForegroundWindow(),[ref]$id); try{ $q=Get-Process -Id $id; $o.proc=$q.ProcessName; $o.title=[string]$q.MainWindowTitle }catch{} }
 $j=$o|ConvertTo-Json -Compress
 [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($j))`;

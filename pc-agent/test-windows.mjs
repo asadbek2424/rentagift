@@ -112,17 +112,22 @@ await nap(800);
 const got = fs.existsSync(res) ? fs.readFileSync(res, "utf8") : null;
 ck("tugma chinakam bosildi, matn to'g'ri", got === "Salom O‘zbek (100%) + ёлка {a}", got);
 r = await cmd("mouse", { x: 200, y: 160 });
-r = await cmd("keys", { combo: "ctrl+a" });
+await cmd("keys", { combo: "home" });
+r = await cmd("keys", { combo: "shift+end" });
 await cmd("keys", { text: "ikkinchi" });
 await cmd("mouse", { x: 200, y: 290 });
 await nap(800);
-ck("ctrl+a ishladi", fs.readFileSync(res, "utf8") === "ikkinchi", fs.readFileSync(res, "utf8"));
+ck("birikma ishladi (shift+end)", fs.readFileSync(res, "utf8") === "ikkinchi", fs.readFileSync(res, "utf8"));
 r = await cmd("keys", { combo: "win+r" });
 ck("win tugmasi rad etiladi", !r.ok, r);
 r = await cmd("keys", { text: "x", proc: "boshqa" });
 ck("oyna o'zgargan bo'lsa yozmaydi", !r.ok && /o'zgardi/.test(r.error), r);
+// fokus parol maydonida bo'lsa — yozilmaydi
+await cmd("mouse", { x: 200, y: 160 });
+await cmd("keys", { combo: "tab" });
+r = await cmd("keys", { text: "sir" });
+ck("parol maydoniga yozilmaydi", !r.ok && /Parol maydon/.test(r.error), r);
 win.kill();
-execFileSync("taskkill", ["/IM", "sinovoyna.exe", "/F"], { stdio: "ignore" }).toString?.();
 
 policy(null, null);
 await nap(300);
