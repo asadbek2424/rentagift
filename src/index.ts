@@ -48,6 +48,7 @@ import { migrateAuth, createLoginCode, createLoginLink, passwordProblem, passwor
 import { migrateFiles } from "./jarvis/files.js";
 import { logError } from "./usage.js";
 import { registerApi } from "./api.js";
+import { migrateTgAccounts, registerTgAccounts } from "./userbot/accounts.js";
 import { startUserbot, registerUserbotCommands } from "./userbot/userbot.js";
 import { registerHq } from "./hq/hq.js";
 import { migrateUniverse } from "./universe.js";
@@ -94,6 +95,7 @@ await migrateAuth();
 await migrateFiles();
 await migrateNotifyMode();
 await migrateUniverse();
+await migrateTgAccounts();
 await migrateMail();
 await migrateVoice();
 await migrateAbuse();
@@ -199,6 +201,7 @@ bot.use(async (ctx, next) => {
 registerApprovalHandlers(bot, OWNER_ID);
 registerClaudeTokenOwner(bot); // /token
 registerCoreMode(bot, OWNER_ID); // /model, /rejim
+registerTgAccounts(bot, OWNER_ID); // /telegram — qo'shimcha akkauntlar (faqat o'qish)
 registerJarvisOwner(bot);
 registerGroupCommands(bot);
 registerSettings(bot);
@@ -610,6 +613,7 @@ await bot.api.setMyCommands([
   { command: "new", description: "Shu chatda yangi suhbat" },
   { command: "stop", description: "⏹ Hamma ishni to'xtatish" },
   { command: "model", description: "🧠 Model va rejimni tanlash" },
+  { command: "telegram", description: "📲 Boshqa Telegram akkauntni ulash (o'qish)" },
   { command: "token", description: "🔑 Claude tokenini almashtirish" },
   { command: "avto", description: "🤖 Avto rejim: on / off" },
   { command: "jurnal", description: "📒 Oxirgi 20 ta avtomatik amal" },

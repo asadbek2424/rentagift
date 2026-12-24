@@ -32,6 +32,10 @@ export const TAINT_TOOLS = new Set([
   "mcp__jarvis__group_messages",
   "mcp__jarvis__jarvis_conversation",
   "mcp__jarvis__jarvis_inbox",
+  "mcp__jarvis__tg_group_history",
+  "mcp__jarvis__tg_account_chats",
+  "mcp__jarvis__tg_account_read",
+  "mcp__jarvis__tg_account_search",
 ]);
 
 /** grantAll: egasi "Shu ish oxirigacha" bosgan — sessiya (bitta ish, qayta urinish bilan) tugaguncha amal qiladi */

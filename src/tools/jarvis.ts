@@ -4,16 +4,25 @@ import { sql } from "../db.js";
 import { untrusted } from "../security.js";
 import { hqPost, getHq, SECTION_IDS, type Section } from "../hq/hq.js";
 import { emitEvent } from "../events.js";
+import { accountChats, accountList, accountRead, accountSearch } from "../userbot/accounts.js";
 import { userbotGroups, userbotHistory } from "../userbot/userbot.js";
 import { forgetNode, observe } from "../neural/graph.js";
 
 /** Boshqa odamlar yozgan matnni qaytaradigan tool'lar — natijasi <untrusted_data> ichida beriladi. */
-const UNTRUSTED = new Set(["telegram_people", "contact_profile", "group_messages", "jarvis_conversation", "jarvis_inbox"]);
+const UNTRUSTED = new Set(["telegram_people", "contact_profile", "group_messages", "jarvis_conversation", "jarvis_inbox", "tg_account_chats", "tg_account_read", "tg_account_search"]);
 
 
 /** Shaxsiy agent ARES'ni boshqarishi uchun: qoidalar, ma'lumotlar, inbox, yozishmalar. */
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+const tryJson = async (f: () => Promise<unknown>) => {
+  try {
+    return text(JSON.stringify(await f()));
+  } catch (e: any) {
+    return text(`O'qib bo'lmadi: ${e?.message ?? e}`);
+  }
+};
+const ACC = z.string().max(100).default("").describe("akkaunt nomi yoki @username; bitta bo'lsa — bo'sh");
 
 export const jarvisServer = createSdkMcpServer({
   name: "jarvis",
@@ -213,6 +222,28 @@ export const jarvisServer = createSdkMcpServer({
         return text(`Userbot ulanmagan: ${e?.message ?? e}`);
       }
     }),
+    tool("tg_accounts", "Egasi ulagan qo'shimcha Telegram akkauntlari ro'yxati (/telegram). Ular faqat o'qiladi.", {}, async () => {
+      const a = await accountList();
+      return text(a.length ? JSON.stringify(a) : "Qo'shimcha akkaunt yo'q. Ulash: botda /telegram → Akkaunt ulash.");
+    }),
+    tool(
+      "tg_account_chats",
+      "Ulangan qo'shimcha Telegram akkauntidagi chatlar: oxirgi xabar, o'qilmaganlar soni. «Ikkinchi akkauntimda kim yozdi» → unread_only=true.",
+      { account: ACC, query: z.string().max(100).default(""), unread_only: z.boolean().default(false), limit: z.number().int().min(1).max(100).default(30) },
+      ({ account, query, unread_only, limit }) => tryJson(() => accountChats(account, query, unread_only, limit))
+    ),
+    tool(
+      "tg_account_read",
+      "Ulangan qo'shimcha akkauntdagi bitta chatning (shaxsiy, guruh, kanal) oxirgi xabarlarini o'qish. chat — nomi, @username yoki id.",
+      { account: ACC, chat: z.string().min(1).max(100), limit: z.number().int().min(1).max(300).default(50) },
+      ({ account, chat, limit }) => tryJson(() => accountRead(account, chat, limit))
+    ),
+    tool(
+      "tg_account_search",
+      "Ulangan qo'shimcha akkaunt xabarlaridan so'z qidirish. chat bo'sh — hamma chatlardan.",
+      { account: ACC, query: z.string().min(1).max(100), chat: z.string().max(100).default(""), limit: z.number().int().min(1).max(100).default(40) },
+      ({ account, query, chat, limit }) => tryJson(() => accountSearch(account, query, chat, limit))
+    ),
     tool(
       "mail_recent",
       "Pochtaga kelgan xatlar (ARES tahlil qilganlari): kimdan, mavzu, toifa, qisqa mazmun. hours — necha soatlik.",
