@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
+import { promisify } from "node:util";
 import { WebSocketServer, WebSocket } from "ws";
 import { bus, snapshot, type AresEvent, type SceneEvent } from "./events.js";
 import {
@@ -167,12 +169,36 @@ function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(DIST, "index.html");
   if (!fs.existsSync(file)) return send(res, 200, "ARES ishlayapti. Dashboard build qilinmagan.", "text/plain; charset=utf-8");
   const ext = path.extname(file);
-  res.writeHead(200, {
+  // yangilanishdan keyin eski sahifa so'ragan yo'q fayl o'rniga bosh sahifa berilmasin
+  if (ext === ".html" && /^\/(assets|miya)\/.+\.\w+$/.test(urlPath)) return send(res, 404, "", "text/plain");
+  const headers = {
     ...SECURITY_HEADERS,
     "content-type": MIME[ext] ?? "application/octet-stream",
     "cache-control": ext === ".html" ? "no-cache" : "public, max-age=31536000, immutable",
-  });
+  };
+  if (PACK.has(ext)) return void sendPacked(req, res, file, headers).catch(() => (res.headersSent ? res.destroy() : send(res, 500, "", "text/plain")));
+  res.writeHead(200, headers);
   fs.createReadStream(file).pipe(res);
+}
+
+/** Matnli fayllar siqib yuboriladi (miya 2,7 MB → ~1 MB). Brotli server yonganda fonda tayyorlanadi, unga qadar gzip */
+const PACK = new Set([".js", ".css", ".html", ".svg", ".json"]);
+const packed = new Map<string, { br?: Buffer; gz?: Promise<Buffer> }>();
+const gzip = promisify(zlib.gzip), brotli = promisify(zlib.brotliCompress);
+const slot = (f: string) => packed.get(f) ?? (packed.set(f, {}), packed.get(f)!);
+async function warmStatic() {
+  const list = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? list(path.join(d, e.name)) : [path.join(d, e.name)]));
+  for (const f of fs.existsSync(DIST) ? list(DIST) : []) if (PACK.has(path.extname(f))) slot(f).br = await brotli(await fs.promises.readFile(f), { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 10 } });
+}
+async function sendPacked(req: http.IncomingMessage, res: http.ServerResponse, file: string, headers: Record<string, string>) {
+  const raw = await fs.promises.readFile(file);
+  const accept = String(req.headers["accept-encoding"] ?? "");
+  const s = slot(file);
+  let body: Buffer = raw, enc = "";
+  if (s.br && /\bbr\b/.test(accept)) (body = s.br), (enc = "br");
+  else if (/\bgzip\b/.test(accept)) (body = await (s.gz ??= gzip(raw) as Promise<Buffer>)), (enc = "gzip");
+  res.writeHead(200, { ...headers, vary: "accept-encoding", "x-raw-size": String(raw.length), "content-length": String(body.length), ...(enc ? { "content-encoding": enc } : {}) });
+  res.end(body);
 }
 
 const loginPage = (msg: string) =>
@@ -416,6 +442,7 @@ export function startServer() {
     }
   }, 25_000);
 
+  void warmStatic().catch((e) => console.error("siqish:", e));
   server.listen(port, () => console.log(`🌌 ARES dashboard porti: ${port}`));
   return server;
 }

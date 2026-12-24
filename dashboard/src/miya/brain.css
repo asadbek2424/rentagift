@@ -14,6 +14,8 @@ canvas:active{cursor:grabbing}
 .ui{position:fixed;z-index:3}
 #load{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px;z-index:5;transition:opacity .6s;pointer-events:none}
 #load.off{opacity:0}
+#load button{pointer-events:auto;margin-top:14px;min-height:48px;padding:0 22px}
+#load.off button{pointer-events:none}
 
 #tags{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
 #tags svg{position:absolute;inset:0;width:100%;height:100%}

@@ -15,6 +15,7 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
+await window.MIYA_GEO; // geometriya (loader.ts) kelguncha kutadi
 /* ───────── 1. SOZLAMALAR: boshqa loyihaga moslash uchun shu yerni o'zgartiring ───────── */
 const REGIONS=[ // tartib miya bo'laklariga mos: peshona, tepa, chakka, ensa, miyacha
   {id:'chats', name:'Suhbatlar', off:[-.55,.22,0]},
