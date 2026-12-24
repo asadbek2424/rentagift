@@ -67,6 +67,12 @@ canvas:active{cursor:grabbing}
  #ask{right:16px;bottom:16px}#card{right:16px;bottom:116px}#stat{left:6px;bottom:66px;font-size:14px;max-width:calc(100vw - 76px)}
  #tags div{width:118px}
 }
+canvas{transition:none}
+#stat[data-s=approval] i{background:#ffc23a}#stat[data-s=paused] i,#stat[data-s=sleep] i{background:#5f7596}
+#permit{left:50%;bottom:120px;transform:translateX(-50%);width:min(420px,calc(100vw - 32px));max-height:46vh;overflow:auto;z-index:4;background:rgba(20,15,2,.96);border:1px solid rgba(255,194,58,.65);border-radius:14px;padding:16px}
+#permit[hidden]{display:none}#permit h2{margin:0 0 8px;font-size:17px;line-height:1.3}#permit p{margin:0;color:#e9e2cf;white-space:pre-line}#permit .msg{color:#ffc2c2}#permit .msg:empty{display:none}
+#permit .row{display:flex;gap:8px;margin-top:14px;padding:0;border:0}#permit .row button{flex:1;font-weight:700}#permit .yes{background:#ffc23a;border-color:#ffc23a;color:#1c1300}#permit .plain{width:100%;margin-top:6px;background:none;border-color:transparent;color:#d8cfb6}
+&:has(#permit:not([hidden])) :is(#card,#feed){display:none}
 #menu{background:#dbeaff;border-color:#dbeaff;color:#04102a;font-weight:700}
 #menu[aria-expanded=true]{background:#8fc2ff;border-color:#8fc2ff}
 #menu b{display:inline-block;margin-left:7px;min-width:20px;padding:0 6px;border-radius:10px;background:#04102a;color:#fff;font-size:12px;line-height:20px}
@@ -94,6 +100,7 @@ canvas:active{cursor:grabbing}
 .nu-over{z-index:10}
 @media(max-width:760px){.home-sheet{top:64px;right:12px;max-height:calc(100dvh - 76px)}}
 
+.heart .meter{display:grid;grid-template-columns:84px 1fr 34px;align-items:center;gap:10px;margin:0 0 8px}.heart .meter .bar{margin:0}.heart .meter b{text-align:right;font-variant-numeric:tabular-nums}
 /* Yurak paneli */
 .heart{position:fixed;z-index:29;top:76px;right:24px;width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 96px);overflow:auto;padding:16px;border-radius:16px;background:rgba(4,12,30,.96);border:1px solid rgba(150,190,255,.28);
  box-shadow:0 20px 50px rgba(0,0,0,.55);color:#eef6ff;font:15px/1.45 Manrope,"Segoe UI",system-ui,sans-serif;pointer-events:auto}

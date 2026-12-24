@@ -11,15 +11,18 @@ import { InlineKeyboard, type Bot } from "grammy";
 import { sql, kvGet, kvSet } from "../db.js";
 import { askMind } from "../jarvis/brain.js";
 import { api, HttpError } from "../server.js";
-import { emitEvent, emitScene } from "../events.js";
+import { bus, emitEvent, emitScene } from "../events.js";
+import { FIELDS, readSelf, type Field } from "../life/self.js";
+import { propose } from "../life/approval.js";
+import { budget, isPaused } from "../life/control.js";
 import { observeMemory, pulse } from "../neural/graph.js";
 import { healthAll } from "../neural/health.js";
 import { audit } from "../security/audit.js";
 import { repoReady } from "./repo.js";
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-export type PlanAction = { agent: string; action: string; why: string; kind: "safe" | "message" | "code" | "other" };
-type Thought = {
+export type PlanAction = { auto?: boolean; agent: string; action: string; why: string; kind: "safe" | "message" | "code" | "other" };
+type Thought = { self?: { field: Field; value: string[]; why: string }[];
   summary: string;
   insights: string[];
   mood: string;
@@ -93,6 +96,19 @@ async function gatherContext() {
   return { tasks, failed, errors, messages: msgs, unanswered, openTasks, studio, decisions, goals, journal, graph, services, selfImprovement: repoReady() };
 }
 
+export type { PlanAction as PlanStep };
+/** Model «safe» desa ham kod tekshiradi: tashqariga ta'sir qiladigan ish ruxsatsiz bajarilmaydi */
+export function isSafe(p: { agent: string; action: string; kind: string }): boolean {
+  if (p.kind !== "safe" || /^(telegram|social|devops|developer|business|computer|browser|studio|cs2)$/.test(p.agent)) return false;
+  return !/(yubor|jo['‘’`]?nat|xabar yoz|javob yoz|javob ber|post|joyla|e['‘’`]?lon|o['‘’`]?chir|tozala|deploy|merge|to['‘’`]?la|sotib|xarid|bron|buyurtma|o['‘’`]?rnat|almashtir|push)/i.test(p.action);
+}
+export const fiveSentences = (s: string) => s.replace(/\s+/g, " ").trim().split(/(?<=[.!?…])\s+/).slice(0, 5).join(" ");
+const MODE = {
+  evening: "HOZIR KECH — KUNDALIK: summary — kun voqealari haqida ROPPA-ROSA 5 gap, birinchi shaxsda (\"bajardim\", \"xato qildim\"), his-tuyg'u da'vosisiz. plan — bo'sh (reja ertalab tuziladi).",
+  morning: "HOZIR ERTALAB — KUN REJASI: journal ichidagi oxirgi kundalikni o'qi, summary — kecha nima qoldi va bugun nima muhim (2–3 gap). plan — bugun egasining maqsadiga foydali ishlar.",
+  manual: "Hozirgi holatni tahlil qil va kerak bo'lsa reja tuz.",
+};
+
 const SYSTEM = `Sen ARES'ning "ONG" qatlamisan — Yusufbekning shaxsiy AI tizimining o'zini kuzatadigan, fikrlaydigan va rivojlantiradigan qismi.
 Senga oxirgi 24 soatning REAL ma'lumoti beriladi (JSON). Faqat shu ma'lumotga tayan: hech narsani o'ylab topma, raqamlarni o'zgartirma.
 Vazifang:
@@ -113,6 +129,12 @@ const SCHEMA = {
     summary: { type: "string" },
     insights: { type: "array", items: { type: "string" }, maxItems: 5 },
     mood: { type: "string" },
+    self: {
+      type: "array",
+      maxItems: 2,
+      description: "O'zlikni (self.json) tajribaga qarab yangilash taklifi. Faqat aniq sabab bo'lsa, odatda bo'sh. value — maydonning TO'LIQ yangi qiymati",
+      items: { type: "object", properties: { field: { type: "string", enum: ["qadriyatlar", "qobiliyatlar", "cheklovlar", "maqsad"] }, value: { type: "array", items: { type: "string" } }, why: { type: "string" } }, required: ["field", "value", "why"] },
+    },
     goals: {
       type: "array",
       maxItems: 6,
@@ -157,18 +179,23 @@ export async function think(trigger: "morning" | "evening" | "manual"): Promise<
   if (!deps) return { skipped: "ONG ishga tushmagan" };
   if (thinking) return { skipped: "ARES hozir fikrlayapti" };
   const used = await runsToday();
-  if (used >= MAX_PER_DAY()) return { skipped: `Bugungi chegara (${MAX_PER_DAY()} marta) tugagan` };
+  if (trigger === "manual" && used >= MAX_PER_DAY() + 1) return { skipped: `Bugungi chegara (${MAX_PER_DAY()} marta) tugagan` };
   thinking = true;
   emitScene("ai_thinking", "core", { active: true });
   pulse(["core"], "think");
   void emitEvent("process", "core", "core", "🧠 ARES ONG: kunni tahlil qilyapti");
   try {
     const ctx = await gatherContext();
-    const t = await askMind<Thought>(SYSTEM, `Hozir: ${new Date().toLocaleString("uz-UZ", { timeZone: TZ })} (${trigger}).\nREAL ma'lumot:\n${JSON.stringify(ctx, null, 1).slice(0, 24000)}`, SCHEMA);
-    const plan = (t.plan ?? []).filter((p) => p.action?.trim()).slice(0, 5);
+    const t = await askMind<Thought>(SYSTEM, `Hozir: ${new Date().toLocaleString("uz-UZ", { timeZone: TZ })} (${trigger}).\n${MODE[trigger]}\n\nO'ZLIK: ${JSON.stringify(readSelf())}\n\nREAL ma'lumot:\n${JSON.stringify(ctx, null, 1).slice(0, 24000)}`, SCHEMA);
+    if (trigger === "evening") t.summary = fiveSentences(t.summary);
+    // TASHABBUS: xavfsiz (faqat ichki) qadamlar darhol bajariladi, qolgani ruxsat kutadi
+    const plan = (trigger === "evening" ? [] : (t.plan ?? [])).filter((p) => p.action?.trim()).slice(0, 5).map((p) => ({ ...p, auto: isSafe(p) }));
+    const wait = plan.filter((p) => !p.auto);
+    const auto = plan.filter((p) => p.auto);
+    for (const s of (t.self ?? []).slice(0, 2)) if ((FIELDS as readonly string[]).includes(s.field) && s.value?.length) await propose(s.field, s.field === "ism" || s.field === "maqsad" ? s.value[0] : s.value, s.why).catch((e) => console.warn("o'zlik taklifi:", e?.message));
     const [j] = await sql(
       `INSERT INTO mind_journal (trigger, summary, insights, mood, plan, status, context) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [trigger, t.summary, JSON.stringify(t.insights ?? []), t.mood ?? null, JSON.stringify(plan), plan.length ? "proposed" : "noplan", JSON.stringify(ctx)]
+      [trigger, t.summary, JSON.stringify(t.insights ?? []), t.mood ?? null, JSON.stringify(plan), wait.length ? "proposed" : auto.length ? "running" : "noplan", JSON.stringify(ctx)]
     );
     // Maqsadlar
     for (const g of t.goals ?? []) {
@@ -190,7 +217,9 @@ export async function think(trigger: "morning" | "evening" | "manual"): Promise<
         : await sql(`INSERT INTO memory (id, category, title, content, tags, agent_id, source) VALUES ($1,'history',$2,$3,$4,'core','mind') RETURNING id`, [newId(), title, content, ["ong", "kundalik"]]);
       if (m) void observeMemory({ id: String(m.id), title, content, tags: ["ong"], agent: "core" });
     }
-    await sendProposal(j.id, t, plan);
+    await sendProposal(j.id, t, plan, trigger);
+    bus.emit("approval");
+    if (auto.length) void runAuto(j.id, auto, !wait.length);
     void emitEvent("result", "core", "core", `🧠 ARES ONG: ${t.mood ?? ""} — ${plan.length} qadamli reja`);
     return { id: j.id };
   } finally {
@@ -199,22 +228,38 @@ export async function think(trigger: "morning" | "evening" | "manual"): Promise<
   }
 }
 
-async function sendProposal(id: number, t: Thought, plan: PlanAction[]) {
+async function sendProposal(id: number, t: Thought, plan: PlanAction[], trigger: string) {
   if (!deps) return;
   let text =
-    `🧠 <b>ARES ONG</b> · ${esc(t.mood ?? "")}\n\n${esc(t.summary)}\n` +
+    `${trigger === "evening" ? "🌙 <b>Bugungi kundaligim</b>" : trigger === "morning" ? "☀️ <b>Bugungi rejam</b>" : "🧠 <b>Tahlil</b>"}\n\n${esc(t.summary)}\n` +
     (t.insights?.length ? `\n<b>Xulosalarim:</b>\n${t.insights.map((x) => `• ${esc(x)}`).join("\n")}\n` : "");
   if (!plan.length) {
-    text += "\nHozir qo'shimcha ish kerak emas.";
+    if (trigger !== "evening") text += "\nHozir qo'shimcha ish kerak emas.";
     await deps.bot.api.sendMessage(deps.ownerId, text.slice(0, 4000), { parse_mode: "HTML" }).catch(() => {});
     return;
   }
   text +=
-    `\n<b>Rejam (${plan.length} qadam):</b>\n` +
-    plan.map((p, i) => `${i + 1}. ${KIND_ICON[p.kind] ?? "▫️"} <b>${esc(p.agent)}</b>: ${esc(p.action)}\n   <i>${esc(p.why)}</i>`).join("\n") +
-    `\n\nBitta ruxsat — hammasini oxirigacha bajaraman, qayta so'ramayman.`;
-  const kb = new InlineKeyboard().text("✅ Hammasiga ruxsat", `mind:ok:${id}`).text("✖️ Kerak emas", `mind:no:${id}`);
+    ([["O'zim bajaryapman (xavfsiz)", plan.filter((p) => p.auto)], ["Ruxsatingiz kerak", plan.filter((p) => !p.auto)]] as [string, PlanAction[]][])
+      .filter(([, l]) => l.length)
+      .map(([h, l]) => `\n<b>${h}:</b>\n${l.map((p, i) => `${i + 1}. ${esc(p.action)}\n   <i>${esc(p.why)}</i>`).join("\n")}`)
+      .join("\n");
+  if (plan.every((p) => p.auto)) return void (await deps.bot.api.sendMessage(deps.ownerId, text.slice(0, 4000), { parse_mode: "HTML" }).catch(() => {}));
+  const kb = new InlineKeyboard().text("✅ Ruxsat", `mind:ok:${id}`).text("✖️ Rad etish", `mind:no:${id}`);
   await deps.bot.api.sendMessage(deps.ownerId, text.slice(0, 4000), { parse_mode: "HTML", reply_markup: kb }).catch(() => {});
+}
+
+/** Xavfsiz qadamlar: ruxsatsiz, lekin faqat o'qish/tahlil/xotira — hech kimga yozilmaydi, hech narsa o'chirilmaydi */
+async function runAuto(id: number, steps: PlanAction[], last: boolean) {
+  let out = "";
+  try {
+    if ((await budget()).left <= 0 || isPaused()) throw new Error("limit yoki pauza sababli bajarilmadi");
+    out = await deps!.runApproved(
+      `[ARES tashabbusi: bularni egasi buyurmagan, o'zing foydali deb topgansan.]\nFaqat shu ichki, xavfsiz ishlarni bajar. Hech kimga xabar yozma, post qo'yma, hech narsani o'chirma, sotib olma, deploy qilma:\n${steps.map((p, i) => `${i + 1}. ${p.action} — ${p.why}`).join("\n")}\n\nOxirida 1–3 gapda natijani yoz.`
+    );
+  } catch (e: any) {
+    out = `Bajarilmadi: ${String(e?.message ?? e).slice(0, 300)}`;
+  }
+  await sql(`UPDATE mind_journal SET result=$2, status=CASE WHEN $3 THEN 'done' ELSE status END WHERE id=$1`, [id, out.slice(0, 4000), last]);
 }
 
 /** Rejani tasdiqlash: bitta ruxsat — Core butun rejani bajaradi */
@@ -224,7 +269,7 @@ export async function decide(id: number, ok: boolean, via: string): Promise<stri
   if (!j) return "Bu reja allaqachon hal qilingan.";
   audit("permission", ok ? "ARES ONG rejasiga bitta ruxsat berildi" : "ARES ONG rejasi rad etildi", { target: `reja #${id}`, decision: via });
   if (!ok) return "Mayli, bu safar rejani bajarmayman.";
-  const plan = j.plan as PlanAction[];
+  const plan = (j.plan as PlanAction[]).filter((p) => !p.auto);
   const prompt =
     `ARES ONG rejasi (#${id}) — egasi BITTA ruxsat bilan hammasini tasdiqladi. Har bir qadamni tegishli agentga topshirib, oxirigacha bajar:\n` +
     plan.map((p, i) => `${i + 1}. [${p.agent}] ${p.action} — sabab: ${p.why}${p.kind === "code" ? " (KOD: faqat mcp__repo__repo_sync → workspace/ares-src da o'zgartirish → mcp__repo__repo_open_pr. /app ga tegma)" : ""}`).join("\n") +
@@ -232,7 +277,7 @@ export async function decide(id: number, ok: boolean, via: string): Promise<stri
   void (async () => {
     try {
       const out = await deps!.runApproved(prompt);
-      await sql(`UPDATE mind_journal SET status='done', result=$2 WHERE id=$1`, [id, out.slice(0, 4000)]);
+      await sql(`UPDATE mind_journal SET status='done', result=concat_ws(E'\n\n', result, $2::text) WHERE id=$1`, [id, out.slice(0, 4000)]);
     } catch (e: any) {
       await sql(`UPDATE mind_journal SET status='failed', result=$2 WHERE id=$1`, [id, String(e?.message ?? e).slice(0, 1000)]);
     }

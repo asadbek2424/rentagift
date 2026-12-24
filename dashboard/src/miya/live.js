@@ -48,7 +48,9 @@ export async function start(B) {
     d.items.sort((a, b) => (a.date < b.date ? -1 : 1)); // sig'masa — eng eskisi almashadi
     d.items.forEach(keep);
     B.setMemories(d.items);
-    B.setState(d.state, d.text);
+    B.setState(d.brain.state, d.brain.text, d.brain.last);
+    B.setInner(d.inner);
+    approvals(d.approvals);
     control(d.control);
     think(d.items.find((m) => m.id === d.thought));
     $("note").textContent = d.items.length ? "Katta nuqta bitta xotira. Bosib o‘qing." : "Xotira hozircha bo‘sh. ARES bilan gaplashsangiz, shu yerda to‘ladi.";
@@ -57,18 +59,50 @@ export async function start(B) {
   function think(m) {
     if (!m) return;
     thought = m.id;
-    $("thought").textContent = m.title.replace(/^O'y: /, "");
+    $("thought").textContent = m.title.replace(/^Kundalik: /, "");
     $("thought").hidden = false;
   }
   $("thought").onclick = () => B.show(thought);
   const control = (c) => dispatchEvent(new CustomEvent("ares:control", { detail: c }));
+
+  // ---- RUXSAT: yurak sariq, "Ruxsat / Rad etish". Bir nechta bo'lsa — birin-ketin
+  const skipped = new Set();
+  let list = [];
+  function approvals(l) {
+    list = l ?? [];
+    const a = list.find((x) => !skipped.has(x.id)), box = $("permit");
+    box.hidden = !a;
+    if (!a || box.dataset.id === a.id) return;
+    box.dataset.id = a.id;
+    const mk = (tag, text, cls) => Object.assign(document.createElement(tag), { textContent: text ?? "", className: cls ?? "" });
+    const row = mk("div", "", "row"), msg = mk("p", "", "msg"), yes = mk("button", "Ruxsat", "yes"), no = mk("button", "Rad etish"), wait = mk("button", "Keyinroq", "plain");
+    const send = async (body) => {
+      yes.disabled = no.disabled = wait.disabled = true;
+      try {
+        const d = await get("/api/miya/approval", { id: a.id, ...body });
+        say(body.later ? "Keyinroq" : body.ok ? "Ruxsat" : "Rad etildi", d.message);
+        skipped.add(a.id);
+        approvals(list);
+      } catch (e) {
+        yes.disabled = no.disabled = wait.disabled = false;
+        msg.textContent = e.userText ?? "Yuborilmadi. Qayta bosing.";
+      }
+    };
+    yes.onclick = () => send({ ok: true });
+    no.onclick = () => send({ ok: false });
+    wait.onclick = () => send({ later: true });
+    row.append(yes, no);
+    box.replaceChildren(mk("h2", a.title), mk("p", a.detail), row, wait, msg);
+  }
   B.onHeart = () => dispatchEvent(new Event("ares:heart"));
 
   // ---- buyruq: Core'da bajariladi, javob SSE bilan keladi (aloqa uzilsa — so'rab olinadi)
   const waiting = new Map();
+  let last = 0; // oxirgi buyruqning javobi ko'rsatiladi
   const early = new Map();
   const settle = (a) => {
     const w = waiting.get(a.id);
+    if (!a.done) return void (w && last === a.id && B.partial(a.text)); // javob oqib chiqyapti
     if (!w) return void early.set(a.id, a);
     waiting.delete(a.id);
     a.ok ? w.ok(a) : w.no(Object.assign(new Error("bajarilmadi"), { userText: a.text }));
@@ -77,6 +111,7 @@ export async function start(B) {
     say("Buyruq", q);
     const { id, paused } = await get("/api/miya/ask", { q });
     if (paused) say("Navbatda", "ARES to‘xtatilgan. Davom ettirish uchun yurakni bosing.");
+    last = id;
     return new Promise((ok, no) => {
       waiting.set(id, { ok, no });
       if (early.has(id)) settle(early.get(id));
@@ -160,24 +195,35 @@ export async function start(B) {
     return false;
   };
   const on = {
-    state: (s) => B.setState(s.state, s.text),
+    thinking: (d) => B.setState("thinking", d.text, d.last),
+    idle: (d) => B.setState("idle", "", d.last),
+    error: (d) => B.setState("error", d.text, d.last),
+    paused: (d) => B.setState("paused", "", d.last),
+    approval: (d) => B.setState("approval", `Ruxsat kutmoqda: ${d.text}`, d.last),
+    command: () => B.command(),
+    inner(d) {
+      B.setInner(d);
+      dispatchEvent(new CustomEvent("ares:control", { detail: { inner: d } }));
+    },
+    approvals,
     control,
     answer: settle,
-    memory(m) {
+    memory_add(m) {
       const old = B.has(m.id);
       keep(m);
       B.addMemory(m);
       if (!often("mem", 350)) say(old ? "Yangilandi" : "Keldi", m.title);
       if (m.id.startsWith("ong:")) think(m);
     },
-    forget: (ids) => ids.forEach((id) => B.removeMemory(id)),
+    memory_delete: (ids) => ids.forEach((id) => B.removeMemory(id)),
     recall(ids) {
       const n = B.recall(ids);
       const names = ids.map((i) => titles.get(i)).filter(Boolean);
       if (n && names.length) say("O‘qidi", names[0] + (names.length > 1 ? ` va yana ${names.length - 1} ta` : ""));
     },
     skill: (id) => B.has(id) && !often(id, 3000) && (B.recall([id]), say("Ko‘nikma", titles.get(id) ?? "")),
-    tool(t) {
+    tool: () => B.tool(),
+    flow(t) {
       const r = AGENT[t.agent];
       if (t.phase === "ok" && r && !often("t" + t.agent, 2500)) B.stream(r, "in", 2);
     },

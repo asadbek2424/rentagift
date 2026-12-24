@@ -2,10 +2,19 @@ import { useEffect, useState } from "react";
 import { call } from "../lib/api";
 
 /** YURAK PANELI: to'xtatish, davom ettirish, joriy vazifa, amallar tarixi, bugungi xarajat, shaxsiyat. Hammasi serverdagi haqiqiy holat. */
-type Info = { paused: boolean; queued: number; current: { title: string; since: number; step: { text: string } | null } | null; held: string | null; spent: number; limit: number; fault: string | null; history?: Row[] };
+type Info = { paused: boolean; queued: number; current: { title: string; since: number; step: { text: string } | null } | null; held: string | null; spent: number; limit: number; fault: string | null; history?: Row[]; inner?: Inner; approvals?: { id: string; title: string; detail: string }[]; mind?: Mind };
+type Inner = { ishonch: number; qiziqish: number; yuklama: number; log: { at: number; what: string; ishonch: number; qiziqish: number }[] };
+type Mind = { goal: string; reflection: { at: string; task: string; did: string; wrong: string; next: string } | null; diary: { at: string; summary: string } | null };
 type Row = { id: number; title: string; status: string; error: string | null; at: string; sec: number };
 const ST: Record<string, string> = { done: "bajarildi", running: "bajarilyapti", failed: "bajarilmadi" };
 const dur = (s: number) => (s < 60 ? `${s} soniya` : `${Math.floor(s / 60)} daqiqa ${s % 60} soniya`);
+/** Oxirgi o'zgarishning sababi — raqamlar qayerdan kelganini ko'rsatadi */
+const why = (i: Inner) => {
+  const l = i.log[0];
+  if (!l) return "Hali o'zgarmagan: faqat bajarilgan ish va xatolardan o'zgaradi.";
+  const [n, v] = l.ishonch ? ["ishonch", l.ishonch] : ["qiziqish", l.qiziqish];
+  return `Oxirgi o'zgarish: ${n} ${v > 0 ? "+" : ""}${v}, sababi «${l.what.slice(0, 70)}»`;
+};
 const time = (d: string) => new Date(d).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 export function HeartPanel({ close }: { close: () => void }) {
@@ -46,6 +55,15 @@ export function HeartPanel({ close }: { close: () => void }) {
     setBusy(false);
   };
 
+  const permit = async (id: string, ok: boolean) => {
+    setBusy(true);
+    await call("POST", "/api/miya/approval", { id, ok }).then(
+      () => setErr(""),
+      (e) => setErr(e.message)
+    );
+    await load();
+    setBusy(false);
+  };
   return (
     <section className="heart" role="dialog" aria-label="ARES boshqaruvi">
       <button className="x" onClick={close} aria-label="Yopish">
@@ -83,6 +101,66 @@ export function HeartPanel({ close }: { close: () => void }) {
               Bekor qilish
             </button>
           </div>
+
+          {d.approvals?.map((a) => (
+            <div key={a.id}>
+              <h3>Ruxsat kutmoqda</h3>
+              <p className="now">{a.title}</p>
+              <p className="sub" style={{ whiteSpace: "pre-line" }}>
+                {a.detail}
+              </p>
+              <div className="row">
+                <button className="main" disabled={busy} onClick={() => permit(a.id, true)}>
+                  Ruxsat
+                </button>
+                <button disabled={busy} onClick={() => permit(a.id, false)}>
+                  Rad etish
+                </button>
+              </div>
+            </div>
+          ))}
+
+          {d.mind && (
+            <>
+              <h3>Hozirgi maqsadi</h3>
+              <p className="now">{d.mind.goal}</p>
+            </>
+          )}
+          {d.inner && (
+            <>
+              <h3>Holati</h3>
+              {(
+                [
+                  ["Ishonch", d.inner.ishonch],
+                  ["Qiziqish", d.inner.qiziqish],
+                  ["Yuklama", d.inner.yuklama],
+                ] as const
+              ).map(([n, v]) => (
+                <div className="meter" key={n}>
+                  <span>{n}</span>
+                  <div className="bar">
+                    <i style={{ width: `${v}%` }} />
+                  </div>
+                  <b>{v}</b>
+                </div>
+              ))}
+              <p className="sub">{why(d.inner)}</p>
+            </>
+          )}
+          {d.mind?.reflection && (
+            <>
+              <h3>Oxirgi xulosasi</h3>
+              <p className="now">{d.mind.reflection.did}</p>
+              {d.mind.reflection.wrong && <p className="sub">Xato: {d.mind.reflection.wrong}</p>}
+              <p className="sub">Keyingi safar: {d.mind.reflection.next}</p>
+            </>
+          )}
+          {d.mind?.diary && (
+            <>
+              <h3>Oxirgi kundalik, {time(d.mind.diary.at)}</h3>
+              <p className="now">{d.mind.diary.summary}</p>
+            </>
+          )}
 
           <h3>Bugungi xarajat</h3>
           <p className="now">

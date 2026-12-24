@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { kvGet, kvSet } from "../db.js";
 import { redact } from "../security.js";
+import { selfBlock } from "./self.js";
 
 const DIR = path.join(process.env.DATA_DIR ?? path.resolve("data"), "persona");
 export type Name = "ARES" | "EGASI";
@@ -65,4 +66,4 @@ export function upsertLine(text: string, k: string, v: string | null): string {
 export async function profileSet(k: string, v: string | null) {
   if (key(k)) await savePersona("EGASI", upsertLine(cache.EGASI, k, v));
 }
-export const personaBlock = () => `\n\n<shaxsiyat>\n${cache.ARES.trim()}\n</shaxsiyat>\n\n<egasi_haqida>\n${cache.EGASI.trim()}\n</egasi_haqida>\n(Egasi haqidagi yangi yoki o'zgargan muhim narsani mcp__memory__profile_update bilan yangila.)`;
+export const personaBlock = () => `${selfBlock()}\n\n<shaxsiyat>\n${cache.ARES.trim()}\n</shaxsiyat>\n\n<egasi_haqida>\n${cache.EGASI.trim()}\n</egasi_haqida>\n(Egasi haqidagi yangi yoki o'zgargan muhim narsani mcp__memory__profile_update bilan yangila.)`;

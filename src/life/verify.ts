@@ -6,6 +6,7 @@ export type Call = { name: string; ok: boolean; error?: string };
 
 const short = (n: string) => n.replace(/^mcp__[a-z0-9]+__/, "");
 const READ = /^(Read|Glob|Grep|WebSearch|WebFetch|ToolSearch|LS|Skill|TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet)$|_(list|search|read|status|overview|get|chats|accounts|people|recent|info|contacts|profile|inbox|messages|history|groups|screen|chat|extract|open|stats)$/;
+export const isAction = (n: string) => !isRead(n);
 const isRead = (n: string) => READ.test(n) && !/open_app|open_url|pc_open/.test(n);
 /** Fayl/kod o'zgardi — keyin ishga tushirib yoki o'qib tekshirilishi kerak */
 const WRITES = /^(Write|Edit|MultiEdit|NotebookEdit)$/;
@@ -14,7 +15,8 @@ const CLAIM = /\b(yubordim|yuborildi|jo['‘’`]?natdim|bajardim|bajarildi|saql
 const HONEST = /(bo['‘’`]?lmadi|olmadim|bajarilmadi|yuborilmadi|xato|muvaffaqiyatsiz|topilmadi|topa olma|ilojsiz|imkoni yo['‘’`]?q|rad etildi|taqiqlangan|to['‘’`]?xta)/i;
 
 /** null — hammasi joyida; string — modelga aytiladigan sabab */
-export function verdict(calls: Call[], text: string): string | null {
+/** strict — ishonch past: har amaldan keyin alohida tekshiruv talab qilinadi */
+export function verdict(calls: Call[], text: string, strict = false): string | null {
   const acts = calls.filter((c) => !isRead(c.name));
   if (CLAIM.test(text) && !HONEST.test(text) && !acts.some((c) => c.ok))
     return "Javobingda ish bajarildi deyilgan, lekin bu ishda birorta amal muvaffaqiyatli bajarilmagan. Hozir haqiqatan bajar. Imkoni bo'lmasa yoki gap avval qilingan ish haqida bo'lsa — buni aniq ayt.";
@@ -27,5 +29,10 @@ export function verdict(calls: Call[], text: string): string | null {
   const w = calls.map((c) => c.ok && WRITES.test(c.name)).lastIndexOf(true);
   if (w >= 0 && !calls.slice(w + 1).some((c) => c.ok && CHECKS.test(c.name)))
     return "Fayl o'zgartirilgan, lekin natija tekshirilmagan. Uni ishga tushirib yoki ochib tekshir, xato bo'lsa tuzat, keyin yakuniy javobni to'liq yoz.";
+  if (strict) {
+    const last = calls.map((c) => c.ok && !isRead(c.name)).lastIndexOf(true);
+    if (last >= 0 && !calls.slice(last + 1).some((c) => c.ok) && !/\?\s*$/.test(text.trim()))
+      return "Oxirgi ishlarda xato bo'lgani uchun ishonch past: shu amal natijasini alohida tekshir (o'qib, ro'yxatini ko'rib yoki qayta so'rab). Tekshirib bo'lmasa yoki natija noaniq bo'lsa — egasidan bitta aniq savol so'ra.";
+  }
   return null;
 }

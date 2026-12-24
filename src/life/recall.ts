@@ -28,7 +28,7 @@ const one = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 /** Nomzodlar: hamma bilim va vazifalar, oxirgi suhbat va fayllar (ko'nikmalar kerak emas) */
 export function candidates(items: Item[]): Item[] {
   const top = (r: string, n: number) => items.filter((m) => m.region === r).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, n);
-  return [...top("facts", 220), ...top("tasks", 60), ...top("chats", 60), ...top("files", 60)];
+  return [...top("facts", 220), ...top("tasks", 60), ...top("chats", 60), ...top("files", 60), ...top("skills", 200).filter((m) => m.id.startsWith("tajriba:")).slice(0, 60)];
 }
 async function byMeaning(q: string, list: Item[]): Promise<Item[]> {
   const r = await askStructured<{ ids: number[] }>(
@@ -57,10 +57,12 @@ export async function recallFor(q: string): Promise<Item[]> {
 }
 /** Bilimlar — ishonchli; suhbat va fayllar nomi begonadan kelishi mumkin — ma'lumot sifatida */
 export function recallBlock(hits: Item[]): string {
+  const exp = hits.filter((h) => h.id.startsWith("tajriba:"));
   const own = hits.filter((h) => h.region === "facts" || /^(maqsad|eslatma|memory):/.test(h.id));
-  const other = hits.filter((h) => !own.includes(h));
+  const other = hits.filter((h) => !own.includes(h) && !exp.includes(h));
   return (
     (own.length ? `\n\nARES XOTIRASI — shu gapga tegishli yozuvlar (yangilash: memory_save id bilan):\n<relevant_memory>\n${own.map((h) => `[${h.id.replace(/^memory:/, "")}] ${h.title}\n${h.text.slice(0, 700)}`).join("\n\n")}\n</relevant_memory>` : "") +
+    (exp.length ? `\n\nO'XSHASH ISHLARDAGI TAJRIBANG (shu xulosalarga amal qil):\n${exp.map((h) => `- ${h.title.replace(/^Tajriba: /, "")} → ${h.text.split("\n").slice(1).join(" ")}`).join("\n")}` : "") +
     (other.length ? `\n\n${untrusted("boshqa_yozuvlar", other.map((h) => `${h.title}: ${h.region === "chats" ? "Telegram/dashboard suhbati" : one(h.text, 200)}`).join("\n"))}` : "")
   );
 }

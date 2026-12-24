@@ -31,6 +31,10 @@ import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
 import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
 import { registerMiyaApi } from "./life/miya.js";
+import { initSelf } from "./life/self.js";
+import { migrateReflect } from "./life/reflect.js";
+import { migrateApproval, registerApprovals } from "./life/approval.js";
+import { initInner } from "./life/inner.js";
 import { initPersona } from "./life/persona.js";
 import { budget, initControl, onBudgetNotice, setLimit } from "./life/control.js";
 import { migrateLife, startLife } from "./life/heartbeat.js";
@@ -117,6 +121,9 @@ await migrateMemoryEngine();
 await migrateAudit();
 await migrateMind();
 await migrateLife();
+await initSelf(); // o'zlik: DATA_DIR/persona/self.json
+await migrateReflect();
+await migrateApproval();
 await initPersona(); // shaxsiyat: DATA_DIR/persona/ARES.md, EGASI.md
 await initControl(); // pauza, kunlik limit
 await migrateSocial();
@@ -149,6 +156,7 @@ startHealth(bot);
 startOpsMonitor(bot, OWNER_ID); // Monitor/Ops AI: xizmat ishdan chiqsa, xatolar ko'paysa, xarajat oshsa — ogohlantirish
 registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
 registerLegalPages(); // /privacy va /terms — Google OAuth uchun ochiq sahifalar
+await initInner(() => core.state());
 registerMiyaApi(core, bot, OWNER_ID); // 3D MIYA: /miya/index.html
 registerMindApi(); // ARES ONG: kundalik, maqsadlar, reja
 // ARES ONG: kuniga belgilangan vaqtda o'zi fikrlaydi; rejaga BITTA ruxsat — Core butun rejani qayta so'ramasdan bajaradi
@@ -211,6 +219,7 @@ bot.use(async (ctx, next) => {
 
 registerApprovalHandlers(bot, OWNER_ID);
 registerClaudeTokenOwner(bot); // /token
+registerApprovals(bot, OWNER_ID); // o'zlik takliflari
 registerCoreMode(bot, OWNER_ID); // /model, /rejim
 registerTgAccounts(bot, OWNER_ID); // /telegram — qo'shimcha akkauntlar (faqat o'qish)
 registerJarvisOwner(bot);
@@ -330,7 +339,7 @@ bot.command("limit", async (ctx) => {
 });
 bot.command("sinov", async (ctx) => {
   if (ctx.chat.type !== "private") return;
-  await quietly(() => ctx.reply("🧪 Haqiqiy Claude bilan 5 ta sinov boshlandi. 3–5 daqiqa ketadi, tugagach natijasini yozaman. Miyani ochib tursangiz, jonli ko'rasiz."));
+  await quietly(() => ctx.reply("🧪 Haqiqiy Claude bilan 9 ta sinov boshlandi. 4–6 daqiqa ketadi, tugagach natijasini yozaman. Miyani ochib tursangiz, jonli ko'rasiz."));
   void runSinov(core, OWNER_ID, WORKSPACE, (t) => quietly(() => bot.api.sendMessage(OWNER_ID, t))).catch((e) => console.error("sinov:", e));
 });
 
