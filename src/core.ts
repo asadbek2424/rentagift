@@ -135,6 +135,8 @@ export type CoreSink = {
   mcp?: { servers: Record<string, any>; allow: string[] };
   /** Avtomatik xotiraga yozilmasin (masalan, workflow ishga tushirishlari — ishonchsiz kirish ma'lumoti bilan) */
   noMemory?: boolean;
+  /** /sinov ishi — kunlik suhbat yozuviga tushmaydi */
+  test?: boolean;
   /** Egasi butun ishga oldindan BITTA ruxsat bergan (ARES ONG rejasi) — ish davomida qayta so'ralmaydi */
   preApproved?: boolean;
   /** Shu chatning oldingi suhbati, reply va bildirishnomalar (resumed — SDK sessiyasi tirik). tainted: ichida begona matn bor */
@@ -742,7 +744,7 @@ export function createCore(bot: Bot, workspace: string) {
 
       // Javob qayerga ketdi: Telegram'ga — Core → Telegram yo'li
       void emitEvent("result", "core", origin, finalText || "(bo'sh javob)", undefined, undefined, { taskId: coreTask, flowId, status: failedMsg ? "error" : "ok", size: Buffer.byteLength(finalText) });
-      if (sink.owner && !failedMsg && finalText && !sink.noMemory) void logDialog(prompt, finalText); // kunlik xulosa uchun
+      if (sink.owner && !failedMsg && finalText && !sink.noMemory && !sink.test) void logDialog(prompt, finalText); // kunlik xulosa uchun
       noteOutcome(failedMsg ? `${failedMsg} ${finalText}` : finalText, !failedMsg);
       if (sink.owner) learn(prompt, finalText, ledger, !failedMsg, sentBack, !!sink.noMemory);
       await sink.onFinal(finalText || "(bo'sh javob)", !failedMsg);
