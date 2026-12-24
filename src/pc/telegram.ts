@@ -207,7 +207,7 @@ export function registerPcOwner(bot: Bot) {
     wpWait.set(ctx.chat!.id, { device: dev, exp: Date.now() + 5 * 60_000 });
     await ctx.reply(`🖼 «${esc(nm)}» uchun fon rasmini yuboring (5 daqiqa ichida).`);
   });
-  bot.on("message:photo", async (ctx) => {
+  bot.on("message:photo", async (ctx, next) => {
     if (ctx.chat.type !== "private" && !roomOf(ctx.chat.id)) return;
     const w = wpWait.get(ctx.chat.id);
     const cap = String(ctx.message.caption ?? "").toLowerCase();
@@ -217,7 +217,7 @@ export function registerPcOwner(bot: Bot) {
       wpWait.delete(ctx.chat.id);
     } else if (/\bfon\b|wallpaper|oboy|workstol|рабочий стол|обои/.test(cap)) {
       device = splitDevice(cap).device;
-    } else return; // fon niyati yo'q — boshqa rasmlarга tegmaymiz
+    } else return next(); // fon niyati yo'q — boshqa rasmlarга tegmaymiz
     const photo = ctx.message.photo[ctx.message.photo.length - 1];
     await applyWallpaper(ctx, photo.file_id, device);
   });

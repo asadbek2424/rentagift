@@ -164,6 +164,7 @@ async function ask(rid: string, text: string, voice = false) {
     lane: "phone",
     approvalChatId: OWNER,
     timeoutMs: 10 * 60_000,
+    owner: true,
     extraSystem:
       "JAVOB KANALI: egasining TELEFONI (ARES ilovasi). Javob ovoz bilan o'qib beriladi va ekranda chiqadi — " +
       "qisqa, oddiy gaplar bilan yoz (1–4 gap), markdown, jadval, havola va emoji ishlatma. " +

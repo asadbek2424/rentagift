@@ -308,7 +308,10 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
   return async (toolName, input, { signal }) => {
     // ---- AVTO REJIM: egasidan HECH QACHON so'ralmaydi — kod o'zi qaror qiladi (autonomy.ts) ----
     if (getAutonomy() === "avto") {
-      const d = decideAuto(toolName, input, { ws, tainted: session.tainted, ownerText: session.ownerText });
+      // Ochiq havoladan workspace'ga yuklab olish (GET, 600 belgigacha) — WebFetch bilan bir xil: begona matn o'qilgandan keyin ham mumkin
+      const cmd = toolName === "Bash" ? String(input.command ?? "") : "";
+      const tainted = session.tainted && !(cmd && cmd.length <= 600 && isSafeDownload(cmd, ws));
+      const d = decideAuto(toolName, input, { ws, tainted, ownerText: session.ownerText });
       const what =
         toolName === "Bash" ? String(input.command ?? "") : toolName === "WebFetch" ? String(input.url ?? "") : String(input.file_path ?? input.path ?? JSON.stringify(input)).slice(0, 300);
       // faqat o'qish (workspace ichida) jurnalni to'ldirib yubormasin
