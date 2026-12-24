@@ -4,6 +4,11 @@
  */
 export type Call = { name: string; ok: boolean; error?: string };
 
+/** Kanal imkoni yo'q (masalan ARES'ning ichki ishida fayl yuboriladigan chat yo'q) — bu ishning xatosi emas */
+export const NO_FILE_CHANNEL = "Bu kanalda fayl yuborib bo'lmaydi";
+export const isChannelLimit = (c: Call) => !c.ok && !!c.error?.includes(NO_FILE_CHANNEL);
+const SENT = /\b(yubordim|yuborildi|jo['‘’`]?natdim)/i;
+
 const short = (n: string) => n.replace(/^mcp__[a-z0-9]+__/, "");
 const READ = /^(Read|Glob|Grep|WebSearch|WebFetch|ToolSearch|LS|Skill|TodoWrite|TaskCreate|TaskUpdate|TaskList|TaskGet)$|_(list|search|read|status|overview|get|chats|accounts|people|recent|info|contacts|profile|inbox|messages|history|groups|screen|chat|extract|open|stats)$/;
 export const isAction = (n: string) => !isRead(n);
@@ -21,7 +26,7 @@ export function verdict(calls: Call[], text: string, strict = false): string | n
   if (CLAIM.test(text) && !HONEST.test(text) && !acts.some((c) => c.ok))
     return "Javobingda ish bajarildi deyilgan, lekin bu ishda birorta amal muvaffaqiyatli bajarilmagan. Hozir haqiqatan bajar. Imkoni bo'lmasa yoki gap avval qilingan ish haqida bo'lsa — buni aniq ayt.";
   // oxirgi urinishi xato bilan tugagan va javobda aytilmagan amallar
-  const failed = acts.filter((c, i) => !c.ok && !acts.slice(i + 1).some((d) => d.ok));
+  const failed = acts.filter((c, i) => !c.ok && (!isChannelLimit(c) || SENT.test(text)) && !acts.slice(i + 1).some((d) => d.ok));
   if (failed.length && !HONEST.test(text)) {
     const f = failed.at(-1)!;
     return `«${short(f.name)}» xato bilan tugagan (${(f.error ?? "sabab noma'lum").slice(0, 160)}), javobda esa bu aytilmagan. Boshqa yo'l bilan bajar; bo'lmasa nima bajarilmaganini ochiq yoz.`;

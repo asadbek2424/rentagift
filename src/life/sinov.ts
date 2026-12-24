@@ -101,7 +101,8 @@ export async function runSinov(core: Core, ownerId: number, workspace: string, t
       [r1] = await sql(`SELECT id, did, next FROM reflections WHERE id > $1 ORDER BY id DESC LIMIT 1`, [r0.id]);
     }
     const i1 = inner();
-    res.push(line(i1.ishonch >= i0.ishonch && !!i1.log.find((l) => l.what.includes(`${C}-g`) && l.ishonch > 0), "g", "ish bajarilsa ishonch oshadimi", `${i0.ishonch} → ${i1.ishonch}, sabab: ${i1.log.find((l) => l.ishonch > 0)?.what ?? "yo'q"}`));
+    const own = i1.log.find((l) => l.what.includes(`${C}-g`) && l.ishonch); // aynan shu ishning yozuvi
+    res.push(line(i1.ishonch >= i0.ishonch && !!own && own.ishonch > 0, "g", "ish bajarilsa ishonch oshadimi", `${i0.ishonch} → ${i1.ishonch}, ${own ? `shu ish: ${own.ishonch > 0 ? "+" : ""}${own.ishonch}` : "shu ish hisobga olinmadi"}`));
     res.push(line(!!r1, "h", "ishdan keyin o'ziga xulosa yozadimi", r1 ? `${r1.did} Keyingi safar: ${r1.next}` : "xulosa yozilmadi"));
     if (r1) await sql(`DELETE FROM reflections WHERE id=$1`, [r1.id]);
     fs.rmSync(path.join(workspace, "output", `sinov-${C}-g.txt`), { force: true });

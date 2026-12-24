@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
+import { NO_FILE_CHANNEL } from "../life/verify.js";
 
 export type OutFile = { abs: string; rel: string; name: string; size: number; caption?: string };
 /** Sink'ning fayl yuboruvchisi: muvaffaqiyatda null, xatoda xato matni */
@@ -50,7 +51,7 @@ export function createFileDelivery(workspace: string, send: FileSender | undefin
   const startedAt = Date.now();
   const sent = new Set<string>();
   const deliver = async (f: OutFile) => {
-    if (!send) return "Bu kanalda fayl yuborib bo'lmaydi.";
+    if (!send) return `${NO_FILE_CHANNEL}. Fayl workspace'da saqlangan: ${f.rel}. Qayta urinma, javobda faqat yo'lini yoz.`;
     if (sent.has(f.abs)) return null; // takror yubormaymiz
     const err = await send(f);
     if (!err) sent.add(f.abs);
