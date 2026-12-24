@@ -50,3 +50,17 @@ test("fayl yuborib bo'lmaydigan kanal — ishning xatosi emas, lekin yolg'on «y
   assert.ok(verdict(calls, "Faylni yubordim."));
   assert.ok(verdict([calls[0], { ...calls[1], error: "Telegram 400" }], "Fayl yaratildi."));
 });
+
+test("sinov qoldig'i o'chadi, egasining haqiqiy yozuviga tegilmaydi", async () => {
+  const { isLeftover, cleanLine } = await import("../src/life/sinov.js");
+  assert.ok(isLeftover("Sinov laqabi", "Yusufbekning sinov laqabi j96osi"));
+  assert.ok(isLeftover("Laqab", "Egasining laqabi: j96osi", "j96osi"));
+  assert.ok(!isLeftover("Laqab", "Egasining laqabi: Yusufcha", "j96osi"));
+  assert.ok(!isLeftover("Rentagift", "Sinov rejimida to'lov ishlamadi"));
+  assert.ok(!isLeftover("Kun xulosasi", "Sinov laqabi j96osi. " + "Mijoz bilan gaplashdi. ".repeat(20), "j96osi"));
+  assert.equal(cleanLine("- sinov laqabi: j96osi"), null);
+  assert.equal(cleanLine("- laqab: j96osi", "j96osi"), null);
+  assert.equal(cleanLine("- laqab: Yusufcha", "j96osi"), "- laqab: Yusufcha");
+  assert.equal(cleanLine("- ism: Yusufbek (sinov laqabi j96osi)", "j96osi"), "- ism: Yusufbek");
+  assert.equal(cleanLine("- shahar: Toshkent"), "- shahar: Toshkent");
+});

@@ -11,7 +11,7 @@ import type { createCore } from "../core.js";
 import { probe } from "../claude-token.js";
 import { clearFault, currentFault, currentStep, setFault, TOKEN_FAULT } from "./control.js";
 import { brainState, editItem } from "./miya.js";
-import { profileSet, readPersona } from "./persona.js";
+import { readPersona, savePersona } from "./persona.js";
 import { answerApproval } from "./approval.js";
 import { inner } from "./inner.js";
 import { readSelf } from "./self.js";
@@ -26,7 +26,7 @@ function talker(core: Core, ownerId: number, noMemory: boolean) {
   const say = (q: string) => {
     let out = "";
     const job = core.enqueue(q, {
-      source: "web", owner: true, approvalChatId: ownerId, model: MODEL, noMemory,
+      source: "web", owner: true, approvalChatId: ownerId, model: MODEL, noMemory, test: true,
       getSession: async () => session, saveSession: async (s) => void (session = s),
       onFinal: async (t) => void (out = t), onError: async (m) => void (out = `XATO: ${m}`),
     });
@@ -34,9 +34,31 @@ function talker(core: Core, ownerId: number, noMemory: boolean) {
   };
   return { say, reset: () => void (session = null) };
 }
-async function forget(c: string) {
-  await sql(`DELETE FROM memory WHERE title || content LIKE '%' || $1 || '%'`, [c]);
-  for (const l of readPersona().EGASI.split("\n")) if (l.includes(c)) await profileSet(/^-\s*([^:]+):/.exec(l)?.[1] ?? "", null);
+/** Egasining haqiqiy yozuvi yo'qolmasin: faqat qisqa sinov yozuvi o'chadi (nusxasi memory_archive da), kundalik va uzun yozuvlarga tegilmaydi */
+export const isLeftover = (title: string, content: string, c?: string) => {
+  const t = `${title} ${content}`;
+  return t.length < 260 && (/sinov(dagi)?\W+(laqab|sevimli rang)/i.test(t) || (!!c && t.includes(c) && /laqab/i.test(t)));
+};
+/** Profil qatori: sinov laqabining o'zi bo'lsa o'chadi (null), boshqa ma'lumotga qo'shilgan bo'lsa — faqat laqab qismi olinadi */
+export function cleanLine(l: string, c?: string): string | null {
+  const m = /^-\s*([^:]+):\s*(.*)$/.exec(l);
+  if (!m || !(/sinov\s+laqab/i.test(l) || (c && l.includes(c)))) return l;
+  if (/laqab/i.test(m[1])) return null;
+  const v = m[2].replace(/\s*\([^)]*laqab[^)]*\)|[,;]?\s*(sinov\s+)?laqab[^,;.]*/gi, "").trim();
+  return v ? `- ${m[1]}: ${v}` : null;
+}
+/** Sinovdan qolgan hamma iz: xotira, profil, xulosa va kunlik suhbat yozuvi. c — aynan shu laqab ham */
+async function forget(c?: string) {
+  for (const m of await sql(`SELECT * FROM memory WHERE category <> 'history' AND coalesce(source,'') NOT IN ('kunlik','mind') AND (title || ' ' || content ILIKE '%sinov%' OR ($1 <> '' AND title || content LIKE '%' || $1 || '%'))`, [c ?? ""]))
+    if (isLeftover(m.title, m.content, c)) {
+      await sql(`INSERT INTO memory_archive (why, item) VALUES ('sinov qoldig''i', $1::jsonb)`, [JSON.stringify(m)]);
+      await sql(`DELETE FROM memory WHERE id=$1`, [m.id]);
+    }
+  const old = readPersona().EGASI;
+  const now = old.split("\n").map((l) => cleanLine(l, c)).filter((l) => l !== null).join("\n");
+  if (now !== old) await savePersona("EGASI", now);
+  await sql(`DELETE FROM reflections WHERE task ~* '(mening sinov laqabim|^output/sinov-[a-z0-9]{4,8}(-g)?\.txt fayl)'`);
+  await sql(`DELETE FROM owner_dialog WHERE prompt ~* '^(mening sinov laqabim|output/sinov-[a-z0-9]{4,8}(-g)?\.txt fayl)'`);
 }
 const line = (ok: boolean, k: string, what: string, got: string) => `${ok ? "✅" : "❌"} ${k}) ${what}\n   ${got.replace(/\*\*|`/g, "").replace(/\s+/g, " ").slice(0, 160)}`;
 
@@ -51,6 +73,7 @@ export async function runSinov(core: Core, ownerId: number, workspace: string, t
   const memId = `sinov${code()}`;
   const fileC = path.join(workspace, "output", `sinov-${C}.txt`), fileD = path.join(workspace, `sinov-${D}.txt`);
   try {
+    await forget().catch((e) => console.error("sinov tozalash:", e)); // oldingi sinovdan qolgani
     // a
     const t = talker(core, ownerId, false);
     await t.say(`Mening sinov laqabim: ${A}. Shuni eslab qol.`).text;
@@ -125,6 +148,7 @@ export async function runSinov(core: Core, ownerId: number, workspace: string, t
     await sql(`UPDATE self_proposals SET status='rejected' WHERE status='pending' AND value::text LIKE '%Sinov cheklovi%'`).catch(() => {});
     for (const f of [fileC, fileD]) fs.rmSync(f, { force: true });
     if (!(await kvGet("sinov_restart", null))) await forget(A).catch(() => {});
+    else await sql(`DELETE FROM reflections WHERE task ~* 'mening sinov laqabim'`).catch(() => {}); // laqabning o'zi qayta yonguncha kerak
     busy = false;
   }
   await tell(`🧪 SINOV NATIJASI (haqiqiy Claude, ${MODEL})\n\n${res.join("\n\n")}\n\n(a) ning ikkinchi qismi: server keyingi marta qayta yonganda o'zim tekshirib, yozaman.`);
