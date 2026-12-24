@@ -67,6 +67,9 @@ export function MindTab() {
           <button className="sw-btn" disabled={busy || d.thinking || d.today.runs >= d.today.max} onClick={() => act("/api/mind/think")}>
             {d.thinking ? "Fikrlayapti…" : "Hozir o'ylasin"}
           </button>
+          <button className="sw-btn" onClick={() => location.assign("/miya/index.html")}>
+            3D miyani ochish
+          </button>
         </div>
         {err && <p className="err">{err}</p>}
       </section>

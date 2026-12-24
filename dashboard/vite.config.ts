@@ -11,5 +11,5 @@ export default defineConfig({
       "/ws": { target: "ws://localhost:8080", ws: true },
     },
   },
-  build: { chunkSizeWarningLimit: 2000 },
+  build: { chunkSizeWarningLimit: 2000, rollupOptions: { input: { main: "index.html", miya: "miya/index.html" } } },
 });

@@ -1,6 +1,7 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
+import { bus } from "../events.js";
 import { forgetNode, observeMemory } from "../neural/graph.js";
 
 /** Shared Memory — barcha agentlar uchun umumiy xotira (Postgres: memory jadvali). */
@@ -78,12 +79,14 @@ export const memoryServer = createSdkMcpServer({
         );
         const hits = words.length ? rows.filter((r) => Number(r.score) > 0) : rows;
         if (!hits.length) return text("Hech narsa topilmadi.");
+        bus.emit("miya", { ids: hits.map((m) => `memory:${m.id}`), by: "memory" });
         return text(hits.map((m) => `[${m.id}] (${m.category}) ${m.title}\n${m.content}`).join("\n\n"));
       }
     ),
 
     tool("memory_read", "Bitta yozuvni id bo'yicha to'liq o'qish.", { id: z.string() }, async ({ id }) => {
       const r = await sql(`SELECT * FROM memory WHERE id=$1`, [id]);
+      if (r.length) bus.emit("miya", { ids: [`memory:${id}`], by: "memory" });
       return text(r.length ? JSON.stringify(r[0], null, 2) : "Topilmadi.");
     }),
 

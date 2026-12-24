@@ -8,7 +8,7 @@
  */
 import { sql } from "../db.js";
 import { askStructured } from "../jarvis/brain.js";
-import { emitEvent, emitScene } from "../events.js";
+import { bus, emitEvent, emitScene } from "../events.js";
 import { beginTask, endTask } from "../neural/runtime.js";
 import { observeMemory } from "../neural/graph.js";
 
@@ -39,7 +39,9 @@ export async function relevantMemory(prompt: string, limit = 5): Promise<{ id: s
       LIMIT $2`,
     [w, limit]
   );
-  return rows.filter((r: any) => Number(r.score) > 0) as any;
+  const hits = rows.filter((r: any) => Number(r.score) > 0) as any[];
+  bus.emit("miya", { ids: hits.map((r) => `memory:${r.id}`), by: "memory" }); // 3D miya: shu yozuvlar o'qildi
+  return hits as any;
 }
 
 export function relevantBlock(rows: { id: string; category: string; title: string; content: string }[]): string {
