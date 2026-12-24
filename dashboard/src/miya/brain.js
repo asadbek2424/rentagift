@@ -217,7 +217,12 @@ const v1=V3(),v2=V3();
 function screen(m){const d=flat[m.slot];v1.set(...d.p).add(U.uOff.value[m.r]);v2.copy(cam.position).sub(v1);const f=v2.dot(v3.set(...d.n))/v2.length();v1.project(cam);
   return{x:(v1.x+1)/2*innerWidth,y:(1-v1.y)/2*innerHeight,f:U.uInside.value>.5?1:f,ok:v1.z<1}}
 const v3=V3();
-function pick(x,y){let b=null,bd=26;for(const m of mem){const s=screen(m),d=Math.hypot(s.x-x,s.y-y);if(s.ok&&s.f>.1&&d<bd){bd=d;b=m}}touch();b?show(b):hideCard()}
+function pick(x,y){let b=null,bd=26;for(const m of mem){const s=screen(m),d=Math.hypot(s.x-x,s.y-y);if(s.ok&&s.f>.1&&d<bd){bd=d;b=m}}touch();
+  if(b)return show(b);
+  // yurak bosildi (miya orqasida emas) — boshqaruv paneli
+  const c=v1.set(0,0,0).applyMatrix4(heart.grp.matrixWorld).project(cam),hx=(c.x+1)/2*innerWidth,hy=(1-c.y)/2*innerHeight,hr=Math.max(46,U.uPx.value/dpr*.62*heart.grp.scale.x/view.d);
+  if(c.z<1&&U.uInside.value<.5&&Math.hypot(hx-x,hy-y)<hr){beatNow=true;hideCard();return AgentBrain.onHeart?.()}
+  hideCard()}
 
 /* ───────── 5. INTERFEYS ───────── */
 const el=(t,x,p)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;p?.append(e);return e};
@@ -226,10 +231,10 @@ REGIONS.forEach((r,i)=>{const b=el('button',null,$('regs'));b.setAttribute('aria
   b.onclick=()=>{focus=focus==i?-1:i;REGIONS.forEach((q,k)=>q.el.setAttribute('aria-pressed',focus==k));touch();if(focus<0)goHome();else{const y=[-.55,.25,.05,.85,.7][i],p=[.1,.45,-.1,.1,-.2][i];want.yaw=y;want.pitch=p;want.d=D*.72;want.t.copy(base).multiplyScalar(.4)}}});
 const counts=()=>REGIONS.forEach((r,i)=>r.b.textContent=mem.filter(m=>m.r==i).length);
 function hideCard(){$('card').hidden=true}$('x').onclick=hideCard;
-function show(m){const b=$('cardb');b.replaceChildren();el('h2',m.title,b);el('p',m.text,b).style.whiteSpace='pre-line';el('small',REGIONS[m.r].name+', '+day(m.date),b);$('card').hidden=false;recall([m.id])}
-function answer(text,list){const b=$('cardb');b.replaceChildren();el('h2',text,b);const u=el('ul',null,b);list.slice(0,6).forEach(m=>{const x=el('button',m.title,el('li',null,u));el('small',REGIONS[m.r].name+', '+day(m.date),x);x.onclick=()=>show(m)});$('card').hidden=false}
-let state='idle',asking=false;
-function setState(s){if(!STATES[s])return;state=s;$('stat').dataset.s=s;$('stat').lastChild.textContent=STATES[s].t;paint()}
+function show(m){const b=$('cardb');$('card').dataset.id=m.id;b.replaceChildren();el('h2',m.title,b);el('p',m.text,b).style.whiteSpace='pre-line';el('small',REGIONS[m.r].name+', '+day(m.date),b);AgentBrain.onCard?.(m,b);$('card').hidden=false;recall([m.id])}
+function answer(text,list){const b=$('cardb');b.replaceChildren();if(text.length<90&&!text.includes('\n'))el('h2',text,b);else el('p',text,b).style.whiteSpace='pre-wrap';const u=el('ul',null,b);list.slice(0,6).forEach(m=>{const x=el('button',m.title,el('li',null,u));el('small',REGIONS[m.r].name+', '+day(m.date),x);x.onclick=()=>show(m)});$('card').hidden=false}
+let state='idle',asking=0;
+function setState(s,text){if(!STATES[s])return;state=s;$('stat').dataset.s=s;$('stat').lastChild.textContent=text||STATES[s].t;paint()}
 let theme=0;const goal=THEMES[0].map(c=>new T.Color(c));
 function paint(){THEMES[theme].forEach((c,i)=>goal[i].set(c));if(state=='error')goal[6].set('#ff2a2a');REGIONS.forEach((r,i)=>r.i.style.setProperty('--k',THEMES[theme][i]))}
 $('color').onclick=()=>{theme=(theme+1)%THEMES.length;paint()};
@@ -239,11 +244,11 @@ function goHome(){touch();Object.assign(want,{yaw:0,pitch:.05,d:D});want.t.copy(
 $('home').onclick=()=>{focus=-1;REGIONS.forEach(q=>q.el.setAttribute('aria-pressed',false));if(split)$('split').click();goHome();lastTouch=-1e9};
 $('film').onclick=()=>startFilm(true);
 const norm=s=>s.toLowerCase().replace(/[‘’ʻʼ`']/g,"'");
-$('ask').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q||asking)return;asking=true;$('q').blur();answer('O‘ylayapman…',[]);setState('thinking');
+$('ask').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;const my=++asking;$('q').blur();$('q').value='';answer('Bajaryapman: '+q,[]);
   try{let r;if(AgentBrain.onAsk)r=await AgentBrain.onAsk(q);
     else throw new Error('ulanmagan');
-    const s=new Set(r?.ids||[]);recall([...s]);answer(r?.text||'Javob yo‘q',mem.filter(m=>s.has(m.id)));setState('idle')
-  }catch(x){console.error(x);setState('error');answer(x?.userText||'ARES javob bermadi. Birozdan keyin qayta so‘rang.',[]);setTimeout(()=>state=='error'&&setState('idle'),5000)}asking=false};
+    const s=new Set(r?.ids||[]);if(my!==asking)return;answer(r?.text||'Javob yo‘q',mem.filter(m=>s.has(m.id)));
+  }catch(x){if(!x?.userText)console.error(x);if(my===asking)answer(x?.userText||'ARES javob bermadi. Birozdan keyin qayta so‘rang.',[]);}};
 
 // Yorliqlar
 const TAGS=[],nT=PHONE?4:8,svg=document.querySelector('#tags svg');for(let i=0;i<nT;i++){const d=el('div',null,$('tags')),ns='http://www.w3.org/2000/svg',L=svg.appendChild(document.createElementNS(ns,'line')),U_=svg.appendChild(document.createElementNS(ns,'line')),C=svg.appendChild(document.createElementNS(ns,'circle'));C.setAttribute('r',5);TAGS.push({d,L,U_,C,m:null,a:0,name:el('span'),sub:null})}
@@ -343,6 +348,10 @@ function stream(region,dir='in',n=3){const r=REGIONS.findIndex(q=>q.id===region)
 window.AgentBrain={
   regions:REGIONS.map(({id,name})=>({id,name})),
   setMemories,                       // [{id,region,title,text,date,weight}]
+  removeMemory:id=>{const m=byId.get(id);if(m){drop(m);aSize.needsUpdate=true;counts();pickTags();if($('card').dataset.id===id)hideCard()}},
+  onHeart:null,                      // yurak bosildi
+  onCard:null,                       // (xotira, element) — kartaga tugmalar qo'shish
+  close:hideCard,
   addMemory:m=>addMemory(m),         // yangi xotira qo'shiladi va yonadi
   recall,                            // ['id1','id2'] ishlatilgan xotiralar yonadi
   setState,                          // 'idle' | 'thinking' | 'error'

@@ -258,6 +258,17 @@ export const jarvisServer = createSdkMcpServer({
         return text(untrusted("email", JSON.stringify(rows)));
       }
     ),
+    tool(
+      "task_add",
+      "Egasi bergan vazifani saqlash. due berilsa — vaqti kelganda ARES o'zi uyg'onib, bajaradi (yoki egasiga eslatadi). «Ertaga 9 da kursni tekshirib yoz», «juma kuni hisobot tayyorla» → shu. Oddiy eslatish uchun — reminder_add.",
+      { text: z.string().min(2).max(1000).describe("nima qilish kerak, to'liq (keyin suhbat ko'rinmaydi)"), due: z.string().optional().describe("ISO, Toshkent vaqti +05:00") },
+      async ({ text: t, due }) => {
+        const d = due ? new Date(due) : null;
+        if (d && isNaN(d.getTime())) return text("Vaqt formati noto'g'ri.");
+        const [r] = await sql(`INSERT INTO tasks (source, text, due_at) VALUES ('owner',$1,$2) RETURNING id`, [t, d?.toISOString() ?? null]);
+        return text(`Vazifa saqlandi #${r.id}${d ? `, vaqti: ${d.toLocaleString("ru-RU", { timeZone: "Asia/Tashkent" })} (30 daqiqagacha aniqlikda)` : ""}`);
+      }
+    ),
     tool("project_list", "Barcha loyihalar va holati.", {}, async () => {
       const rows = await sql(`SELECT id, name, status, description, tech, updated_at FROM projects ORDER BY id`);
       return text(rows.length ? JSON.stringify(rows) : "Hali loyiha qo'shilmagan.");

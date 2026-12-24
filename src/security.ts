@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 /**
  * ARES xavfsizlik yordamchilari:
@@ -82,6 +83,16 @@ export function checkOutbound(text: string): string | null {
   return null;
 }
 
+let guard = "";
+function shellGuard() {
+  if (guard && fs.existsSync(guard)) return guard;
+  const dir = path.join(process.env.DATA_DIR ?? path.resolve("data"), ".shell");
+  fs.mkdirSync(dir, { recursive: true });
+  guard = path.join(dir, "env.sh");
+  fs.writeFileSync(guard, "unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN BASH_ENV\n");
+  return guard;
+}
+
 /** Agent (Claude Code) jarayoni uchun minimal muhit: faqat ishlashi uchun kerakli o'zgaruvchilar. */
 export function agentEnv(): Record<string, string | undefined> {
   const keep = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "SHELL", "USER", "NODE_ENV", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"];
@@ -90,6 +101,9 @@ export function agentEnv(): Record<string, string | undefined> {
   // Subagentlar fonda emas, oldingi planda ishlasin: Core natijani kutadi (parallel chaqiruvlar baribir bir vaqtda ishlaydi),
   // dashboard'dagi "agent ishlayapti → natija qaytdi" holati haqiqatga mos bo'ladi
   env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = "1";
+  // Claude tokeni agent ishga tushiradigan terminal buyruqlariga o'tmaydi: har bash avval shu faylni o'qib, uni o'chiradi
+  env.BASH_ENV = shellGuard();
+  env.SHELL = "/bin/bash";
   // Suhbat sessiyalari doimiy diskda (Railway Volume: DATA_DIR) — deploydan keyin ham davom etadi. Agentning o'ziga bu papka yopiq (permissions.ts)
   env.CLAUDE_CONFIG_DIR = path.join(process.env.DATA_DIR ?? path.resolve("data"), ".claude");
   return env;

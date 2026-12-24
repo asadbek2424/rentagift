@@ -36,7 +36,8 @@ canvas:active{cursor:grabbing}
 #ask{right:24px;bottom:24px;width:min(360px,calc(100vw - 32px));display:flex;gap:8px}
 #ask input{flex:1;background:var(--glass);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:0 14px;font-size:16px}
 #ask input::placeholder{color:var(--dim)}
-#stat{left:24px;bottom:34px;display:flex;align-items:center;gap:9px;font-weight:600}
+#stat{left:14px;bottom:24px;display:flex;align-items:center;gap:9px;font-weight:600;background:none;border-color:transparent;padding:0 10px;min-height:44px;max-width:min(420px,calc(100vw - 440px));text-align:left}
+#stat i{flex:none}#stat span{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.3;text-shadow:0 1px 6px #000}#stat[data-s=error] span{color:#ffc2c2}
 #stat i{width:10px;height:10px;border-radius:50%;background:#8fc2ff}
 #stat[data-s=error] i{background:#ff5b5b}#stat[data-s=thinking] i{background:#fff}
 #card{right:24px;bottom:84px;width:min(360px,calc(100vw - 32px));max-height:42vh;overflow:auto;background:rgba(4,12,30,.92);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
@@ -44,24 +45,26 @@ canvas:active{cursor:grabbing}
 #card h2{font-size:16px;margin:0 40px 6px 0;line-height:1.3}#card p{margin:0 0 8px;color:#cfdef2}
 #card ul{list-style:none;margin:0;padding:0}#card li button{width:100%;text-align:left;padding:8px 0;background:none;border:0;border-top:1px solid var(--line);border-radius:0}
 #card small{display:block;color:var(--dim);font-size:13px}
+#card .row{display:flex;gap:8px;margin-top:12px;padding:0;border:0}#card form{margin-top:30px}#card .row button{flex:1}#card .row .bad{border-color:rgba(255,120,120,.6);color:#ffc2c2}
+#card :is(input,textarea).f{width:100%;font:inherit;font-size:16px;color:inherit;background:rgba(120,165,255,.07);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 8px}#card textarea.f{min-height:130px;resize:vertical}#card .msg{color:#ffc2c2;margin:8px 0 0}
 #x{position:absolute;right:4px;top:4px;width:44px;padding:0;border:0;background:none;font-size:20px}
 #thought{pointer-events:auto;display:block;width:100%;margin-top:10px;padding:8px 10px;min-height:44px;text-align:left;font-size:13px;line-height:1.4}
 #thought[hidden]{display:none}#thought::before{content:"O‘y  ";font-weight:700;color:#cfe2ff}
-#feed{left:24px;bottom:66px;width:min(300px,calc(100vw - 32px));margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;pointer-events:none;font-size:13px}
+#feed{left:24px;bottom:76px;width:min(300px,calc(100vw - 32px));margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;pointer-events:none;font-size:13px}
 #feed li{display:flex;gap:8px;overflow:hidden;white-space:nowrap;color:#cfdef2;text-shadow:0 1px 6px #000,0 0 2px #000;animation:in .35s ease-out;transition:opacity 1s}
 #feed li.off{opacity:0}#feed b{flex:none;color:#fff;font-weight:700}#feed span{overflow:hidden;text-overflow:ellipsis}#feed li.bad b{color:#ff9a9a}
 @media(max-width:760px){
  #note:has(+#thought:not([hidden])){display:none}
- &:has(#card:not([hidden])) :is(#feed,#stat){display:none}
+ &:has(#card:not([hidden])) #feed{display:none}
  #thought{margin:8px 16px 0;width:calc(100% - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:44px}
- #feed{left:16px;bottom:106px;width:calc(100vw - 96px)}
+ #feed{left:16px;bottom:114px;width:calc(100vw - 96px)}
  #side{left:0;right:0;top:12px;width:auto}#side h1{margin:0 16px;line-height:44px;font-size:18px}
  #regs{display:flex;gap:8px;overflow-x:auto;margin:8px 0 0;padding:0 16px;scrollbar-width:none}
  #regs button{flex:none;width:auto;min-height:44px;background:var(--glass);border:1px solid var(--line);padding:0 12px;gap:8px;font-size:14px}
  #note{border:0;margin:6px 16px 0;padding:0}
  #acts{right:12px;top:12px;gap:6px}#acts button{padding:0 10px;font-size:14px}
  #zoom{right:12px;top:auto;bottom:132px}
- #ask{right:16px;bottom:16px}#card{right:16px;bottom:74px}#stat{left:16px;bottom:74px;font-size:14px}
+ #ask{right:16px;bottom:16px}#card{right:16px;bottom:116px}#stat{left:6px;bottom:66px;font-size:14px;max-width:calc(100vw - 76px)}
  #tags div{width:118px}
 }
 #menu{background:#dbeaff;border-color:#dbeaff;color:#04102a;font-weight:700}
@@ -90,3 +93,19 @@ canvas:active{cursor:grabbing}
 .home-sheet .count{margin-left:auto;min-width:20px;padding:0 6px;border-radius:10px;background:#dbeaff;color:#04102a;font-size:12px;line-height:20px;text-align:center}
 .nu-over{z-index:10}
 @media(max-width:760px){.home-sheet{top:64px;right:12px;max-height:calc(100dvh - 76px)}}
+
+/* Yurak paneli */
+.heart{position:fixed;z-index:29;top:76px;right:24px;width:min(400px,calc(100vw - 24px));max-height:calc(100dvh - 96px);overflow:auto;padding:16px;border-radius:16px;background:rgba(4,12,30,.96);border:1px solid rgba(150,190,255,.28);
+ box-shadow:0 20px 50px rgba(0,0,0,.55);color:#eef6ff;font:15px/1.45 Manrope,"Segoe UI",system-ui,sans-serif;pointer-events:auto}
+.heart h2{margin:0 44px 12px 0;font-size:18px}.heart h3{margin:20px 0 8px;font-size:14px;color:#9db4d3;font-weight:600}
+.heart button{font:inherit;font-weight:600;color:inherit;cursor:pointer;min-height:46px;padding:0 14px;border-radius:10px;border:1px solid rgba(150,190,255,.28);background:rgba(120,165,255,.07)}
+.heart button:hover{border-color:#cfe2ff}.heart button:disabled{opacity:.5;cursor:default}.heart button.main{background:#dbeaff;border-color:#dbeaff;color:#04102a}.heart button.stop{background:#ff5b5b;border-color:#ff5b5b;color:#1c0202}
+.heart .x{position:absolute;top:8px;right:8px;width:44px;padding:0;border:0;background:none;font-size:20px}
+.heart .row{display:flex;gap:8px;margin-top:12px;padding:0;border:0}.heart .row>button{flex:1}
+.heart .now{margin:0;overflow-wrap:anywhere}.heart .sub{margin:4px 0 0;font-size:13px;color:#9db4d3}.heart .err{margin:10px 0 0;color:#ffc2c2}
+.heart .bar{height:8px;border-radius:4px;background:rgba(150,190,255,.18);overflow:hidden;margin:8px 0}.heart .bar i{display:block;height:100%;background:#8fc2ff}.heart .bar i.hot{background:#ff5b5b}
+.heart input,.heart textarea{font:inherit;font-size:16px;color:inherit;background:rgba(120,165,255,.07);border:1px solid rgba(150,190,255,.28);border-radius:10px;min-height:46px;padding:0 12px;min-width:0;width:100%}
+.heart textarea{min-height:190px;padding:10px 12px;resize:vertical;font-size:14px;line-height:1.5}
+.heart ol{list-style:none;margin:0;padding:0}.heart li{padding:9px 0;border-top:1px solid rgba(150,190,255,.16)}.heart li p{margin:0;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.heart li small{color:#9db4d3;font-size:13px}.heart li small b{color:#ffc2c2;font-weight:600}
+@media(max-width:760px){.heart{top:auto;bottom:12px;right:12px;max-height:calc(100dvh - 76px)}}
