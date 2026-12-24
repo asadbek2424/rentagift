@@ -3,7 +3,6 @@
  *   /kompyuter        — holat, yangi kompyuter ulash, ekran, ish stoli, uzish
  *   /ochish <nima>    — kompyuterda ilova/sayt/hujjat ochish (masalan: /ochish powerpoint)
  *   /ekran            — kompyuter ekranining rasmi
- *   /seyf sayt login parol — parolni KOMPYUTERDAGI seyfga (xabar darhol o'chiriladi); /seyflar; /seyf_ochir sayt
  *   (/parol — bu boshqa: dashboard paroli, index.ts'da)
  * Erkin gap bilan ham bo'ladi: "kompyuterimda word och" — Core AI pc_* tool'lari bilan bajaradi.
  */
@@ -17,8 +16,8 @@ import { downloadTelegramFile } from "../jarvis/files.js";
 import { kvGet, kvSet } from "../db.js";
 import { audit } from "../security/audit.js";
 import { deviceFromText, dropDevice, findDevice, pcCommand, pcDevices, pcOnline, pcTargetName, refreshDevices, renamedDevice, setDefaultDevice, AGENT_LATEST } from "./hub.js";
-import { newPairCode, renameDevice, revokeDevice, newFleetCode, clearFleetCode, fleetCodeInfo } from "./store.js";
-import { pcList, pcOpen, pcScreenshot, pcVaultDel, pcVaultList, pcVaultSet, pcLock, pcPower, pcAdminStatus, pcAdminEnable, pcAdminDisable, pcSetWallpaper, type PowerAction } from "./actions.js";
+import { newPairCode, renameDevice, revokeDevice } from "./store.js";
+import { pcList, pcOpen, pcScreenshot, pcLock, pcPower, pcAdminStatus, pcAdminEnable, pcAdminDisable, pcSetWallpaper, type PowerAction } from "./actions.js";
 import { FIX_KINDS, pcAnalyze, pcFix, pcFixAll, summaryText, type FixKind } from "./diag.js";
 
 const OWNER_ID = Number(process.env.OWNER_ID);
@@ -91,7 +90,6 @@ function menuKb() {
   const kb = new InlineKeyboard();
   if (pcOnline()) kb.text("📸 Ekran", "pc:shot").text("📂 Ish stoli", "pc:ls").row();
   kb.text("🔗 Yangi kompyuter ulash", "pc:pair").row();
-  kb.text("👥 Umumiy kod (ko'p kompyuter)", "pc:fleet").row();
   kb.text("⚙️ Kompyuterlar (nom, asosiy, uzish)", "pc:devs").row();
   kb.text("🔄 Holat", "pc:st");
   return kb;
@@ -234,59 +232,11 @@ export function registerPcOwner(bot: Bot) {
     );
   });
 
-  // 🔐 Parollar seyfi: parol serverda saqlanmaydi va AI'ga berilmaydi — to'g'ridan-to'g'ri kompyuterdagi agentga
-  bot.command(["seyf", "safe"], async (ctx) => {
+  // Parollar seyfi o'chirilgan (egasining qarori): ARES parollarga tegmaydi. Kompyuterdagi eski seyf fayli joyida qoladi, ishlatilmaydi.
+  bot.command(["seyf", "safe", "seyflar", "parollar", "seyf_ochir", "parol_ochir"], async (ctx) => {
     const m = ctx.message ?? (ctx as any).channelPost;
-    const raw = String(ctx.match ?? "");
-    // avval xabarni o'chiramiz — parol chatda qolmasin
-    const deleted = await ctx.api.deleteMessage(ctx.chat!.id, m.message_id).then(() => true, () => false);
-    const warnDel = deleted ? "" : "\n⚠️ Xabaringizni o'chira olmadim — uni o'zingiz o'chiring.";
-    const { device, rest } = splitDevice(raw);
-    const p = rest.match(/^(\S+)\s+(\S+)\s+(.+)$/s) ?? rest.match(/^(\S+)\s+(\S+)$/);
-    if (!p)
-      return ctx.reply(
-        "🔐 Yozilishi: <code>/seyf sayt login parol</code>\nMasalan: <code>/seyf repoly.pro yusufbe MeningParolim</code>\nLogin kerak bo'lmasa: <code>/seyf repoly.pro parol</code>\n" +
-          "Bir nechta kompyuter bo'lsa: <code>/seyf noutbuk sayt login parol</code>\n\n" +
-          "Parol faqat kompyuteringizda shifrlanib saqlanadi (serverda ham, AI'da ham bo'lmaydi). Xabar darhol o'chiriladi." + warnDel,
-        { parse_mode: "HTML" }
-      );
-    const [site, user, pass] = p[3] ? [p[1], p[2], p[3].trim()] : [p[1], "", p[2]];
-    try {
-      const r = await pcVaultSet(site, user, pass, device);
-      audit("pc", "Parol kompyuter seyfiga saqlandi", { target: r.site, decision: "telegram" });
-      await ctx.reply(
-        `🔐 <b>${esc(r.site)}</b> saqlandi${r.device ? ` — «${esc(r.device)}» kompyuterida` : ""} (login: ${esc(r.user || "—")}).\n` +
-          `Endi: «chrome'da ${esc(r.site)} ga kir» desangiz — ARES o'zi kiradi.` + warnDel,
-        { parse_mode: "HTML" }
-      );
-    } catch (e: any) {
-      await ctx.reply(`🔐 Saqlanmadi: ${esc(String(e?.message ?? e))}${warnDel}`, { parse_mode: "HTML" });
-    }
-  });
-  bot.command(["seyflar", "parollar"], async (ctx) => {
-    const { device } = splitDevice(String(ctx.match ?? ""));
-    try {
-      const r = await pcVaultList(device);
-      await ctx.reply(
-        r.sites.length
-          ? `🔐 Seyfdagi saytlar (${esc(pcTargetName(device) ?? "")}):\n` + r.sites.map((x) => `• ${esc(x.site)} — ${esc(x.user || "—")}`).join("\n") + "\n\nO'chirish: /seyf_ochir sayt"
-          : "🔐 Seyf bo'sh. Qo'shish: /seyf sayt login parol",
-        { parse_mode: "HTML" }
-      );
-    } catch (e: any) {
-      await ctx.reply(`🔐 ${esc(String(e?.message ?? e))}`, { parse_mode: "HTML" });
-    }
-  });
-  bot.command(["seyf_ochir", "parol_ochir"], async (ctx) => {
-    const { device, rest } = splitDevice(String(ctx.match ?? ""));
-    if (!rest) return ctx.reply("Qaysi sayt? Masalan: /seyf_ochir repoly.pro");
-    try {
-      const r = await pcVaultDel(rest.split(/\s+/)[0], device);
-      audit("pc", "Parol kompyuter seyfidan o'chirildi", { target: r.site, decision: "telegram" });
-      await ctx.reply(`🔐 ${r.site} seyfdan o'chirildi.`);
-    } catch (e: any) {
-      await ctx.reply(`🔐 ${e?.message ?? e}`);
-    }
+    const gone = await ctx.api.deleteMessage(ctx.chat!.id, m.message_id).then(() => true, () => false); // ichida parol bo'lishi mumkin
+    await ctx.reply(`🔐 Parollar seyfi o'chirilgan: ARES endi parollarga tegmaydi. Saytga o'zingiz kirasiz, qolganini ARES davom ettiradi.${gone ? "" : "\n⚠️ Xabaringizda parol bo'lsa, uni o'zingiz o'chiring."}`);
   });
 
   // /tahlil [kompyuter] — kompyuterni to'liq tekshirish (faqat o'qiydi) + tuzatish tugmalari
@@ -484,7 +434,7 @@ export function registerPcOwner(bot: Bot) {
         `1) Kompyuterda yuklab oling: <a href="${AGENT_URL}">ares-agent.exe</a>\n` +
         `2) Ishga tushiring. Windows «himoya qildi» desa: <b>Подробнее / More info → Выполнить / Run anyway</b>\n` +
         `3) So'raganda shu kalitni qo'ying:\n\n<code>${key}</code>\n\n` +
-        `⏳ Kalit 10 daqiqa amal qiladi va bir marta ishlaydi. Hech kimga bermang.\n` +
+        `⏳ Kalit 5 daqiqa amal qiladi va bir marta ishlaydi. Hech kimga bermang.\n` +
         `Ikkinchi kompyuter (masalan noutbuk) uchun — o'sha kompyuterda yana shu tugmani bosib, yangi kalit oling. Ikkalasi ham ulanib turadi.`,
       { parse_mode: "HTML", link_preview_options: { is_disabled: true } }
     );
@@ -502,56 +452,6 @@ export function registerPcOwner(bot: Bot) {
     if (pcDevices().some((d) => d.online)) kb.text("⬆️ Agentni yangilash (onlayn kompyuterlar)", "pc:up");
     return kb;
   };
-  // Umumiy kod — ko'p kompyuter bitta kod bilan ulanadi (har biri alohida qurilma)
-  async function showFleet(ctx: any, code: string) {
-    const key = `ARES-${code}@${host()}`;
-    const here = ctx.chat?.type === "private" || (await roomIsPrivate(ctx.chat!.id));
-    if (!here) await ctx.reply("🔐 Kanalda boshqa a'zolar bor — umumiy kod shaxsiy chatingizga yuborildi.");
-    const say = (html: string, o: any) => (here ? ctx.reply(html, o) : bot.api.sendMessage(OWNER_ID, html, o));
-    await say(
-      `👥 <b>Umumiy ulash kodi</b> (ko'p kompyuter uchun)
-
-` +
-        `Har kim quyidagini qiladi:
-` +
-        `1) Yuklab oladi: <a href="${AGENT_URL}">ares-agent.exe</a>
-` +
-        `2) Ishga tushiradi. Windows «himoya qildi» desa: <b>Подробнее → Выполнить</b>
-` +
-        `3) So'raganda shu BITTA kodni qo'yadi:
-
-<code>${key}</code>
-
-` +
-        `✅ Bir xil kodni istagancha kompyuterga bera olasiz — har biri alohida kompyuter bo'lib ulanadi (nomi avtomatik).
-` +
-        `⏳ Kod 7 kun amal qiladi. ⚠️ Begonaga bermang — kodi bor har kim kompyuterini sizning ARES'ingizga ulashi mumkin.
-` +
-        `O'chirish (kodni bekor qilish): /guruhkod ochir`,
-      { parse_mode: "HTML", link_preview_options: { is_disabled: true } }
-    );
-  }
-  bot.callbackQuery("pc:fleet", async (ctx) => {
-    await ctx.answerCallbackQuery();
-    if (!host()) return ctx.reply("⚠️ Serverning ochiq manzili aniqlanmadi.");
-    const existing = await fleetCodeInfo();
-    const code = existing?.code ?? (await newFleetCode());
-    audit("pc", "Umumiy ulash kodi", { decision: "telegram" });
-    await showFleet(ctx, code);
-  });
-  bot.command(["guruhkod", "umumiykod"], async (ctx) => {
-    const arg = String(ctx.match ?? "").trim().toLowerCase();
-    if (["ochir", "o'chir", "bekor", "off"].includes(arg)) {
-      await clearFleetCode();
-      return ctx.reply("👥 Umumiy kod o'chirildi. Endi u bilan yangi kompyuter ulanmaydi (ulangànlar ishlayveradi).");
-    }
-    if (!host()) return ctx.reply("⚠️ Serverning ochiq manzili aniqlanmadi.");
-    const existing = await fleetCodeInfo();
-    const code = existing?.code ?? (await newFleetCode());
-    audit("pc", "Umumiy ulash kodi", { decision: "telegram" });
-    await showFleet(ctx, code);
-  });
-
   bot.callbackQuery("pc:devs", async (ctx) => {
     await ctx.answerCallbackQuery();
     await refreshDevices();

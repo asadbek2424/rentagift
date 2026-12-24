@@ -43,7 +43,7 @@ export function registerPhoneOwner(bot: Bot) {
     const key = newPhoneCode();
     if (!key) return ctx.reply("⚠️ Serverning ochiq manzili (PUBLIC_URL / RAILWAY_PUBLIC_DOMAIN) aniqlanmadi.");
     audit("phone", "Telefon ulash kaliti berildi", { decision: "telegram" });
-    await ctx.reply(`🔗 <b>Telefon ulash kaliti</b>\n\n<code>${key}</code>\n\nARES ilovasini oching va shu kalitni qo'ying (nusxa olish uchun ustiga bosing).\n⏳ 10 daqiqa amal qiladi, bir marta ishlaydi. Hech kimga bermang.`, {
+    await ctx.reply(`🔗 <b>Telefon ulash kaliti</b>\n\n<code>${key}</code>\n\nARES ilovasini oching va shu kalitni qo'ying (nusxa olish uchun ustiga bosing).\n⏳ 5 daqiqa amal qiladi, bir marta ishlaydi. Hech kimga bermang.`, {
       parse_mode: "HTML",
     });
   });

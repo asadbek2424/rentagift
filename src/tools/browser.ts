@@ -15,6 +15,7 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { paymentGuard } from "../autonomy.js";
 import { untrusted } from "../security.js";
+import { webAsk, type Ask } from "../life/gate.js";
 import { fetchDoc, saveTable, siteCheck } from "./web.js";
 
 const CHROME = process.env.CHROMIUM_PATH ?? ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"].find((p) => fs.existsSync(p)) ?? "";
@@ -57,8 +58,13 @@ async function labelOf(loc: { evaluate: (fn: (el: any) => string) => Promise<str
     .catch(() => "");
 }
 
-export function createBrowserServer(workspace: string, opts: { ownerText?: () => string | undefined } = {}) {
+export function createBrowserServer(workspace: string, opts: { ownerText?: () => string | undefined; confirm?: (a: Ask) => Promise<string | null> } = {}) {
   let s: Session = null;
+  const permit = async (label: string, url: string, enter?: string) => {
+    const a = webAsk({ label, url, enter: enter !== undefined, text: enter });
+    const no = a && (await opts.confirm?.(a));
+    return no ? { content: [{ type: "text" as const, text: `⛔ ${no}` }], isError: true } : null;
+  };
   const page = async () => {
     if (s) return s.page;
     if (!browserAvailable()) throw new Error("Serverda Chromium yo'q");
@@ -199,6 +205,8 @@ export function createBrowserServer(workspace: string, opts: { ownerText?: () =>
           const p = await page();
           const stop = paymentGuard(await labelOf(byRef(p, ref) as any), p.url(), opts.ownerText?.());
           if (stop) return { content: [{ type: "text" as const, text: `⛔ ${stop}` }], isError: true };
+          const no = await permit(await labelOf(byRef(p, ref) as any), p.url());
+          if (no) return no;
           await byRef(p, ref).click();
           await p.waitForLoadState("domcontentloaded").catch(() => {});
           await p.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
@@ -234,6 +242,9 @@ export function createBrowserServer(workspace: string, opts: { ownerText?: () =>
           if (key === "Enter") {
             const stop = paymentGuard(await labelOf(p.locator(":focus") as any), p.url(), opts.ownerText?.());
             if (stop) return { content: [{ type: "text" as const, text: `⛔ ${stop}` }], isError: true };
+            const typed = await (p.locator(":focus") as any).evaluate((el: any) => String(el.value ?? el.innerText ?? "").slice(0, 1500)).catch(() => "");
+            const no = await permit("", p.url(), typed);
+            if (no) return no;
           }
           await p.keyboard.press(key);
           await p.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});

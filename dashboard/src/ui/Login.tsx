@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 /**
  * ARES kirish sahifasi .
- * Kirish: 6 belgili parol (harf + raqam + belgi) — Telegram botda /parol bilan o'rnatiladi/almashtiriladi (/auth/password).
+ * Kirish: parol (o'rnatilgan bo'lsa, /parol) va Telegram botga keladigan kod.
  * Fondagi tolalar, sayyora va halqalar — sahifa bezagi (ma'lumot yoki faoliyat sifatida ko'rsatilmaydi).
  */
 
@@ -69,41 +69,73 @@ function fibers(seed = 11) {
 }
 const FIBERS = fibers();
 
+type StepName = "password" | "code";
+/** Ikki bosqich: parol (o'rnatilgan bo'lsa) va Telegram botga kelgan 6 raqamli kod */
 export function LoginScreen() {
-  const [pw, setPw] = useState("");
+  const [val, setVal] = useState("");
   const [show, setShow] = useState(false);
-  const [focus, setFocus] = useState(true);
   const [status, setStatus] = useState<{ t: string; kind: "ok" | "bad" | "info" } | null>(null);
   const [busy, setBusy] = useState(false);
   const [shake, setShake] = useState(0);
   const [done, setDone] = useState(false);
-  const [hasPw, setHasPw] = useState<boolean | null>(null);
+  const [hasPw, setHasPw] = useState(false);
+  const [step, setStep] = useState<StepName | null>(null);
+  const [sentCode, setSentCode] = useState(false);
   // Begona qurilma (boshqa odamning telefoni): sessiya 3 soat, brauzer yopilsa o'zi chiqadi
   const [temp, setTemp] = useState(false);
   const inp = useRef<HTMLInputElement>(null);
-  const chars = [...pw];
 
   useEffect(() => {
     fetch("/auth/status", { credentials: "same-origin" })
       .then((r) => r.json())
-      .then((j) => setHasPw(Boolean(j.passwordSet)))
-      .catch(() => setHasPw(true));
+      .then((j) => {
+        setHasPw(Boolean(j.passwordSet));
+        setStep(j.step ?? (j.passwordSet ? "password" : "code"));
+        setSentCode(j.step === "code"); // parol o'tgan — kod allaqachon yuborilgan
+      })
+      .catch(() => setStatus({ t: "Server bilan aloqa yo'q. Sahifani yangilang.", kind: "bad" }));
   }, []);
 
-  const submit = async (value = pw) => {
-    if ([...value].length !== 6 || busy) return;
+  const post = async (url: string, body: unknown) => {
+    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error ?? `Xato (${r.status})`);
+    return j as { ok?: boolean; step?: StepName; sent?: boolean };
+  };
+  const askCode = async () => {
+    setBusy(true);
+    try {
+      await post("/auth/code/request", {});
+      setSentCode(true);
+      setStatus({ t: "Kod Telegram botga yuborildi.", kind: "ok" });
+    } catch (e: any) {
+      setStatus({ t: e.message, kind: "bad" });
+    }
+    setBusy(false);
+    setTimeout(() => inp.current?.focus(), 30);
+  };
+  const ready = step === "code" ? val.length === 6 : [...val].length >= 4;
+  const submit = async (value = val) => {
+    if (busy || !step || (step === "code" ? value.length !== 6 : [...value].length < 4)) return;
     setBusy(true);
     setStatus(null);
     try {
-      const r = await fetch("/auth/password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: value, temp }), credentials: "same-origin" });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error ?? `Xato (${r.status})`);
+      const j = step === "code" ? await post("/auth/code", { code: value, temp }) : await post("/auth/password", { password: value, temp });
+      if (j.step) {
+        setStep(j.step);
+        setSentCode(j.step === "code" && j.sent !== false);
+        setVal("");
+        setBusy(false);
+        setStatus({ t: j.step === "code" ? (j.sent === false ? "Parol to'g'ri. Endi Telegramdan kod oling." : "Parol to'g'ri. Kod Telegram botga yuborildi.") : "Kod to'g'ri. Endi parolni kiriting.", kind: "ok" });
+        setTimeout(() => inp.current?.focus(), 30);
+        return;
+      }
       setDone(true);
-      setStatus({ t: "Parol to'g'ri — ARES ochilmoqda…", kind: "ok" });
+      setStatus({ t: "Kirildi. ARES ochilmoqda…", kind: "ok" });
       setTimeout(() => location.reload(), 650);
     } catch (e: any) {
       setStatus({ t: e.message, kind: "bad" });
-      setPw("");
+      setVal("");
       setShake((x) => x + 1);
       setBusy(false);
       setTimeout(() => inp.current?.focus(), 30);
@@ -183,7 +215,9 @@ export function LoginScreen() {
           <i />
         </div>
 
-        <p className="lg-lead">{hasPw === false ? "Parol hali o'rnatilmagan" : "Kirish uchun parolni kiriting"}</p>
+        <p className="lg-lead">
+          {step === "code" ? (sentCode ? "Telegram botga kelgan 6 raqamli kodni kiriting" : "Kirish uchun Telegram botdan kod oling") : step === "password" ? "Parolni kiriting" : "Tekshirilmoqda…"}
+        </p>
 
         <form
           className="lg-form"
@@ -192,55 +226,50 @@ export function LoginScreen() {
             void submit();
           }}
         >
-          <div className="lg-otp lg-pw" key={shake} data-shake={shake > 0 || undefined} onClick={() => inp.current?.focus()}>
+          <div className="lg-field" key={shake} data-shake={shake > 0 || undefined}>
             <input
               ref={inp}
-              className="lg-pw-input"
-              type={show ? "text" : "password"}
-              autoComplete="current-password"
+              type={step === "code" || show ? "text" : "password"}
+              inputMode={step === "code" ? "numeric" : undefined}
+              autoComplete={step === "code" ? "one-time-code" : "current-password"}
               autoCapitalize="off"
               autoCorrect="off"
               spellCheck={false}
-              maxLength={6}
-              value={pw}
-              disabled={(busy && !done) || hasPw === false}
+              maxLength={step === "code" ? 6 : 64}
+              value={val}
+              disabled={busy || !step}
               autoFocus
-              aria-label="Parol (6 belgi)"
-              onFocus={() => setFocus(true)}
-              onBlur={() => setFocus(false)}
+              placeholder={step === "code" ? "••••••" : "Parol"}
+              data-code={step === "code" || undefined}
+              aria-label={step === "code" ? "6 raqamli kod" : "Parol"}
               onChange={(e) => {
-                const v = [...e.target.value.replace(/\s/g, "")].slice(0, 6).join("");
-                setPw(v);
-                if ([...v].length === 6) void submit(v);
+                const v = step === "code" ? e.target.value.replace(/\D/g, "").slice(0, 6) : e.target.value.replace(/\s/g, "");
+                setVal(v);
+                if (step === "code" && v.length === 6) void submit(v);
               }}
             />
-            {Array.from({ length: 6 }, (_, i) => (
-              <span key={i} className={`cell ${chars[i] ? "on" : ""} ${focus && i === Math.min(chars.length, 5) ? "cur" : ""}`} aria-hidden>
-                {chars[i] ? show ? chars[i] : <i className="dot" /> : null}
-              </span>
-            ))}
           </div>
 
-          <button type="submit" className="lg-btn primary" disabled={busy || chars.length !== 6 || hasPw === false}>
+          <button type="submit" className="lg-btn primary" disabled={busy || !ready}>
             <Ico d={P.shield} s={22} />
             <b>{done ? "Kirilmoqda…" : busy ? "Tekshirilmoqda…" : "Kirish"}</b>
             {busy ? <span className="lg-spin" /> : <Ico d={P.arrow} s={22} />}
           </button>
         </form>
 
-        <button type="button" className="lg-btn ghost" onClick={() => (setShow((x) => !x), inp.current?.focus())} disabled={hasPw === false}>
-          <Ico d={show ? P.eyeOff : P.eye} s={20} />
-          <b>{show ? "Parolni yashirish" : "Parolni ko'rsatish"}</b>
-        </button>
+        {step === "code" ? (
+          <button type="button" className="lg-btn ghost" onClick={() => void askCode()} disabled={busy}>
+            <Ico d={P.plane} s={20} />
+            <b>{sentCode ? "Kodni qayta yuborish" : "Kodni Telegramga yuborish"}</b>
+          </button>
+        ) : (
+          <button type="button" className="lg-btn ghost" onClick={() => (setShow((x) => !x), inp.current?.focus())}>
+            <Ico d={show ? P.eyeOff : P.eye} s={20} />
+            <b>{show ? "Parolni yashirish" : "Parolni ko'rsatish"}</b>
+          </button>
+        )}
 
-        <button
-          type="button"
-          className={`lg-btn ghost lg-temp ${temp ? "on" : ""}`}
-          role="switch"
-          aria-checked={temp}
-          onClick={() => (setTemp((x) => !x), inp.current?.focus())}
-          disabled={hasPw === false}
-        >
+        <button type="button" className={`lg-btn ghost lg-temp ${temp ? "on" : ""}`} role="switch" aria-checked={temp} onClick={() => (setTemp((x) => !x), inp.current?.focus())}>
           <span className="lg-check" aria-hidden>{temp ? "✓" : ""}</span>
           <b>Begona qurilma</b>
           <small>3 soatda yoki brauzer yopilganda o'zi chiqadi</small>
@@ -251,9 +280,9 @@ export function LoginScreen() {
             <Ico d={status?.kind === "bad" ? P.x : P.shield} s={22} />
           </span>
           <div>
-            <p>{status ? status.t : hasPw === false ? "Telegram botga /parol yozib, 6 belgili parol o'rnating." : "Parol 6 belgi: harf, raqam va belgi."}</p>
+            <p>{status ? status.t : hasPw ? "Kirish ikki bosqichli: parol va Telegram kodi." : "Hozircha Telegram kodi bilan kirasiz."}</p>
             <small>
-              <b>/parol</b> — Telegram'da parolni o'rnatish yoki almashtirish
+              <b>/parol</b> — {hasPw ? "parolni almashtirish (botda)" : "xohlasangiz, botda parol ham qo'yasiz"}
             </small>
           </div>
         </div>

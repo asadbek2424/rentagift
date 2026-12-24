@@ -224,9 +224,9 @@ function History() {
                 {c.last_status && c.last_status !== "done" ? ` · ${c.last_status}` : ""}
               </small>
             </button>
-            <button className="del" onClick={() => void deleteConv(c.id)} title="O'chirish" aria-label="Suhbatni o'chirish">
+            {!c.shared && <button className="del" onClick={() => void deleteConv(c.id)} title="O'chirish" aria-label="Suhbatni o'chirish">
               <Icon path={IC.trash} size={15} />
-            </button>
+            </button>}
           </li>
         ))}
       </ul>
@@ -299,6 +299,7 @@ function UserMsg({ m }: { m: ChatMsg }) {
   return (
     <div className="nmsg user">
       <div className="bubble">
+        {m.via && m.via !== "sayt" && <small className="via">{m.via === "bot" ? "Telegram botdan" : m.via === "miya" ? "Miyadan" : "Telefondan"}</small>}
         <div className="text">{m.content}</div>
         {m.attachments.length > 0 && (
           <div className="atts">

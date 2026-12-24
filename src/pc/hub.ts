@@ -125,7 +125,7 @@ export function pcDevices() {
 
 /** Kompyuterga buyruq yuborib natijani kutish */
 /** Eng yangi agent versiyasi (pc-agent/agent.cjs VERSION bilan bir xil bo'lsin) */
-export const AGENT_LATEST = "1.7.2";
+export const AGENT_LATEST = "1.7.3";
 const verNum = (v: string) => v.split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
 
 const lastUpdateAsk = new Map<number, number>();
@@ -207,6 +207,13 @@ export function pcCommand<T = any>(action: string, args: Record<string, unknown>
     waiting.set(id, { resolve, reject, timer, dev: c.device.id });
     c.ws.send(JSON.stringify({ type: "cmd", id, action, args }));
   });
+}
+/** Hamma kompyuterdagi buyruqni bekor qilish. Bajarilayotgani bo'lgan kompyuterlar nomi qaytadi */
+export function pcCancelAll(): string[] {
+  const busyDevs = new Set([...waiting.values()].map((w) => w.dev));
+  for (const c of onlineConns()) c.ws.send(JSON.stringify({ type: "cancel" }));
+  for (const [id, w] of waiting) (clearTimeout(w.timer), waiting.delete(id), w.reject(new Error("Egasi to'xtatdi")));
+  return onlineConns().filter((c) => busyDevs.has(c.device.id)).map((c) => c.device.name);
 }
 /** Buyruq qaysi kompyuterga borishini oldindan bilish (xabarlar uchun) */
 export const pcTargetName = (device?: string | null) => {

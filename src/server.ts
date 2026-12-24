@@ -14,7 +14,11 @@ import {
   consumeLoginCode,
   consumeLoginLink,
   createLoginCode,
-  loginWithPassword,
+  checkPassword,
+  passStep,
+  stepNeed,
+  stepCookie,
+  STEP_COOKIE,
   passwordLocked,
   passwordSet,
   recordPasswordFail,
@@ -162,6 +166,15 @@ async function readJson(req: http.IncomingMessage): Promise<any> {
   }
 }
 
+/** Ikkala bosqich ham o'tildi */
+function entered(req: http.IncomingMessage, res: http.ServerResponse, r: { session: string; temp: boolean }) {
+  const ua = String(req.headers["user-agent"] ?? "");
+  audit("auth", "Dashboard'ga kirildi", { decision: "muvaffaqiyatli", detail: `${clientIp(req)} · ${ua.slice(0, 120)}` });
+  void authNotifier?.("login", { ip: clientIp(req), ua: r.temp ? `🔒 ${ua}` : ua });
+  res.setHeader("set-cookie", [sessionCookie(r.session, r.temp), stepCookie(null)]);
+  return send(res, 200, JSON.stringify({ ok: true }));
+}
+
 function serveStatic(req: http.IncomingMessage, res: http.ServerResponse) {
   const urlPath = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
   let file = path.resolve(DIST, "." + path.posix.normalize(urlPath));
@@ -239,27 +252,30 @@ export function startServer() {
       }
 
       // PAROL BILAN KIRISH
-      if (p === "/auth/status" && req.method === "GET") return send(res, 200, JSON.stringify({ passwordSet: await passwordSet() }));
+      if (p === "/auth/status" && req.method === "GET") return send(res, 200, JSON.stringify({ passwordSet: await passwordSet(), step: stepNeed(readCookie(req, STEP_COOKIE)) }));
       if (p === "/auth/password" && req.method === "POST") {
         if (!sameOrigin(req)) return send(res, 403, JSON.stringify({ error: "origin" }));
         const ip = clientIp(req);
         const ua = String(req.headers["user-agent"] ?? "");
         const lockMin = passwordLocked();
-        if (lockMin) return send(res, 423, JSON.stringify({ error: `Juda ko'p noto'g'ri urinish — parol bilan kirish ${lockMin} daqiqaga yopildi. Telegram'da /kod bilan kirishingiz mumkin.` }));
+        if (lockMin) return send(res, 423, JSON.stringify({ error: `Juda ko'p noto'g'ri urinish — parol bilan kirish ${lockMin} daqiqaga yopildi. Telegram'da /parol bilan yangisini qo'ying.` }));
         if (isRateLimited(ip)) return send(res, 429, JSON.stringify({ error: "Juda ko'p noto'g'ri urinish. 15 daqiqadan keyin qayta urining." }));
         if (!(await passwordSet())) return send(res, 409, JSON.stringify({ error: "Parol hali o'rnatilmagan — Telegram botga /parol yozing." }));
         const body = await readJson(req).catch(() => ({}));
         const temp = body?.temp === true;
-        const session = await loginWithPassword(String(body?.password ?? ""), ua, temp);
-        audit("auth", "Dashboard'ga kirish (parol)", { decision: session ? "muvaffaqiyatli" : "rad etildi — parol noto'g'ri", detail: `${ip} · ${ua.slice(0, 120)}` });
-        if (!session) {
+        const good = await checkPassword(String(body?.password ?? ""));
+        audit("auth", "Dashboard'ga kirish (parol bosqichi)", { decision: good ? "to'g'ri" : "rad etildi — parol noto'g'ri", detail: `${ip} · ${ua.slice(0, 120)}` });
+        if (!good) {
           recordFail(ip);
           const locked = recordPasswordFail();
           void authNotifier?.(locked ? "locked" : "fail", { ip, ua });
           return send(res, 401, JSON.stringify({ error: "Parol noto'g'ri" }));
         }
-        void authNotifier?.("login", { ip, ua: temp ? `🔒 ${ua}` : ua });
-        return send(res, 200, JSON.stringify({ ok: true }), "application/json", { "set-cookie": sessionCookie(session, temp) });
+        const r = await passStep(readCookie(req, STEP_COOKIE), "pw", ua, temp);
+        if ("session" in r) return entered(req, res, r);
+        // parol to'g'ri — ikkinchi bosqich: kod egasining Telegram'iga
+        const sent = codeSender && codeRequestAllowed() ? await codeSender(await createLoginCode(), { ip, ua }).then(() => true, () => false) : false;
+        return send(res, 200, JSON.stringify({ step: r.need, sent }), "application/json", { "set-cookie": stepCookie(r.ticket) });
       }
 
       // KIRISH KODI: sahifadan so'rash (kod faqat egasining Telegram'iga boradi) va kiritish
@@ -278,26 +294,30 @@ export function startServer() {
         const ip = clientIp(req);
         if (isRateLimited(ip)) return send(res, 429, JSON.stringify({ error: "Juda ko'p noto'g'ri urinish. 15 daqiqadan keyin." }));
         const body = await readJson(req).catch(() => ({}));
-        const session = await consumeLoginCode(String(body?.code ?? ""), req.headers["user-agent"]);
+        const session = await consumeLoginCode(String(body?.code ?? ""));
         audit("auth", "Dashboard'ga kirish (kod)", { decision: session ? "muvaffaqiyatli" : "rad etildi — kod noto'g'ri", detail: `${ip} · ${String(req.headers["user-agent"] ?? "").slice(0, 120)}` });
         if (!session) {
           recordFail(ip);
           return send(res, 401, JSON.stringify({ error: "Kod noto'g'ri yoki eskirgan" }));
         }
-        return send(res, 200, JSON.stringify({ ok: true }), "application/json", { "set-cookie": sessionCookie(session) });
+        const r = await passStep(readCookie(req, STEP_COOKIE), "tg", req.headers["user-agent"], body?.temp === true ? true : undefined);
+        if ("session" in r) return entered(req, res, r);
+        return send(res, 200, JSON.stringify({ step: r.need }), "application/json", { "set-cookie": stepCookie(r.ticket) });
       }
 
       // Bir martalik havola → sessiya
       if (p === "/auth") {
         const ip = clientIp(req);
         if (isRateLimited(ip)) return send(res, 429, loginPage("Juda ko'p urinish. 15 daqiqadan keyin qayta urining."), "text/html; charset=utf-8");
-        const session = await consumeLoginLink(url.searchParams.get("t") ?? "", req.headers["user-agent"]);
+        const session = await consumeLoginLink(url.searchParams.get("t") ?? "");
         audit("auth", "Dashboard'ga kirish (login havola)", { decision: session ? "muvaffaqiyatli" : "rad etildi — havola yaroqsiz", detail: String(req.headers["user-agent"] ?? "").slice(0, 160) });
         if (!session) {
           recordFail(ip);
           return send(res, 401, loginPage("Havola eskirgan yoki allaqachon ishlatilgan."), "text/html; charset=utf-8");
         }
-        return send(res, 302, "", "text/plain", { location: "/", "set-cookie": sessionCookie(session) });
+        const r = await passStep(null, "tg", req.headers["user-agent"]);
+        // parol o'rnatilgan bo'lsa — havola faqat birinchi bosqich, sahifa parolni so'raydi
+        return send(res, 302, "", "text/plain", { location: "/", "set-cookie": "session" in r ? sessionCookie(r.session) : stepCookie(r.ticket) });
       }
 
       for (const r of externalRoutes) {

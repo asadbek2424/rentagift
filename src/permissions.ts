@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { bus, emitScene } from "./events.js";
 import { decideAuto, denyText, getAutonomy } from "./autonomy.js";
+import { quietly } from "./chat/context.js";
 
 /**
  * Shaxsiy agent (faqat egasi buyruq beradi) uchun ruxsatlar:
@@ -47,7 +48,7 @@ export const TAINT_TOOLS = new Set([
 ]);
 
 /** grantAll: egasi "Shu ish oxirigacha" bosgan — sessiya (bitta ish, qayta urinish bilan) tugaguncha amal qiladi */
-export type AgentSession = { tainted: boolean; allowedDomains: Set<string>; grantAll?: boolean; /** egasining shu ishdagi buyrug'i (to'lov qoidasi uchun) */ ownerText?: string };
+export type AgentSession = { tainted: boolean; /** shu ishda boshqalar yozgan matn vosita bilan o'qildi (ruxsat oynasida ogohlantirish) */ readOthers?: boolean; allowedDomains: Set<string>; grantAll?: boolean; /** ruxsat darvozasida egasi tasdiqlagan chaqiruvlar — ikkinchi marta so'ralmaydi */ passed?: Set<string>; /** egasining shu ishdagi buyrug'i (to'lov qoidasi uchun) */ ownerText?: string };
 
 /** "Shu ish oxirigacha" ruxsati bo'lsa ham har safar so'raladigan buyruqlar */
 const RISKY_BASH: [RegExp, string][] = [
@@ -252,7 +253,11 @@ export function registerApprovalHandlers(bot: Bot, ownerId: number) {
     const [, answer, id] = ctx.match!;
     const resolve = pending.get(id);
     pending.delete(id);
-    resolve?.(answer as Answer);
+    if (!resolve) {
+      await ctx.answerCallbackQuery("Bu so'rovning vaqti o'tgan");
+      return void (await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {}));
+    }
+    resolve(answer as Answer);
     await ctx.answerCallbackQuery(answer === "no" ? "Rad etildi" : "Ruxsat berildi");
     await ctx.editMessageReplyMarkup({ reply_markup: undefined }).catch(() => {});
     await ctx.reply(
@@ -278,11 +283,11 @@ async function ask(
   allowAll = false
 ): Promise<Answer> {
   const id = Math.random().toString(36).slice(2, 10);
-  const kb = new InlineKeyboard().text("✅ Bir marta", `perm:yes:${id}`);
+  const kb = new InlineKeyboard().text("✅ Ruxsat", `perm:yes:${id}`);
   if (allowDomain) kb.text("✅ Shu domen", `perm:domain:${id}`);
-  kb.text("⛔ Rad", `perm:no:${id}`);
+  kb.text("⛔ Rad etish", `perm:no:${id}`);
   if (allowAll) kb.row().text("✅✅ Shu ish oxirigacha ruxsat", `perm:all:${id}`);
-  await bot.api.sendMessage(chatId, `${title}\n\n${preview}`.slice(0, 3900), { reply_markup: kb });
+  const m = await quietly(() => bot.api.sendMessage(chatId, `${title}\n\n${preview}`.slice(0, 3900), { reply_markup: kb }));
   hooks.onAsk?.(title);
   audit("permission", title, { decision: "so'raldi", detail: preview.slice(0, 300) });
   return new Promise((resolve) => {
@@ -291,6 +296,8 @@ async function ask(
       clearTimeout(t);
       pending.delete(id);
       if (asked.delete(id)) emitScene("approval_resolved", "core"), bus.emit("approval");
+      // miyada javob berilgan yoki vaqti o'tgan bo'lsa ham botdagi tugmalar qolib ketmasin
+      void bot.api.editMessageReplyMarkup(chatId, m.message_id, { reply_markup: undefined }).catch(() => {});
       hooks.onAnswer?.(title, v !== "no");
       audit("permission", title, { decision: v === "no" ? "rad etildi" : v === "domain" ? "domen ruxsati" : v === "all" ? "shu ish oxirigacha ruxsat" : "ruxsat berildi" });
       resolve(v);
@@ -303,6 +310,18 @@ async function ask(
     if (signal.aborted) return done("no"); // allaqachon bekor qilingan — 5 daqiqa kutmaymiz
     signal.addEventListener("abort", () => done("no"), { once: true });
   });
+}
+
+/** RUXSAT DARVOZASI (life/gate.ts): yuborish, o'chirish, o'rnatish, to'lov. null — ruxsat; matn — modelga rad sababi */
+export async function confirmAct(bot: Bot, chatId: number, a: { title: string; detail: string }, signal: AbortSignal, hooks: PermissionHooks = {}, tainted = false): Promise<string | null> {
+  const t0 = Date.now();
+  const note = tainted ? "\n\n⚠️ Bu ishda ARES boshqalar yozgan matnni o'qigan. So'rov kutilmagan bo'lsa, rad eting." : "";
+  const v = await ask(hooks, bot, chatId, `🔐 ${a.title}`, a.detail + note, signal, false);
+  if (v !== "no") return null;
+  if (signal.aborted) return "Ish to'xtatildi.";
+  return Date.now() - t0 >= TIMEOUT_MS - 500
+    ? "Egasi 5 daqiqada javob bermadi, amal BAJARILMADI. Qayta urinma va boshqa yo'l qidirma: javobda nima qolganini va qaytadan so'rash mumkinligini ayt."
+    : "Egasi RAD ETDI, amal bajarilmadi. Boshqa yo'l bilan qilishga urinma: javobda bajarilmaganini ayt.";
 }
 
 /** Ruxsat so'rovi kuzatuvchisi (dashboard chat'i holatni ko'rsatadi; tasdiq baribir Telegram tugmasi orqali) */
@@ -320,7 +339,7 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
     return { behavior: "allow" as const };
   };
 
-  return async (toolName, input, { signal }) => {
+  return async (toolName, input, { signal, toolUseID }) => {
     // ---- AVTO REJIM: egasidan HECH QACHON so'ralmaydi — kod o'zi qaror qiladi (autonomy.ts) ----
     if (getAutonomy() === "avto") {
       // Ochiq havoladan workspace'ga yuklab olish (GET, 600 belgigacha) — WebFetch bilan bir xil: begona matn o'qilgandan keyin ham mumkin
@@ -363,6 +382,7 @@ export function makeCanUseTool(bot: Bot, chatId: number, workspace: string, sess
       return a === "no" ? { behavior: "deny", message: "Foydalanuvchi ruxsat bermadi." } : { behavior: "allow" };
     }
 
+    if (session.passed?.delete(toolUseID)) return { behavior: "allow" };
     // ---- Bash va boshqa hamma narsa ----
     const cmd = toolName === "Bash" ? String(input.command ?? "") : "";
     const risky = toolName === "Bash" ? riskyReason(cmd) : null;

@@ -9,9 +9,10 @@ import { z } from "zod";
 import { resolveDeliverable } from "./files.js";
 import { defaultDeviceId, findDevice, pcDevices, refreshDevices, renamedDevice, setDefaultDevice } from "../pc/hub.js";
 import { renameDevice } from "../pc/store.js";
-import { pcBrowser, pcBrowserLogin, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcVaultList, pcLock, pcOpenPasswords, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, pcAdminStatus, pcAdminEnable, pcAdminDisable, pcActivate, type BrowserSnap } from "../pc/actions.js";
+import { pcBrowser, pcWordWrite, pcList, pcOpen, pcScreenshot, pcSendFile, pcLock, pcFolderNew, pcFileOp, pcFileDelete, pcPower, pcAppSearch, pcAppInstall, pcAppUninstall, pcAppList, pcAppUpgrade, pcProcList, pcProcKill, pcFileSearch, pcMessage, pcClipboardGet, pcClipboardSet, pcMedia, pcAdminStatus, pcAdminEnable, pcAdminDisable, pcActivate, type BrowserSnap } from "../pc/actions.js";
 import { recentChat, sendAsOwner, showChatOnPc, type ChatLine } from "../pc/tgsend.js";
 import { untrusted } from "../security.js";
+import { webAsk, type Ask } from "../life/gate.js";
 import { FIX_KINDS, detailText, lastAnalysis, pcAnalyze, pcFix, pcFixAll, type FixKind } from "../pc/diag.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
@@ -30,7 +31,17 @@ const chatBlock = (label: string, lines: ChatLine[], source: string) =>
     : `(${label} bilan yozishma topilmadi)`;
 const fail = (e: any) => ({ content: [{ type: "text" as const, text: `Xato: ${e?.message ?? e}` }], isError: true });
 
-export function createPcServer(workspace: string) {
+export function createPcServer(workspace: string, opts: { confirm?: (a: Ask) => Promise<string | null> } = {}) {
+  /** Chrome'da bosishdan oldin: tugma yuborish/o'chirish/to'lovga o'xshasa — egasidan ruxsat */
+  let seen: BrowserSnap | null = null; // oxirgi ko'rilgan sahifa (element raqami → yozuvi)
+  let typed = "";
+  const look = (r: BrowserSnap) => ((seen = r), snap(r));
+  const allow = async (o: { id?: number; enter?: boolean; text?: string }) => {
+    const label = o.id ? (seen?.elements.split("\n").find((l) => l.trim().startsWith(`[${o.id}]`)) ?? "").replace(/^\s*\[\d+\]\s*/, "") : "";
+    const a = webAsk({ label, url: seen?.url ?? "", enter: o.enter, text: o.text });
+    const no = a && (await opts.confirm?.(a));
+    if (no) throw new Error(no);
+  };
   /** Shu ishdagi Word holati: done — yozildi; failed — Word/WPS ishlamadi (Core zaxira yo'lga o'tishi mumkin) */
   const word = { done: false, failed: false, error: "" };
   /** Shu ish (run) davomida kompyuterga yuborilgan fayllar — oxirida takror yubormaslik uchun */
@@ -137,7 +148,7 @@ export function createPcServer(workspace: string) {
         { url: z.string().min(3).max(2000), device: DEV },
         async ({ url, device }) => {
           try {
-            return snap(await pcBrowser("open", { url }, device));
+            return look(await pcBrowser("open", { url }, device));
           } catch (e) {
             return fail(e);
           }
@@ -145,7 +156,7 @@ export function createPcServer(workspace: string) {
       ),
       tool("pc_browser_read", "Kompyuterdagi Chrome'ning hozirgi sahifasini qayta o'qish (matn + raqamlangan elementlar).", { device: DEV }, async ({ device }) => {
         try {
-          return snap(await pcBrowser("read", {}, device));
+          return look(await pcBrowser("read", {}, device));
         } catch (e) {
           return fail(e);
         }
@@ -156,7 +167,8 @@ export function createPcServer(workspace: string) {
         { id: z.number().int().min(1), device: DEV },
         async ({ id, device }) => {
           try {
-            return snap(await pcBrowser("click", { id }, device));
+            await allow({ id });
+            return look(await pcBrowser("click", { id }, device));
           } catch (e) {
             return fail(e);
           }
@@ -168,7 +180,9 @@ export function createPcServer(workspace: string) {
         { id: z.number().int().min(1), text: z.string().max(5000), enter: z.boolean().optional(), device: DEV },
         async ({ id, text, enter, device }) => {
           try {
-            return snap(await pcBrowser("type", { id, text, enter: !!enter }, device));
+            if (enter) await allow({ enter: true, text });
+            typed = text;
+            return look(await pcBrowser("type", { id, text, enter: !!enter }, device));
           } catch (e) {
             return fail(e);
           }
@@ -180,7 +194,8 @@ export function createPcServer(workspace: string) {
         { key: z.enum(["Enter", "Tab", "Escape", "Backspace", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "PageDown", "PageUp", "Home", "End", "Space"]), device: DEV },
         async ({ key, device }) => {
           try {
-            return snap(await pcBrowser("key", { key }, device));
+            if (key === "Enter") await allow({ enter: true, text: typed });
+            return look(await pcBrowser("key", { key }, device));
           } catch (e) {
             return fail(e);
           }
@@ -188,14 +203,14 @@ export function createPcServer(workspace: string) {
       ),
       tool("pc_browser_scroll", "Kompyuterdagi Chrome sahifasini pastga/yuqoriga aylantirish.", { direction: z.enum(["down", "up"]), device: DEV }, async ({ direction, device }) => {
         try {
-          return snap(await pcBrowser("scroll", { direction }, device));
+          return look(await pcBrowser("scroll", { direction }, device));
         } catch (e) {
           return fail(e);
         }
       }),
       tool("pc_browser_back", "Kompyuterdagi Chrome'da orqaga qaytish.", { device: DEV }, async ({ device }) => {
         try {
-          return snap(await pcBrowser("back", {}, device));
+          return look(await pcBrowser("back", {}, device));
         } catch (e) {
           return fail(e);
         }
@@ -207,40 +222,12 @@ export function createPcServer(workspace: string) {
         async ({ index, device }) => {
           try {
             const r = await pcBrowser<BrowserSnap & { tabs?: string }>("tabs", index === undefined ? {} : { index }, device);
-            return r.tabs !== undefined ? ok(r.tabs || "(tab yo'q)") : snap(r);
+            return r.tabs !== undefined ? ok(r.tabs || "(tab yo'q)") : look(r);
           } catch (e) {
             return fail(e);
           }
         }
       ),
-      tool(
-        "pc_browser_login",
-        "Kompyuterdagi Chrome'da HOZIR OCHIQ saytning login formasini egasining SEYFIDAN to'ldirib kirish (login + parol, keyin Enter). " +
-          "Parolni sen ko'rmaysan va bilishing shart emas. Faqat seyfda shu sayt bo'lsa va sahifa https bo'lsa ishlaydi. " +
-          "Avval pc_browser_open bilan saytning kirish sahifasini och, keyin DARHOL shuni chaqir — sahifa ro'yxatida parol maydoni ko'rinmasa ham (maxsus/yashirin maydonlarni o'zi topadi). " +
-          "Seyfda yo'q bo'lsa xato shuni aytadi. Parol keyingi bosqichda so'ralsa — yana chaqir. submit=false — Enter bosmaydi.",
-        { submit: z.boolean().optional(), device: DEV },
-        async ({ submit, device }) => {
-          try {
-            const r = await pcBrowserLogin(submit !== false, device).catch((e) => {
-              throw new Error(String(e?.message ?? e).replace("/parol ", "/seyf ")); // agent 1.4.0–1.4.1 eski nomni yozadi
-            });
-            const t = snap(r);
-            t.content[0].text = `🔐 ${r.login}\n\n` + t.content[0].text;
-            return t;
-          } catch (e) {
-            return fail(e);
-          }
-        }
-      ),
-      tool("pc_vault_list", "Egasining kompyuteridagi parollar seyfida qaysi saytlar bor (faqat sayt va login; parollar ko'rsatilmaydi).", { device: DEV }, async ({ device }) => {
-        try {
-          const r = await pcVaultList(device);
-          return ok(r.sites.length ? r.sites.map((x) => `${x.site} — ${x.user || "(login yo'q)"}`).join("\n") : "Seyf bo'sh. Egasi Telegram'da: /seyf sayt login parol");
-        } catch (e) {
-          return fail(e);
-        }
-      }),
       tool(
         "telegram_send",
         "EGASI NOMIDAN Telegram'da xabar yuborish (uning akkauntidan). to: odamni egasi qanday aytgan bo'lsa shunday («ukam», «Ali aka») — Telegram kontaktlarida saqlangan nom bo'yicha topiladi; @username, t.me/havola yoki chat_id ham bo'ladi. Oldindan qidirib o'tirma. " +
@@ -582,20 +569,6 @@ export function createPcServer(workspace: string) {
           try {
             const r = await pcLock(device);
             return ok(`🔒 Ekran qulflandi${r.device ? ` («${r.device}»)` : ""}. Qaytadan kirish uchun Windows paroli kerak.`);
-          } catch (e) {
-            return fail(e);
-          }
-        }
-      ),
-      tool(
-        "pc_open_passwords",
-        "Brauzerning O'ZIDAGI parol menejerini ochadi (Chrome/Edge/Yandex/Opera) — egasi parollarini ko'rishi uchun. " +
-          "ARES parollarni O'QIMAYDI va uzatmaydi; ularni faqat o'sha kompyuterda, Windows himoyasi ostida egasining o'zi ko'radi.",
-        { browser: z.enum(["chrome", "edge", "yandex", "opera"]).optional(), device: DEV },
-        async ({ browser, device }) => {
-          try {
-            const r = await pcOpenPasswords(browser ?? "chrome", device);
-            return ok(`🔑 ${r.browser} parol menejeri kompyuterda ochildi${r.device ? ` («${r.device}»)` : ""}. ${r.note}`);
           } catch (e) {
             return fail(e);
           }

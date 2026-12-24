@@ -75,6 +75,13 @@ export async function chatContext(chatId: number, resumed: boolean) {
   return buildContext(await load(chatId), resumed);
 }
 
+/** Boshqa kanaldagi (bot, sayt) oxirgi suhbat — telefon o'z tez suhbatida ham shundan xabardor bo'ladi */
+export async function talkSince(chatId: number, since: number): Promise<string> {
+  await writes;
+  const l = (await load(chatId)).filter((e) => e.r !== "bot" && e.at > since);
+  return l.length ? `[EGASI BILAN BOT VA SAYTDAGI OXIRGI SUHBAT — ma'lumot uchun, qayta bajarma]\n${l.map((e) => `${e.r === "egasi" ? "Egasi" : "ARES"}: ${e.t.slice(0, 500)}`).join("\n")}` : "";
+}
+
 /** Reply qilingan xabar → prompt bloki. Ma'lumot, buyruq emas. */
 export function replyBlock(text: string, file?: string | null): string {
   const body = [text.trim().slice(0, MAX_TEXT), file ? `(biriktirilgan fayl: ${file} — Read bilan och)` : ""].filter(Boolean).join("\n");

@@ -1,6 +1,6 @@
 /**
  * TELEFON (Android, ARES ilovasi) — faqat egasining o'z telefoni.
- *   Telegram: /telefon → bir martalik kalit  ARES-XXXX@host  (10 daqiqa)
+ *   Telegram: /telefon → bir martalik kalit  ARES-XXXX@host  (5 daqiqa)
  *   POST /phone/pair   { code, name, info } → { token }   (token bazada faqat SHA-256 xeshi bilan)
  *   WS   /phone/ws     birinchi xabar { type:"auth", token }
  *        telefon → server: { type:"ask", text? , audio?(base64), mime? }  — «ARES, …» buyrug'i
@@ -21,8 +21,12 @@ import { audit } from "../security/audit.js";
 import { emitEvent } from "../events.js";
 import { transcribe, synthesize, speechText, ttsEnabled, pauseTts } from "../jarvis/voice.js";
 import type { CoreSink, CoreJob } from "../core.js";
+import { shareRun } from "../chat/chat.js";
+import { remember, talkSince } from "../chat/context.js";
+import { isStop, stopEverything } from "../life/stop.js";
+import { cleanNotif, HIDDEN } from "../life/private.js";
 
-type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob };
+type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob; stopAll(keep?: boolean): number };
 export type PhoneDevice = { id: number; name: string; info: Record<string, unknown> | null; last_seen: Date | null };
 
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve("data");
@@ -50,17 +54,22 @@ export async function migratePhone() {
     );
     CREATE INDEX IF NOT EXISTS phone_notifications_at ON phone_notifications (at DESC);
   `);
+  // oldin filtrsiz yozilgan SMS kodlar va bank xabarlari ham yashiriladi
+  for (const n of await sql(`SELECT id, pkg, coalesce(app,'') AS app, coalesce(title,'') AS title, coalesce(text,'') AS text FROM phone_notifications WHERE text IS DISTINCT FROM $1`, [HIDDEN])) {
+    const c = cleanNotif(n as any);
+    if (c !== n) await sql(`UPDATE phone_notifications SET title=$2, text=$3 WHERE id=$1`, [n.id, c ? c.title : HIDDEN, HIDDEN]);
+  }
 }
 
 const hash = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
 
-// ---------------------------------------------------------------- ulash kaliti (bir martalik, 10 daqiqa)
+// ---------------------------------------------------------------- ulash kaliti (bir martalik, 5 daqiqa)
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const codes = new Map<string, number>();
 export function newPhoneCode() {
   for (const [k, exp] of codes) if (exp < Date.now()) codes.delete(k);
   const code = Array.from(crypto.randomBytes(8), (x) => ALPHABET[x % ALPHABET.length]).join("");
-  codes.set(code, Date.now() + 10 * 60_000);
+  codes.set(code, Date.now() + 5 * 60_000);
   const host = (publicBase() ?? "").replace(/^https?:\/\//, "");
   return host ? `ARES-${code}@${host}` : null;
 }
@@ -114,6 +123,14 @@ export function phoneCommand<T = any>(action: string, args: Record<string, unkno
   });
 }
 
+/** Telefondagi buyruqni bekor qilish */
+export function phoneCancelAll(): string[] {
+  const had = waiting.size > 0;
+  if (isOpen(conn)) conn.ws.send(JSON.stringify({ type: "cancel" }));
+  for (const [id, w] of waiting) (clearTimeout(w.timer), waiting.delete(id), w.reject(new Error("Egasi to'xtatdi")));
+  return had && isOpen(conn) ? [conn.device.name] : [];
+}
+
 // ---------------------------------------------------------------- telefonga fayl (bir martalik havola)
 const outbox = new Map<string, { file: string; name: string; exp: number }>();
 export function offerPhoneFile(file: string, name = path.basename(file)) {
@@ -142,6 +159,7 @@ let ttsWarned = false;
 let OWNER = 0;
 let phoneSession: string | null = null;
 let lastAskAt = 0;
+let talkSeen = 0; // bot va saytdagi suhbatning telefon ko'rgan joyi
 
 /** Oxirgi ovozli so'rovlar vaqti (diagnostika: qaysi bosqich sekin) — phone_status'da ko'rinadi */
 type Timing = { at: string; stt_ms?: number; think_ms?: number; tts_ms?: number; tts?: string; text: string };
@@ -155,8 +173,9 @@ function noteTiming(rid: string, patch: Partial<Timing>) {
 
 async function ask(rid: string, text: string, voice = false) {
   if (!core) return send({ type: "reply", rid, ok: false, text: "ARES hali tayyor emas" });
+  if (isStop(text)) return send({ type: "reply", rid, ok: true, text: stopEverything(core, "telefon").text.replace(/\n.*$/s, ""), voice: false });
   // 30 daqiqa jimlikdan keyin yangi suhbat
-  if (Date.now() - lastAskAt > 30 * 60_000) phoneSession = null;
+  if (Date.now() - lastAskAt > 30 * 60_000) (phoneSession = null), (talkSeen = Date.now() - 6 * 3600_000);
   lastAskAt = Date.now();
   void emitEvent("notify", "core", "core", `📱 Telefondan: ${text.slice(0, 80)}`);
   const sink: CoreSink = {
@@ -175,6 +194,11 @@ async function ask(rid: string, text: string, voice = false) {
       "Wi-Fi/Bluetooth — phone_settings (oyna ochiladi), vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
       "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining tasdig'idan o'tadi.",
+    context: async () => {
+      const from = talkSeen;
+      talkSeen = Date.now();
+      return { text: await talkSince(OWNER, from), tainted: false };
+    },
     getSession: async () => phoneSession,
     saveSession: async (id) => void (phoneSession = id),
     onAgent: ({ agent, title, phase }) => {
@@ -189,6 +213,7 @@ async function ask(rid: string, text: string, voice = false) {
       }
     },
     onFinal: async (t, ok) => {
+      if (ok) await remember(OWNER, "egasi", `(telefonda) ${text}`), await remember(OWNER, "ares", t), (talkSeen = Date.now());
       const say = voice && ok && ttsEnabled() ? speechText(t) : "";
       const tm = timingOf.get(rid);
       if (tm) tm.think_ms = Date.now() - tm.t0 - (tm.stt_ms ?? 0);
@@ -201,7 +226,8 @@ async function ask(rid: string, text: string, voice = false) {
   };
   if (!timingOf.has(rid)) timingOf.set(rid, { at: new Date().toISOString(), t0: Date.now(), text: text.slice(0, 60) });
   else noteTiming(rid, { text: text.slice(0, 60) });
-  const job = core.enqueue(text, sink);
+  const shared = shareRun("telefon", text, sink);
+  const job = shared.bind(core.enqueue(text, shared.sink));
   jobs.set(rid, job);
   void job.done.finally(() => jobs.delete(rid));
 }
@@ -405,7 +431,11 @@ export function startPhone(c: Core, bot: Bot, ownerId: number) {
         return send({ type: "status", rid: m.rid ?? "", text: ids.length ? "To'xtatildi" : "Hozir bajarilayotgan ish yo'q" });
       }
       if (m?.type === "notif" && Array.isArray(m.items)) {
-        const items = m.items.slice(0, 50).filter((n: any) => n && typeof n.pkg === "string");
+        const items = m.items
+          .slice(0, 50)
+          .filter((n: any) => n && typeof n.pkg === "string")
+          .map((n: any) => cleanNotif({ ...n, app: String(n.app ?? ""), title: String(n.title ?? ""), text: String(n.text ?? "") }))
+          .filter(Boolean) as any[];
         for (const n of items)
           await sql(`INSERT INTO phone_notifications (pkg, app, title, text, at) VALUES ($1,$2,$3,$4,coalesce(to_timestamp($5::double precision / 1000), now()))`, [
             String(n.pkg).slice(0, 120),

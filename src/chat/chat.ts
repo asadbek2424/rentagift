@@ -24,9 +24,11 @@ import { api, apiRaw, HttpError } from "../server.js";
 import { bus, type AgentId } from "../events.js";
 import { voiceEnabled, transcribe } from "../jarvis/voice.js";
 import { audit } from "../security/audit.js";
+import { chatContext, getChatSession, markSeen, remember, saveChatSession } from "./context.js";
+import { isStop, stopEverything } from "../life/stop.js";
 import type { CoreSink, CoreJob } from "../core.js";
 
-type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob; state(): { running: number; queued: number } };
+type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob; state(): { running: number; queued: number }; stopAll(keep?: boolean): number };
 
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve("data");
 const WORKSPACE = path.join(DATA_DIR, "workspace");
@@ -65,6 +67,9 @@ export async function migrateChat() {
       finished_at TIMESTAMPTZ
     );
     CREATE INDEX IF NOT EXISTS chat_messages_conv ON chat_messages (conv_id, id);
+    -- BITTA SUHBAT: bot, sayt, miya va telefondagi gaplar shu yerda uchrashadi
+    ALTER TABLE chat_conversations ADD COLUMN IF NOT EXISTS shared BOOLEAN NOT NULL DEFAULT false;
+    ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS via TEXT;
   `);
   // server qayta ishga tushgan bo'lsa — yarim qolgan javoblar
   await sql(
@@ -72,6 +77,101 @@ export async function migrateChat() {
       WHERE status IN ('queued','running')`
   );
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  const [m] = await sql(`SELECT id FROM chat_conversations WHERE shared LIMIT 1`);
+  mainId = (m ?? (await sql(`INSERT INTO chat_conversations (title, shared) VALUES ('Asosiy suhbat (bot bilan bitta)', true) RETURNING id`))[0]).id;
+}
+
+// ---------------------------------------------------------------- BITTA SUHBAT (bot = sayt = miya = telefon)
+let mainId = 0;
+export type Via = "bot" | "sayt" | "miya" | "telefon";
+type Live = { key: number; via: Via; q: string; text: string; done: boolean; ok: boolean; ids: string[] };
+let toBot: ((q: string, text: string, via: Via) => Promise<unknown>) | null = null;
+/** Saytda berilgan buyruqning javobi botga ham boradi */
+export const setBotOut = (f: typeof toBot) => void (toBot = f);
+/** Miyada jonli ko'rinish: javob yozilayotganda va tugaganda (SSE «live») */
+function announcer(key: () => number, via: Via, q: string) {
+  const a: Live = { key: 0, via, q: q.slice(0, 300), text: "", done: false, ok: true, ids: [] };
+  let seg = -1, t: NodeJS.Timeout | null = null;
+  const out = () => ((t = null), (a.key = key()), bus.emit("live", { ...a, text: a.text.slice(0, 6000) }));
+  return {
+    ids: (ids: string[]) => void (a.ids = ids),
+    part(delta: string, segment: number) {
+      if (segment !== seg) (seg = segment), (a.text = "");
+      a.text += delta;
+      t ??= setTimeout(() => a.done || out(), 150);
+    },
+    end(text: string, ok: boolean) {
+      if (t) clearTimeout(t);
+      Object.assign(a, { text, ok, done: true });
+      out();
+      if (ok && (via === "sayt" || via === "miya")) void toBot?.(q, text, via).catch((e) => console.warn("botga javob:", e?.message ?? e));
+    },
+  };
+}
+/** Bot, miya yoki telefondan kelgan ish: saytdagi asosiy suhbatda ham jonli ko'rinadi. Navbat tartibi buzilmaydi (yozish fonda) */
+export function shareRun(via: Via, said: string, sink: CoreSink): { sink: CoreSink; bind(job: CoreJob): CoreJob } {
+  let id = 0;
+  const files: Attachment[] = [];
+  const row = (async () => {
+    const cols = "id, role, content, status, steps, attachments, via, created_at";
+    const [user] = await sql(`INSERT INTO chat_messages (conv_id, role, content, status, via) VALUES ($1,'user',$2,'done',$3) RETURNING ${cols}`, [mainId, said, via]);
+    const [assistant] = await sql(`INSERT INTO chat_messages (conv_id, role, content, status, via) VALUES ($1,'assistant','','queued',$2) RETURNING ${cols}`, [mainId, via]);
+    id = assistant.id;
+    await sql(`UPDATE chat_conversations SET updated_at=now() WHERE id=$1`, [mainId]);
+    push(mainId, id, "new", { user, assistant });
+  })().catch((e) => console.warn("umumiy suhbat:", e?.message ?? e));
+  const say = announcer(() => id, via, said);
+  const end = async (status: string, text: string, error: string | null) => {
+    await row;
+    if (!id) return;
+    jobs.delete(id);
+    await sql(`UPDATE chat_messages SET status=$2, content=$3, error=$4, finished_at=now() WHERE id=$1`, [id, status, text, error]).catch(() => {});
+    push(mainId, id, status === "done" || status === "error" ? "final" : "error", status === "done" || status === "error" ? { content: text, ok: status === "done" } : { kind: status, message: error });
+  };
+  return {
+    sink: {
+      ...sink,
+      onStart: async (i) => {
+        void row.then(async () => {
+          await sql(`UPDATE chat_messages SET status='running', task_id=$2 WHERE id=$1 AND status='queued'`, [id, i.taskId]).catch(() => {});
+          push(mainId, id, "start", i);
+        });
+        await sink.onStart?.(i);
+      },
+      onRecall: (ids) => (say.ids(ids), sink.onRecall?.(ids)),
+      onText: (delta, segment) => {
+        say.part(delta, segment);
+        if (id) push(mainId, id, "delta", { text: delta, segment });
+        sink.onText?.(delta, segment);
+      },
+      onPermission: (ev) => {
+        if (id) push(mainId, id, "step", { step: { t: "perm", title: ev.title, state: ev.state, at: new Date().toISOString() } });
+        sink.onPermission?.(ev);
+      },
+      onFile: sink.onFile && (async (f) => {
+        const err = await sink.onFile!(f);
+        if (!err) {
+          await row;
+          const a: Attachment = { path: f.rel, name: f.name, kind: /\.(png|jpe?g|webp|gif|svg)$/i.test(f.name) ? "image" : "file", size: f.size };
+          files.push(a);
+          await sql(`UPDATE chat_messages SET attachments=$2 WHERE id=$1`, [id, JSON.stringify(files)]).catch(() => {});
+          push(mainId, id, "file", { attachment: a });
+        }
+        return err;
+      }),
+      onFinal: async (text, ok) => {
+        await end(ok ? "done" : "error", text, ok ? null : text);
+        say.end(text, ok);
+        await sink.onFinal(text, ok);
+      },
+      onError: async (m, kind) => {
+        await end(kind === "error" ? "error" : kind, kind === "error" ? m : "", m);
+        say.end(kind === "aborted" ? "To'xtatildi." : m, false);
+        await sink.onError(m, kind);
+      },
+    },
+    bind: (job) => (void row.then(() => job.done).then(() => jobs.delete(id)), void row.then(() => id && jobs.set(id, job)), job),
+  };
 }
 
 const push = (conv: number, msg: number, op: string, data: Record<string, unknown> = {}) => bus.emit("chat", { op, conv, msg, ...data });
@@ -90,7 +190,10 @@ function cleanAttachments(list: unknown): Attachment[] {
   });
 }
 
-function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
+function sinkFor(conv: number, msg: number, ownerId: number, said = ""): CoreSink {
+  const main = conv === mainId;
+  const live = main ? announcer(() => msg, "sayt", said) : null;
+  let seen = 0;
   const steps: Step[] = [];
   const outFiles: Attachment[] = []; // agent yaratgan fayllar — javobga biriktiriladi, yuklab olinadi
   let text = "";
@@ -126,8 +229,10 @@ function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
     extraSystem:
       "JAVOB KANALI: ARES dashboard chat'i (Neural Chat). Markdown ishlat: sarlavhalar, ro'yxatlar, **qalin**, `kod`, ```til ... ``` bloklar, jadvallar. " +
       "Telegram uzunlik cheklovi yo'q, lekin aniq va tuzilgan yoz. Ruxsat kerak bo'lgan amallar uchun tasdiq Yusufbekning Telegram'iga tugma bo'lib boradi — kerak bo'lsa shuni ayt.",
-    getSession: async () => ((await sql(`SELECT sdk_session FROM chat_conversations WHERE id=$1`, [conv]))[0]?.sdk_session as string | null) ?? null,
-    saveSession: async (id) => void (await sql(`UPDATE chat_conversations SET sdk_session=$2 WHERE id=$1`, [conv, id])),
+    ...(main ? { context: async (resumed: boolean) => ((seen = Date.now()), chatContext(ownerId, resumed)) } : {}),
+    onRecall: (ids) => live?.ids(ids),
+    getSession: async () => main ? getChatSession(ownerId) : ((await sql(`SELECT sdk_session FROM chat_conversations WHERE id=$1`, [conv]))[0]?.sdk_session as string | null) ?? null,
+    saveSession: async (id) => main ? saveChatSession(ownerId, id) : void (await sql(`UPDATE chat_conversations SET sdk_session=$2 WHERE id=$1`, [conv, id])),
     onStart: async ({ taskId, flowId }) => {
       await sql(`UPDATE chat_messages SET status='running', task_id=$2 WHERE id=$1`, [msg, taskId]);
       push(conv, msg, "start", { taskId, flowId });
@@ -155,6 +260,7 @@ function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
         text = "";
       }
       text += delta;
+      live?.part(delta, seg);
       push(conv, msg, "delta", { text: delta, segment: seg });
     },
     onFile: async (f) => {
@@ -173,8 +279,15 @@ function sinkFor(conv: number, msg: number, ownerId: number): CoreSink {
     onFinal: async (content, ok) => {
       await finish(ok ? "done" : "error", content, ok ? null : content);
       push(conv, msg, "final", { content, ok });
+      if (main) {
+        live!.end(content, ok);
+        await remember(ownerId, "egasi", said, true);
+        await remember(ownerId, "ares", content, true);
+        if (seen) await markSeen(ownerId, seen);
+      }
     },
     onError: async (message, kind) => {
+      live?.end(kind === "aborted" ? "To'xtatildi." : message, false);
       const status = kind === "timeout" ? "timeout" : kind === "aborted" ? "aborted" : "error";
       await finish(status, text, message);
       push(conv, msg, "error", { kind: status, message });
@@ -220,10 +333,10 @@ export function registerChat(core: Core, ownerId: number) {
 
   api("GET", /^\/api\/chat\/conversations$/, async () =>
     sql(
-      `SELECT c.id, c.title, c.created_at, c.updated_at,
+      `SELECT c.id, c.title, c.shared, c.created_at, c.updated_at,
               (SELECT count(*)::int FROM chat_messages m WHERE m.conv_id=c.id) AS messages,
               (SELECT status FROM chat_messages m WHERE m.conv_id=c.id AND m.role='assistant' ORDER BY id DESC LIMIT 1) AS last_status
-         FROM chat_conversations c ORDER BY c.updated_at DESC LIMIT 100`
+         FROM chat_conversations c ORDER BY c.shared DESC, c.updated_at DESC LIMIT 100`
     )
   );
 
@@ -231,7 +344,7 @@ export function registerChat(core: Core, ownerId: number) {
     const [c] = await sql(`SELECT id, title, created_at, updated_at FROM chat_conversations WHERE id=$1`, [Number(params[0])]);
     if (!c) throw new HttpError(404, "Suhbat topilmadi");
     const messages = await sql(
-      `SELECT id, role, content, status, steps, attachments, error, task_id, created_at, finished_at
+      `SELECT id, role, content, status, steps, attachments, error, task_id, via, created_at, finished_at
          FROM chat_messages WHERE conv_id=$1 ORDER BY id DESC LIMIT 200`,
       [c.id]
     );
@@ -260,10 +373,15 @@ export function registerChat(core: Core, ownerId: number) {
       [convId]
     );
     await sql(`UPDATE chat_conversations SET updated_at=now() WHERE id=$1`, [convId]);
+    if (isStop(text)) {
+      const r = stopEverything(core, "sayt chati");
+      const [done] = await sql(`UPDATE chat_messages SET status='done', content=$2, finished_at=now() WHERE id=$1 RETURNING id, role, content, status, steps, attachments, created_at`, [asst.id, r.text]);
+      return { conversation_id: convId, user, assistant: done, queue: core.state() };
+    }
     const prompt = attachments.length
       ? `${text}\n\n[Biriktirilgan fayllar — ARES workspace ichida (Read bilan o'qiladi):\n${attachments.map((a) => `- ${a.path} (${a.kind}, ${a.name})`).join("\n")}]`
       : text;
-    const job = core.enqueue(prompt, sinkFor(convId!, asst.id, ownerId));
+    const job = core.enqueue(prompt, sinkFor(convId!, asst.id, ownerId, text));
     jobs.set(asst.id, job);
     push(convId!, asst.id, "status", { status: "queued", queue: core.state() });
     return { conversation_id: convId, user, assistant: asst, queue: core.state() };
@@ -279,6 +397,7 @@ export function registerChat(core: Core, ownerId: number) {
 
   api("POST", /^\/api\/chat\/conversations\/(\d+)\/delete$/, async ({ params }) => {
     const id = Number(params[0]);
+    if (id === mainId) throw new HttpError(400, "Asosiy suhbat bot bilan bitta, u o'chirilmaydi. Yangidan boshlash: botda /new");
     const [busy] = await sql(`SELECT id FROM chat_messages WHERE conv_id=$1 AND status IN ('queued','running') LIMIT 1`, [id]);
     if (busy) throw new HttpError(409, "Suhbatda javob hali yozilyapti — avval to'xtating");
     await sql(`DELETE FROM chat_conversations WHERE id=$1`, [id]);
