@@ -18,7 +18,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 /* ───────── 1. SOZLAMALAR: boshqa loyihaga moslash uchun shu yerni o'zgartiring ───────── */
 const REGIONS=[ // tartib miya bo'laklariga mos: peshona, tepa, chakka, ensa, miyacha
   {id:'chats', name:'Suhbatlar', off:[-.55,.22,0]},
-  {id:'facts', name:'Bilim va ong',  off:[.12,.6,0]},
+  {id:'facts', name:'Bilimlar',  off:[.12,.6,0]},
   {id:'files', name:'Fayllar',   off:[-.12,-.42,0]},
   {id:'tasks', name:'Vazifalar', off:[.65,.12,0]},
   {id:'skills',name:'Ko‘nikmalar',off:[.42,-.42,0]}];
@@ -26,7 +26,10 @@ const THEMES=[ // 5 bo'lak, miya ustuni, yurak, fon
   ['#a6dcff','#74bcfb','#2f86ff','#2468f2','#62adff','#3f86ee','#4f9cff','#0f3f8c'],
   ['#ffe9d2','#ffc08a','#ff7a3c','#e8482a','#ffa45e','#d9683a','#ff5a4a','#5a1f1c'],
   ['#e9fff6','#9cf0d0','#22c79a','#0f9f8c','#6fe3bd','#2aa58a','#3fd6b0','#0d4a49']];
-const STATES={idle:{t:'Kutmoqda',bpm:56},thinking:{t:'O‘ylamoqda',bpm:118},error:{t:'Xato',bpm:88}};
+// t — yozuv, bpm — urish, k — urish kuchi, dim — umumiy yorug'lik, fib — tolalar, tau — o'tish silliqligi (soniya)
+const STATES={idle:{t:'Kutmoqda',bpm:56,k:1,dim:1,fib:1},sleep:{t:'Uyquda',bpm:40,k:.7,dim:.55,fib:.6},thinking:{t:'O‘ylamoqda',bpm:118,k:1,dim:1,fib:1.25},
+  approval:{t:'Ruxsat kutmoqda',bpm:44,k:1.1,dim:1,fib:.8,heart:'#ffc23a'},error:{t:'Xato',bpm:50,k:1.1,dim:1,fib:.28,heart:'#ff2a2a'},paused:{t:'To‘xtatilgan',bpm:20,k:.35,dim:.6,fib:.35}};
+const SLEEP_AFTER=600; // 10 daqiqa
 const PHONE=Math.min(innerWidth,innerHeight)<600, DOTS=PHONE?15000:32000, CALM=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 const $=i=>document.getElementById(i), V3=(...a)=>new T.Vector3(...a), clamp=T.MathUtils.clamp, lerp=T.MathUtils.lerp;
@@ -44,7 +47,7 @@ comp.addPass(new RenderPass(scene,cam));comp.addPass(bloom);comp.addPass(new Out
 const cols=THEMES[0].slice(0,7).map(c=>new T.Color(c));
 const U={ // barcha shaderlar uchun umumiy qiymatlar
   uTime:{value:0},uPx:{value:1},uCol:{value:cols},uOff:{value:Array.from({length:7},()=>V3())},uHi:{value:new Array(7).fill(0)},
-  uBeat:{value:0},uWaveR:{value:9},uWaveA:{value:0},uInside:{value:0},uA:{value:V3()},uB:{value:V3(.25,-1.0,.1)},uGrow:{value:0},uPulse:{value:0},uBg:{value:new T.Color(THEMES[0][7])}};
+  uBeat:{value:0},uWaveR:{value:9},uWaveA:{value:0},uInside:{value:0},uA:{value:V3()},uB:{value:V3(.25,-1.0,.1)},uGrow:{value:0},uPulse:{value:0},uFib:{value:1},uBg:{value:new T.Color(THEMES[0][7])}};
 const mat=(o,own={})=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,...o,uniforms:{...U,...own}});
 
 const dec=(s,A)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new A(u.buffer)};
@@ -101,7 +104,7 @@ const DOT_V=`attribute vec3 nrm,rd;attribute float part,size,hot;uniform float u
   float vis=mix(1.,smoothstep(-.05,.2,f),solid);
   float tw=.65+.35*sin(uTime*(1.+rd.z*2.)+rd.x*40.);
   float w=distance(position,vec3(.2,-.8,0.))-uWaveR,wave=uHeart>.5?uBeat*.8:exp(-w*w*30.)*uWaveA;
-  float h=hot<0.?0.:exp(-max(uTime-hot,0.)*.28)*step(hot,uTime);int k=int(part+.5);
+  float h=hot<0.?0.:exp(-max(uTime-hot,0.)*.75)*step(hot,uTime);int k=int(part+.5);
   float dist=max(-m.z,.05);
   gl_PointSize=clamp(size*(1.+h*1.6+wave*.35)*uPx/dist*mix(1.,.6,uInside),1.,uPx*.05);
   vC=mix(uCol[k],vec3(1.),uBig>.5?.65:.28)*vis*tw*(uBig>.5?1.9:1.25)*(1.+wave*1.3+uHi[k]*.9+h*3.)*smoothstep(.04,.3,dist)*mix(.55,1.,e)*mix(1.,.36,uInside);
@@ -122,7 +125,7 @@ const dHeart=dots(Array.from({length:DOTS*.17|0},()=>{const d=sH();d.s=.007+.009
  heart.ves=dots(pt,heart.own,1,heart.grp,.32)}
 
 // Yurakdan miyaga boradigan tolalar
-const BEZ=`attribute vec3 o1,o2;attribute float t,ph;uniform vec3 uA,uB,uCol[7];uniform float uTime,uGrow,uPulse,uInside;varying vec3 vC;
+const BEZ=`attribute vec3 o1,o2;attribute float t,ph;uniform vec3 uA,uB,uCol[7];uniform float uTime,uGrow,uPulse,uInside,uFib;varying vec3 vC;
  vec3 bez(float s){vec3 a=uA+o1*.05,d=uB+o2*.05,L=d-a;vec3 b=a+vec3(L.x*.42,-.10,.12)+o1*.17,c=d+vec3(-L.x*.10,-.62,.10)+o2*.17;float r=1.-s;return r*r*r*a+3.*r*r*s*b+3.*r*s*s*c+s*s*s*d;}`;
 const fib=[];{const N=PHONE?46:64,S=56,o1=[],o2=[],t=[],ph=[];
  for(let i=0;i<N;i++){const r=()=>{const v=V3(rnd()-.5,rnd()-.5,rnd()-.5).multiplyScalar(2);return i<N*.85?v.multiplyScalar(.6).toArray():v.toArray()},a=r(),b=r(),p=rnd();
@@ -130,10 +133,10 @@ const fib=[];{const N=PHONE?46:64,S=56,o1=[],o2=[],t=[],ph=[];
  const mk=(o1,o2,t,ph)=>{const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(t.length*3),3));
   g.setAttribute('o1',new T.Float32BufferAttribute(o1,3));g.setAttribute('o2',new T.Float32BufferAttribute(o2,3));g.setAttribute('t',new T.Float32BufferAttribute(t,1));g.setAttribute('ph',new T.Float32BufferAttribute(ph,1));return g};
  fib.push(new T.LineSegments(mk(o1,o2,t,ph),mat({vertexShader:BEZ+`void main(){vec4 m=modelViewMatrix*vec4(bez(t),1.);float d=t-uPulse+ph*.08;
-   vC=mix(uCol[5],vec3(.6,.84,1.),.45)*(.2+.8*ph)*(.20+.75*exp(-d*d*60.))*(1.+1.2*exp(-t*9.))*step(t,uGrow);gl_Position=projectionMatrix*m;}`,fragmentShader:'varying vec3 vC;void main(){gl_FragColor=vec4(vC,1.);}'})));
+   vC=mix(uCol[5],vec3(.6,.84,1.),.45)*(.2+.8*ph)*(.20+.75*exp(-d*d*60.))*(1.+1.2*exp(-t*9.))*step(t,uGrow)*uFib;gl_Position=projectionMatrix*m;}`,fragmentShader:'varying vec3 vC;void main(){gl_FragColor=vec4(vC,1.);}'})));
  const M=PHONE?500:900,q=[[],[],[],[]];for(let i=0;i<M;i++){for(const a of[q[0],q[1]])a.push(...[0,0,0].map(()=>(rnd()-.5)*1.5));q[2].push(rnd());q[3].push(rnd())}
  fib.push(new T.Points(mk(...q),mat({vertexShader:BEZ+`uniform float uPx;void main(){float s=fract(t+uTime*(.10+.12*ph));vec4 m=modelViewMatrix*vec4(bez(s),1.);float d=s-uPulse;
-   vC=vec3(.55,.82,1.)*(.28+.8*exp(-d*d*60.))*step(s,uGrow);gl_PointSize=clamp((.010+.012*ph)*uPx/-m.z,1.,uPx*.03);gl_Position=projectionMatrix*m;}`,fragmentShader:DOT_F})));
+   vC=vec3(.55,.82,1.)*(.28+.8*exp(-d*d*60.))*step(s,uGrow)*uFib;gl_PointSize=clamp((.010+.012*ph)*uPx/-m.z,1.,uPx*.03);gl_Position=projectionMatrix*m;}`,fragmentShader:DOT_F})));
  fib.forEach(m=>{m.frustumCulled=false;m.renderOrder=3;scene.add(m)})}
 
 // Miya ichidagi neyron yulduzlar (ichkariga kirganda ko'rinadi)
@@ -164,7 +167,7 @@ const CAP=700,slots=REGIONS.map(()=>[]);{let g=0;while(slots.some(s=>s.length<CA
 // yorliqlar tomoshabinga qaragan tomonda ko'proq bo'lsin
 const flat=slots.flat();flat.forEach(d=>d.s=0);
 const dMem=dots(flat,brain.own,1,brain.grp),aSize=dMem.geometry.attributes.size,aHot=dMem.geometry.attributes.hot;
-const byId=new Map(),bySlot=new Map();let mem=[],used=REGIONS.map(()=>0),nextId=1;
+const byId=new Map(),bySlot=new Map(),held=new Set();let mem=[],used=REGIONS.map(()=>0),nextId=1;
 const sizeOf=m=>.024+.03*clamp(m.weight??.3,0,1);
 const fill=(o,m)=>Object.assign(o,{title:String(m.title??'Nomsiz'),text:String(m.text??''),date:m.date??new Date().toISOString(),weight:m.weight??.3});
 function addMemory(m,quiet){
@@ -178,12 +181,14 @@ function addMemory(m,quiet){
     mem.push(o);byId.set(o.id,o);bySlot.set(o.slot,o)}
   if(quiet)aSize.setX(o.slot,sizeOf(o));
   else{ // nur yetib borganda nuqta paydo bo'ladi va yonadi
-    const wait=arrive(o.slot,r);setTimeout(()=>{if(bySlot.get(o.slot)!==o)return;aSize.setX(o.slot,sizeOf(o));aSize.needsUpdate=true;recall([o.id],true)},wait*1000);counts()}
+    const wait=same?.35:settle(o.slot,r);at(wait,()=>{if(bySlot.get(o.slot)!==o)return;aSize.setX(o.slot,sizeOf(o));aSize.needsUpdate=true;recall([o.id],true)});counts()}
   aSize.needsUpdate=true;return o.id}
-function drop(o){mem.splice(mem.indexOf(o),1);byId.delete(o.id);if(bySlot.get(o.slot)===o){bySlot.delete(o.slot);aSize.setX(o.slot,0)}}
+function drop(o){held.delete(o);mem.splice(mem.indexOf(o),1);byId.delete(o.id);if(bySlot.get(o.slot)===o){bySlot.delete(o.slot);aSize.setX(o.slot,0)}}
 function setMemories(list){mem=[];byId.clear();bySlot.clear();used.fill(0);for(let i=0;i<aSize.count;i++){aSize.setX(i,0);aHot.setX(i,-1)}list.forEach(m=>addMemory(m,true));aSize.needsUpdate=aHot.needsUpdate=true;counts();pickTags()}
-function recall(ids,still){let n=0;for(const id of new Set(ids)){const m=byId.get(id);if(!m)continue;aHot.setX(m.slot,U.uTime.value+.08*n);if(!still&&n<14)read(m.slot,m.r,.08*n);hi[m.r]=1;n++}
-  aHot.needsUpdate=true;if(still||!n)beatNow=true;return n}
+/** XOTIRA QIDIRISH: bo'lak yorishadi, nuqtalar 0,08 s oraliq bilan yonadi, orasida ingichka chiziq. Javob tugaguncha yoniq turadi */
+function recall(ids,still){let n=0,prev=null;for(const id of new Set(ids)){const m=byId.get(id);if(!m)continue;aHot.setX(m.slot,U.uTime.value+.08*n);hi[m.r]=1;
+    if(!still){held.add(m);const p=slotAt(m.slot,m.r).clone();if(prev)wire(prev,p,.08*n);prev=p;if(n<3)read(m.slot,m.r,.08*n+.2)}n++}
+  aHot.needsUpdate=true;return n}
 const day=d=>{const x=new Date(d);return isNaN(x)?'':x.getDate()+'-'+['yan','fev','mar','apr','may','iyn','iyl','avg','sen','okt','noy','dek'][x.getMonth()]};
 
 /* ───────── 4. KAMERA VA BOSHQARUV ───────── */
@@ -217,12 +222,20 @@ const v1=V3(),v2=V3();
 function screen(m){const d=flat[m.slot];v1.set(...d.p).add(U.uOff.value[m.r]);v2.copy(cam.position).sub(v1);const f=v2.dot(v3.set(...d.n))/v2.length();v1.project(cam);
   return{x:(v1.x+1)/2*innerWidth,y:(1-v1.y)/2*innerHeight,f:U.uInside.value>.5?1:f,ok:v1.z<1}}
 const v3=V3();
-function pick(x,y){let b=null,bd=26;for(const m of mem){const s=screen(m),d=Math.hypot(s.x-x,s.y-y);if(s.ok&&s.f>.1&&d<bd){bd=d;b=m}}touch();
+const ray=new T.Raycaster(),v2d=new T.Vector2();
+/** Bosilgan miya bo'lagi (0–4) yoki -1 */
+function lobeAt(x,y){
+  if(split>.5){let b=-1,bd=innerHeight*.16;REGIONS.forEach((_,i)=>{const o=mid[i];v1.copy(o).add(U.uOff.value[i]).project(cam);const d=Math.hypot((v1.x+1)/2*innerWidth-x,(1-v1.y)/2*innerHeight-y);if(d<bd){bd=d;b=i}});return b}
+  ray.setFromCamera(v2d.set(x/innerWidth*2-1,1-y/innerHeight*2),cam);const h=ray.intersectObject(brain.sh,false)[0];if(!h)return-1;
+  const k=Math.round(gBrain.attributes.part.getX(h.face.a));return k<5?k:-1}
+const mid=REGIONS.map((_,i)=>{const c=V3(),l=slots[i];l.forEach(d=>c.add(v1.set(...d.p)));return c.multiplyScalar(1/Math.max(1,l.length))});
+function pick(x,y){let b=null,bd=PHONE?20:16;for(const m of mem){const s=screen(m),d=Math.hypot(s.x-x,s.y-y);if(s.ok&&s.f>.1&&d<bd){bd=d;b=m}}touch();
   if(b)return show(b);
   // yurak bosildi (miya orqasida emas) — boshqaruv paneli
   const c=v1.set(0,0,0).applyMatrix4(heart.grp.matrixWorld).project(cam),hx=(c.x+1)/2*innerWidth,hy=(1-c.y)/2*innerHeight,hr=Math.max(46,U.uPx.value/dpr*.62*heart.grp.scale.x/view.d);
-  if(c.z<1&&U.uInside.value<.5&&Math.hypot(hx-x,hy-y)<hr){beatNow=true;hideCard();return AgentBrain.onHeart?.()}
-  hideCard()}
+  if(c.z<1&&U.uInside.value<.5&&Math.hypot(hx-x,hy-y)<hr){hideCard();return AgentBrain.onHeart?.()}
+  const k=lobeAt(x,y);if(k<0)return hideCard();
+  hi[k]=1;const l=mem.filter(m=>m.r===k).sort((a,b)=>a.date<b.date?1:-1);answer(REGIONS[k].name+': '+(l.length?l.length+' ta':'hali bo‘sh'),l,60)}
 
 /* ───────── 5. INTERFEYS ───────── */
 const el=(t,x,p)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;p?.append(e);return e};
@@ -230,13 +243,22 @@ const hi=new Array(7).fill(0);let focus=-1;
 REGIONS.forEach((r,i)=>{const b=el('button',null,$('regs'));b.setAttribute('aria-pressed','false');r.i=el('i',null,b);el('span',r.name,b);r.b=el('b','0',b);r.el=b;
   b.onclick=()=>{focus=focus==i?-1:i;REGIONS.forEach((q,k)=>q.el.setAttribute('aria-pressed',focus==k));touch();if(focus<0)goHome();else{const y=[-.55,.25,.05,.85,.7][i],p=[.1,.45,-.1,.1,-.2][i];want.yaw=y;want.pitch=p;want.d=D*.72;want.t.copy(base).multiplyScalar(.4)}}});
 const counts=()=>REGIONS.forEach((r,i)=>r.b.textContent=mem.filter(m=>m.r==i).length);
-function hideCard(){$('card').hidden=true}$('x').onclick=hideCard;
-function show(m){const b=$('cardb');$('card').dataset.id=m.id;b.replaceChildren();el('h2',m.title,b);el('p',m.text,b).style.whiteSpace='pre-line';el('small',REGIONS[m.r].name+', '+day(m.date),b);AgentBrain.onCard?.(m,b);$('card').hidden=false;recall([m.id])}
-function answer(text,list){const b=$('cardb');b.replaceChildren();if(text.length<90&&!text.includes('\n'))el('h2',text,b);else el('p',text,b).style.whiteSpace='pre-wrap';const u=el('ul',null,b);list.slice(0,6).forEach(m=>{const x=el('button',m.title,el('li',null,u));el('small',REGIONS[m.r].name+', '+day(m.date),x);x.onclick=()=>show(m)});$('card').hidden=false}
+function hideCard(){$('card').hidden=true}
+// boshqa xotira ochiq turganda kelgan javob kutadi: karta yopilganda ko'rinadi
+let ready=null;const closeCard=()=>{hideCard();if(ready){const f=ready;ready=null;f()}};$('x').onclick=closeCard;
+const reply=(text,list)=>{if(!$('card').hidden&&$('card').dataset.id)ready=()=>answer(text,list);else{ready=null;answer(text,list)}};
+function show(m){const b=$('cardb');$('card').dataset.id=m.id;b.replaceChildren();el('h2',m.title,b);el('p',m.text,b).style.whiteSpace='pre-line';el('small',REGIONS[m.r].name+', '+day(m.date),b);AgentBrain.onCard?.(m,b);$('card').hidden=false;recall([m.id],true)}
+function answer(text,list,max=6){$('card').dataset.id='';const b=$('cardb');b.replaceChildren();if(text.length<90&&!text.includes('\n'))el('h2',text,b);else el('p',text,b).style.whiteSpace='pre-wrap';const u=el('ul',null,b);list.slice(0,max).forEach(m=>{const x=el('button',m.title,el('li',null,u));el('small',REGIONS[m.r].name+', '+day(m.date),x);x.onclick=()=>show(m)});$('card').hidden=false}
 let state='idle',asking=0;
-function setState(s,text){if(!STATES[s])return;state=s;$('stat').dataset.s=s;$('stat').lastChild.textContent=text||STATES[s].t;paint()}
+let lastWork=Date.now(),openedAt=Date.now();
+/** Holat. Navbat: effektlar (nur, chaqnash) fx() orqali birin-ketin o'ynaydi; holatning o'zi darrov, lekin silliq o'tadi */
+function setState(s,text,last){if(!STATES[s])return;if(last)lastWork=last;const was=state;
+  if(s=='idle'&&Date.now()-Math.max(lastWork,openedAt)>SLEEP_AFTER*1000)s='sleep';
+  state=s;$('stat').dataset.s=s;$('stat').lastChild.textContent=text||STATES[s].t;paint();if(s===was)return;
+  if(s=='error'){beats=[0,.38,1.5];cut()} // ikki marta notekis uradi
+  if(s=='idle'&&was=='thinking')held.clear()}
 let theme=0;const goal=THEMES[0].map(c=>new T.Color(c));
-function paint(){THEMES[theme].forEach((c,i)=>goal[i].set(c));if(state=='error')goal[6].set('#ff2a2a');REGIONS.forEach((r,i)=>r.i.style.setProperty('--k',THEMES[theme][i]))}
+function paint(){THEMES[theme].forEach((c,i)=>goal[i].set(c));if(STATES[state].heart)goal[6].set(STATES[state].heart);REGIONS.forEach((r,i)=>r.i.style.setProperty('--k',THEMES[theme][i]))}
 $('color').onclick=()=>{theme=(theme+1)%THEMES.length;paint()};
 let split=0;$('split').onclick=()=>{split=+!split;$('split').setAttribute('aria-pressed',!!split);touch();want.d=split?D*(phoneView?1.12:1.25):D;want.t.copy(base)};
 $('zin').onclick=()=>zoomBy(.68);$('zout').onclick=()=>zoomBy(1.47);
@@ -247,8 +269,8 @@ const norm=s=>s.toLowerCase().replace(/[‘’ʻʼ`']/g,"'");
 $('ask').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;const my=++asking;$('q').blur();$('q').value='';answer('Bajaryapman: '+q,[]);
   try{let r;if(AgentBrain.onAsk)r=await AgentBrain.onAsk(q);
     else throw new Error('ulanmagan');
-    const s=new Set(r?.ids||[]);if(my!==asking)return;answer(r?.text||'Javob yo‘q',mem.filter(m=>s.has(m.id)));
-  }catch(x){if(!x?.userText)console.error(x);if(my===asking)answer(x?.userText||'ARES javob bermadi. Birozdan keyin qayta so‘rang.',[]);}};
+    const s=new Set(r?.ids||[]);if(my!==asking)return;reply(r?.text||'Javob yo‘q',mem.filter(m=>s.has(m.id)));
+  }catch(x){if(!x?.userText)console.error(x);if(my===asking)reply(x?.userText||'ARES javob bermadi. Birozdan keyin qayta so‘rang.',[]);}};
 
 // Yorliqlar
 const TAGS=[],nT=PHONE?4:8,svg=document.querySelector('#tags svg');for(let i=0;i<nT;i++){const d=el('div',null,$('tags')),ns='http://www.w3.org/2000/svg',L=svg.appendChild(document.createElementNS(ns,'line')),U_=svg.appendChild(document.createElementNS(ns,'line')),C=svg.appendChild(document.createElementNS(ns,'circle'));C.setAttribute('r',5);TAGS.push({d,L,U_,C,m:null,a:0,name:el('span'),sub:null})}
@@ -265,30 +287,54 @@ function drawTags(dt){const vis=intro>=1&&U.uInside.value<.1&&!split&&Math.abs(v
     t.d.style.transform=`translate(${t.left?ex-W:ex}px,${ey-19}px)`}}
 
 /* ───────── 6. ANIMATSIYA ───────── */
-let intro=0,beatT=0,beatNow=false;
+let intro=0,beatT=9,beatNow=false;
+// ichki holat (serverdan): yuklama → yurak tezligi, ishonch → miya yorqinligi
+const mood={ishonch:60,yuklama:0},tint=new T.Color();
+let bpm=56,kick=1,dim=1,shownDim=1,lum=.94,power=1,awake=false,beats=[],heldAt=0,hopAt=0,sleepAt=0;
+/* Effektlar navbati: muhimi oldin (kichik son), bittasi tugagach keyingisi. Ko'payib ketsa eng ahamiyatsizi tashlanadi */
+// kechiktirilgan ishlar kadr soatida yuradi: animatsiya to'xtasa, ular ham to'xtaydi
+let timed=[];const at=(s,run)=>{const t=[now+s,run];timed.push(t);return t};
+function runTimed(){if(!timed.length)return;const due=timed.filter(t=>t[0]<=now);if(due.length){timed=timed.filter(t=>t[0]>now);due.forEach(t=>t[1]())}}
+let queue=[],busyTo=0;
+function fx(rank,dur,run){if(CALM&&rank>1)dur=0;queue.push({rank,dur,run,n:fx.n=(fx.n||0)+1});queue.sort((a,b)=>a.rank-b.rank||a.n-b.n);if(queue.length>14)queue.pop()}
+function runFx(){if(!awake||now<busyTo||!queue.length)return;const q=queue.shift();busyTo=now+q.dur;q.run()}
+const cut=()=>{queue=queue.filter(q=>q.rank<2);busyTo=0}; // xato kelsa mayda effektlar kutmaydi
 const KEYS=[ // kino: soniya, burilish, qiyalik, masofa (D ga nisbatan)
   [0,-1.5,.25,.06],[1.1,-1.1,.2,.12],[3.1,-.25,.08,.92],[6.2,.12,.04,1],[8.4,.3,.05,.62],[10.4,.75,.12,.055],[13.2,1.7,.2,.05],[15.6,.5,.12,.8],[18,0,.05,1]];
-function startFilm(full){film={t:0,end:full?18:6.2};intro=0;split=0;$('split').setAttribute('aria-pressed',false);focus=-1;REGIONS.forEach(q=>q.el.setAttribute('aria-pressed',false));hideCard()}
+function startFilm(full){film={t:0,end:full?18:5,full};intro=0;split=0;$('split').setAttribute('aria-pressed',false);focus=-1;REGIONS.forEach(q=>q.el.setAttribute('aria-pressed',false));hideCard()}
 function finishIntro(){intro=Math.max(intro,.999)}
 function setIntro(t){ // t: soniya
-  const f=ease(t/2.6);dBrain.material.uniforms.uForm.value=dMem.material.uniforms.uForm.value=f;brain.own.uSolid.value=ease((t-1.7)/1.1);
+  const f=ease(t/2.4);dBrain.material.uniforms.uForm.value=dMem.material.uniforms.uForm.value=f;brain.own.uSolid.value=ease((t-1.7)/1.1);
   const h=ease((t-2.4)/1.5);dHeart.material.uniforms.uForm.value=heart.ves.material.uniforms.uForm.value=h;heart.own.uSolid.value=ease((t-3.3)/.8);dHeart.visible=heart.ves.visible=t>2.2;U.uGrow.value=clamp((t-3.3)/1.2,0,1)*1.02}
 let introT=0;
 function frame(dt){
   now+=dt;U.uTime.value=now;
   introT=intro>=1?9:film?film.t:introT+dt*2.5;if(introT>=5)intro=1;setIntro(introT);
   // yurak urishi: "lub-dub", keyin impuls tolalar bo'ylab miyaga ketadi
-  const per=60/STATES[state].bpm;beatT+=dt;if(beatT>per||beatNow&&beatT>.4){beatT=0;beatNow=false}
-  const b=beatT,pk=(c,w)=>Math.exp(-(((b-c)/w)**2));U.uBeat.value=(pk(.09,.05)+.6*pk(.27,.06))*(CALM?.4:1);
+  const S=STATES[state],to=(a,b,t)=>a+(b-a)*(1-Math.exp(-dt/t));
+  // tezlik: yuklama ko'paysa tinch paytda ham tezroq; 118 dan 56 ga 2 soniyada qaytadi, qolgan o'tishlar 0,4–1 s
+  const goalBpm=S.bpm+(state=='idle'||state=='thinking'?mood.yuklama*.22:0);
+  bpm=to(bpm,goalBpm,goalBpm<bpm&&state=='idle'?.55:.25);kick=to(kick,S.k,.25);dim=to(dim,S.dim,.28);U.uFib.value=to(U.uFib.value,S.fib,.28);lum=to(lum,.74+.34*mood.ishonch/100,.8);
+  if(Math.abs(dim-shownDim)>.004){shownDim=dim;gl.domElement.style.opacity=dim.toFixed(3)}
+  const alive=intro>=1||introT>4.3;if(alive&&!awake){awake=true;beatT=0;power=1.5} // birinchi urish
+  beatT+=dt;let hit=false;
+  if(beats.length){beats=beats.map(x=>x-dt);if(beats[0]<=0){beats.shift();hit=true}}else hit=beatT>60/bpm;
+  if(hit||beatNow&&beatT>.3){beatT=0;power=beatNow?1.9:1;beatNow=false}
+  if(!alive)beatT=9;
+  const b=beatT,pk=(c,w)=>Math.exp(-(((b-c)/w)**2));U.uBeat.value=(pk(.09,.05)+.6*pk(.27,.06))*(CALM?.4:1)*kick*power;
+  if(held.size&&state=='thinking'&&now-heldAt>.4){heldAt=now;for(const m of held)if(aHot.getX(m.slot)<=now)aHot.setX(m.slot,now);aHot.needsUpdate=true}
+  if(state=='thinking'&&!CALM&&alive&&now-hopAt>.42){hopAt=now;hop()}
+  if(state=='idle'&&now-sleepAt>5){sleepAt=now;if(Date.now()-Math.max(lastWork,openedAt)>SLEEP_AFTER*1000)setState('idle')}
+  runTimed();runFx();
   U.uPulse.value=b<.08?-1:(b-.08)*2.1;const wv=b-.5;U.uWaveR.value=wv>0?wv*4.4:-9;U.uWaveA.value=wv>0?Math.exp(-wv*2.4):0;
-  for(let i=0;i<7;i++){hi[i]=Math.max(0,hi[i]-dt*.45);const g=Math.max(hi[i]*.8,focus==i?1:0);U.uHi.value[i]+=(g-U.uHi.value[i])*Math.min(1,dt*5);cols[i].lerp(goal[i],Math.min(1,dt*3));
+  for(let i=0;i<7;i++){hi[i]=Math.max(0,hi[i]-dt*.45);const g=Math.max(hi[i]*.8,focus==i?1:0);U.uHi.value[i]+=(g-U.uHi.value[i])*Math.min(1,dt*5);cols[i].lerp(i<6?tint.copy(goal[i]).multiplyScalar(lum):goal[i],Math.min(1,dt*4));
     if(i<5)U.uOff.value[i].lerp(v1.set(...REGIONS[i].off).multiply(v2.set(phoneView?.42:1,phoneView?.85:1,1)).multiplyScalar(split),Math.min(1,dt*3.5))}
   U.uBg.value.lerp(goal[7],Math.min(1,dt*3));
   // kamera
-  if(film){film.t+=dt;const t=Math.min(film.t,film.end);let i=0;while(i<KEYS.length-2&&t>KEYS[i+1][0])i++;const a=KEYS[i],c=KEYS[i+1],u=ease((t-a[0])/(c[0]-a[0]));
+  if(film){film.t+=dt;const t=Math.min(film.t,film.end)*(film.full?1:1.24);let i=0;while(i<KEYS.length-2&&t>KEYS[i+1][0])i++;const a=KEYS[i],c=KEYS[i+1],u=ease((t-a[0])/(c[0]-a[0]));
     view.yaw=lerp(a[1],c[1],u);view.pitch=lerp(a[2],c[2],u);view.d=D*Math.exp(lerp(Math.log(a[3]),Math.log(c[3]),u));view.t.copy(base).multiplyScalar(ease((view.d/D-.1)/.7));
     if(film.t>=film.end){film=null;Object.assign(want,{yaw:view.yaw,pitch:view.pitch,d:view.d});want.t.copy(view.t);swing=0}}
-  else{let y=want.yaw,d=want.d;if(!CALM&&now-lastTouch>7&&focus<0&&!split){swing+=dt;const k=Math.min(1,swing/4);y+=Math.sin(swing*.22)*.42*k;d*=1-(.5-.5*Math.cos(swing*.3))*.3*k}
+  else{let y=want.yaw,d=want.d;if(!CALM&&now-lastTouch>7&&focus<0&&!split){swing+=dt;const k=Math.min(1,swing/4);y+=Math.sin(swing*.13)*.38*k;d*=1-(.5-.5*Math.cos(swing*.16))*(phoneView?.08:.22)*k}
     const s=1-Math.exp(-dt*6);view.yaw+=(y-view.yaw)*s;view.pitch+=(want.pitch-view.pitch)*s;view.d*=Math.pow(d/view.d,s);view.t.lerp(want.t,s)}
   const cp=Math.cos(view.pitch);cam.position.set(Math.sin(view.yaw)*cp,Math.sin(view.pitch),Math.cos(view.yaw)*cp).multiplyScalar(view.d).add(view.t);cam.lookAt(view.t);cam.updateMatrixWorld();
   const q=cam.position,r=Math.hypot(q.x/1.42,(q.y-.2)/.98,q.z/1.12),ins=1-ease((r-.82)/.3);U.uInside.value=ins;
@@ -315,7 +361,7 @@ const flowPts=(()=>{const g=new T.BufferGeometry();
   m.frustumCulled=false;m.renderOrder=4;scene.add(m);return m})();
 let fi=0;
 const white=new T.Color('#ffffff'),fc=new T.Color();
-function shoot(a,b,c,n,o){ // n ta zarra: boshi yirik va yorqin, dumi mayda — kometa
+function shoot(a,b,c,n,o){if(CALM)return; // n ta zarra: boshi yirik va yorqin, dumi mayda — kometa
   const s0=o.spread??.05,t=U.uTime.value+(o.delay??0);
   for(let i=0;i<n;i++){const k=fi++%FN,q=i/n,J=s=>(rnd()-.5)*s;
     FL.position.setXYZ(k,a.x+J(s0),a.y+J(s0),a.z+J(s0));FL.fb.setXYZ(k,b.x+J(s0*2.4),b.y+J(s0*2.4),b.z+J(s0*2.4));FL.fc.setXYZ(k,c.x+J(.02),c.y+J(.02),c.z+J(.02));
@@ -330,43 +376,72 @@ function arrive(slot,r,n=PHONE?34:60){
   fq.copy(fn).multiplyScalar(1.3).add(side.multiplyScalar(1.6)).normalize().multiplyScalar(phoneView?2.3:3.1);
   const a=fq.clone().add(c),b=c.clone().addScaledVector(fn,1.1).add(V3((rnd()-.5)*.9,(rnd()-.5)*.6,(rnd()-.5)*.9));
   shoot(a,b,c,n,{dur:1.7,tail:.55,spread:.09,color:cols[r]});return 1.75}
+/** YANGI XOTIRA: yurakdan bitta zarra tola bo'ylab chiqib, o'z joyiga qo'nadi. Qaytaradi: qo'nguncha soniya */
+function settle(slot,r){
+  const h=U.uA.value,st=U.uB.value,m=st.clone().lerp(h,.5).add(V3(-.1,-.42,.12)),c=slotAt(slot,r).clone(),o={tail:.16,spread:.006,size:.085,color:cols[r]};
+  if(CALM)return .1;
+  shoot(h,m,st,7,{...o,dur:1});shoot(st,st.clone().lerp(c,.5).addScaledVector(fn,.5),c,7,{...o,dur:1,delay:.92});return 1.9}
+/** XOTIRA O'CHDI: nuqta mayda zarralarga sochiladi */
+function burst(slot,r){const a=slotAt(slot,r).clone();for(let i=0;i<(PHONE?14:26);i++){const d=V3(rnd()-.5,rnd()-.5,rnd()-.5).normalize().addScaledVector(fn,.6).multiplyScalar(.25+rnd()*.4);
+  shoot(a,a.clone().addScaledVector(d,.7),a.clone().add(d),1,{dur:.7+rnd()*.5,tail:0,spread:.01,size:.03,color:cols[r]})}}
+/** O'YLASH: bo'laklar orasidagi impuls */
+function hop(){const a=rnd()*5|0,b=(a+1+(rnd()*4|0))%5,p=k=>v1.set(...slots[k][rnd()*CAP|0].p).add(U.uOff.value[k]).clone(),A=p(a),B=p(b);hi[b]=Math.max(hi[b],.35);
+  shoot(A,A.clone().lerp(B,.5).multiplyScalar(.55),B,PHONE?8:14,{dur:.8,tail:.3,spread:.015,size:.036,color:cols[b]})}
+// Topilgan xotiralar orasidagi ingichka chiziq
+const WN=48,WL={};let wi=0;
+{const g=new T.BufferGeometry();for(const[k,n]of[['position',3],['w',2]]){const at=new T.BufferAttribute(new Float32Array(WN*2*n),n);g.setAttribute(k,at);WL[k]=at}WL.w.array.fill(-99);
+ const m=new T.LineSegments(g,mat({depthTest:false,vertexShader:`attribute vec2 w;uniform float uTime;uniform vec3 uCol[7];varying float vA,vT;void main(){float a=uTime-w.x;vT=w.y-smoothstep(0.,.25,a)*1.001;vA=step(0.,a)*exp(-a*.55);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:'varying float vA,vT;void main(){if(vT>0.)discard;gl_FragColor=vec4(vec3(.62,.84,1.)*vA*.75,1.);}'}));m.frustumCulled=false;m.renderOrder=4;scene.add(m)}
+function wire(a,b,delay){const k=wi++%WN*2,t=U.uTime.value+delay;WL.position.setXYZ(k,a.x,a.y,a.z);WL.position.setXYZ(k+1,b.x,b.y,b.z);WL.w.setXY(k,t,0);WL.w.setXY(k+1,t,1);WL.position.needsUpdate=WL.w.needsUpdate=true}
+/** BUYRUQ KELDI: bitta kuchli urish, impuls 0,5 s da tolalardan chiqib, peshona yonadi */
+function command(){lastWork=Date.now();if(state=='sleep')setState('idle');fx(3,.9,()=>{beatNow=true;const h=U.uA.value,st=U.uB.value;shoot(h,st.clone().lerp(h,.5).add(V3(-.1,-.42,.12)),st,PHONE?16:30,{dur:.5,tail:.18,spread:.04,size:.06,color:cols[5]});at(.5,()=>{hi[0]=1.3})})}
+/** VOSITA: miyacha yonadi, impuls miyadan yurakka qaytadi */
+function tool(){fx(4,.7,()=>{hi[4]=1.2;const h=U.uA.value,st=U.uB.value,c=mid[4];shoot(c,c.clone().lerp(st,.5),st,PHONE?8:14,{dur:.45,tail:.2,spread:.03,size:.045,color:cols[4]});shoot(st,st.clone().lerp(h,.5).add(V3(-.1,-.42,.12)),h,PHONE?12:22,{dur:.7,tail:.3,delay:.42,spread:.04,size:.05,color:cols[4]})})}
+
 /** O'QISH: xotiradan miya ustuniga, u yerdan tolalar bo'ylab yurakka */
 function read(slot,r,delay=0){
   const a=slotAt(slot,r).clone(),stem=U.uB.value,b=a.clone().addScaledVector(fn,.55).lerp(stem,.35);
   shoot(a,b,stem,PHONE?22:36,{dur:1.4,tail:.5,delay,spread:.025,size:.05,color:cols[r]});
   const h=U.uA.value,m=stem.clone().lerp(h,.5).add(V3(-.1,-.42,.12));
   shoot(stem,m,h,PHONE?12:18,{dur:1.1,tail:.4,delay:delay+1.35,spread:.045,size:.045,color:cols[5]});
-  clearTimeout(read.t);read.t=setTimeout(()=>{beatNow=true},(delay+2.5)*1000)}
+  timed=timed.filter(t=>t!==read.t);read.t=at(delay+2.5,()=>{beatNow=true})}
 /** Umumiy oqim: ARES bo'limi ishladi (yangi yozuvsiz) — in: natija keldi, out: ishga tushdi */
 function stream(region,dir='in',n=3){const r=REGIONS.findIndex(q=>q.id===region);if(r<0)return;hi[r]=Math.max(hi[r],.8);
   const own=mem.filter(m=>m.r===r);
   for(let i=0;i<n;i++){const slot=own.length?own[rnd()*own.length|0].slot:r*CAP+(rnd()*CAP|0);
-    if(dir==='in')setTimeout(()=>arrive(slot,r,PHONE?16:30),i*180);
+    if(dir==='in')at(i*.18,()=>arrive(slot,r,PHONE?16:30));
     else{const c=slotAt(slot,r).clone(),h=U.uB.value;shoot(h,h.clone().lerp(c,.5).multiplyScalar(.55),c,PHONE?14:22,{dur:1.1,tail:.4,delay:i*.15,spread:.03,size:.045,color:cols[r]})}}}
 
 /* ───────── 7. AGENT ULANADIGAN JOY ───────── */
 window.AgentBrain={
   regions:REGIONS.map(({id,name})=>({id,name})),
   setMemories,                       // [{id,region,title,text,date,weight}]
-  removeMemory:id=>{const m=byId.get(id);if(m){drop(m);aSize.needsUpdate=true;counts();pickTags();if($('card').dataset.id===id)hideCard()}},
+  removeMemory:id=>{const m=byId.get(id);if(m){if(!CALM)burst(m.slot,m.r);drop(m);aSize.needsUpdate=true;counts();pickTags();if($('card').dataset.id===id)hideCard()}},
   onHeart:null,                      // yurak bosildi
   onCard:null,                       // (xotira, element) — kartaga tugmalar qo'shish
-  close:hideCard,
-  addMemory:m=>addMemory(m),         // yangi xotira qo'shiladi va yonadi
-  recall,                            // ['id1','id2'] ishlatilgan xotiralar yonadi
-  setState,                          // 'idle' | 'thinking' | 'error'
+  close:closeCard,
+  addMemory:m=>fx(5,.5,()=>addMemory(m)), // yurakdan uchib, o'z bo'lagiga qo'nadi (bir xil id — yangilanadi)
+  recall:ids=>{const l=ids.filter(id=>byId.has(id));if(l.length)fx(2,Math.min(1.6,.4+l.length*.08),()=>recall(l));return l.length}, // topilgan xotiralar birin-ketin yonadi
+  command,tool,                      // buyruq keldi / vosita ishladi
+  setInner:m=>Object.assign(mood,m), // {ishonch, yuklama} 0–100
+  partial:text=>{if(asking&&!$('card').hidden&&$('card').dataset.id==='')answer(text,[])}, // oqib chiqayotgan javob
+  setState,                          // idle | thinking | approval | error | paused (uyqu — o'zi)
   pulse(){beatNow=true},             // bitta qo'shimcha urish
   play:()=>startFilm(true),
-  stream,                            // ('facts','in'|'out') bo'lim ishladi, yozuvsiz oqim
+  stream:(...a)=>fx(6,.6,()=>stream(...a)), // ('facts','in'|'out') bo'lim ishladi, yozuvsiz oqim
   show:id=>{const m=byId.get(id);if(m)show(m)},
   has:id=>byId.has(id),
   onAsk:null,                        // async savol => ({text:'javob', ids:['id1']})
-  _frame:frame};
+  _frame:frame,_get:()=>({state,bpm,dim,lum,fib:U.uFib.value,beat:U.uBeat.value,held:held.size,queue:queue.length,intro,awake,hi:[...hi]}),_sleep:s=>{lastWork=openedAt=Date.now()-s*1000;setState('idle')}};
 
 addEventListener('resize',layout);layout();Object.assign(view,{yaw:KEYS[0][1],pitch:KEYS[0][2],d:D*KEYS[0][3]});want.d=D;want.t.copy(base);
-setMemories([]);paint();if(CALM){intro=1;view.d=D;view.yaw=0;view.t.copy(base)}else startFilm(false);
+setMemories([]);paint();if(CALM){intro=1;awake=true;view.d=D;view.yaw=0;view.t.copy(base)}else startFilm(false);
 $('load').classList.add('off');import('./live.js').then(m=>m.start(window.AgentBrain));
 let last=0,slow=0;
-if(!window.__MANUAL)gl.setAnimationLoop(t=>{if(window.__miyaPaused){last=t;return}const raw=(t-last)/1000;last=t;frame(Math.min(raw,.05)||.016);
-  // sekin qurilmada aniqlik pasaytiriladi
-  slow=raw>.03&&raw<.5?slow+1:Math.max(0,slow-1);if(slow>50&&dpr>1){dpr=Math.max(1,dpr*.8);slow=0;layout()}});
+/* Tezlik: telefonda tinch paytda kadr soni 30 ga, uyquda 20 ga tushadi (qizimaydi); sekin qurilmada avval aniqlik, keyin nuqtalar soni kamayadi.
+   Sahifa yopiq yoki boshqa oynada bo'lsa brauzer kadr bermaydi — animatsiya butunlay to'xtaydi. */
+const calmGap=()=>state=='sleep'||state=='paused'?1/20:PHONE&&state=='idle'&&!film&&intro>=1&&now-lastTouch>2?1/30:0;
+function lighter(){if(dpr>1){dpr=Math.max(1,dpr*.8);layout()}else if(dBrain.geometry.drawRange.count===Infinity){dBrain.geometry.setDrawRange(0,DOTS*.55|0);flowPts.geometry.setDrawRange(0,FN*.6|0)}else bloom.enabled=false}
+if(!window.__MANUAL)gl.setAnimationLoop(t=>{if(window.__miyaPaused||document.hidden){last=t;return}
+  const raw=(t-last)/1000,gap=calmGap();if(gap&&raw<gap-.004)return;last=t;frame(Math.min(raw,.05)||.016);
+  if(!gap&&raw<.5){slow=raw>(PHONE?.034:.02)?slow+1:Math.max(0,slow-1);if(slow>60){slow=0;lighter()}}});

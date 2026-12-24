@@ -2,6 +2,8 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
 import { recallFor } from "../life/recall.js";
+import { FIELDS } from "../life/self.js";
+import { propose } from "../life/approval.js";
 import { profileSet } from "../life/persona.js";
 import { bus } from "../events.js";
 import { forgetNode, observeMemory } from "../neural/graph.js";
@@ -105,6 +107,12 @@ export const memoryServer = createSdkMcpServer({
         await profileSet(key, value || null);
         return text(value ? `Profilga yozildi: ${key} — ${value}` : `Profildan o'chirildi: ${key}`);
       }
+    ),
+    tool(
+      "self_propose",
+      "O'zlikni (self.json) tajribaga qarab yangilash. qobiliyatlar va maqsad darhol yangilanadi; ism, qadriyatlar, cheklovlar — egasining ruxsatidan keyin. value — maydonning TO'LIQ yangi qiymati (ro'yxat). Faqat aniq sabab bo'lsa yoki egasi so'rasa.",
+      { field: z.enum(FIELDS), value: z.array(z.string().min(2).max(200)).min(1).max(12), why: z.string().min(5).max(400) },
+      async ({ field, value, why }) => text(await propose(field, field === "ism" || field === "maqsad" ? value[0] : value, why))
     ),
     tool(
       "memory_delete",

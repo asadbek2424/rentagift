@@ -3,7 +3,7 @@ import type { CanUseTool } from "@anthropic-ai/claude-agent-sdk";
 import { InlineKeyboard, type Bot } from "grammy";
 import fs from "node:fs";
 import path from "node:path";
-import { emitScene } from "./events.js";
+import { bus, emitScene } from "./events.js";
 import { decideAuto, denyText, getAutonomy } from "./autonomy.js";
 
 /**
@@ -20,6 +20,14 @@ import { decideAuto, denyText, getAutonomy } from "./autonomy.js";
 
 type Answer = "yes" | "no" | "domain" | "all";
 const pending = new Map<string, (answer: Answer) => void>();
+const asked = new Map<string, { title: string; preview: string }>();
+/** Miyadagi ruxsat oynasi uchun */
+export const listPending = () => [...pending.keys()].map((id) => ({ id, title: asked.get(id)?.title ?? "Ruxsat kerak", preview: asked.get(id)?.preview ?? "" }));
+export function answerPending(id: string, ok: boolean): boolean {
+  const f = pending.get(id);
+  f?.(ok ? "yes" : "no");
+  return !!f;
+}
 export const pendingApprovals = () => pending.size;
 const TIMEOUT_MS = 5 * 60_000;
 
@@ -281,12 +289,15 @@ async function ask(
     let t: NodeJS.Timeout;
     const done = (v: Answer) => {
       clearTimeout(t);
-      if (pending.delete(id)) emitScene("approval_resolved", "core");
+      pending.delete(id);
+      if (asked.delete(id)) emitScene("approval_resolved", "core"), bus.emit("approval");
       hooks.onAnswer?.(title, v !== "no");
       audit("permission", title, { decision: v === "no" ? "rad etildi" : v === "domain" ? "domen ruxsati" : v === "all" ? "shu ish oxirigacha ruxsat" : "ruxsat berildi" });
       resolve(v);
     };
     pending.set(id, done);
+    asked.set(id, { title: title.slice(0, 200), preview: preview.slice(0, 600) });
+    bus.emit("approval");
     emitScene("pending_approval", "core");
     t = setTimeout(() => done("no"), TIMEOUT_MS);
     if (signal.aborted) return done("no"); // allaqachon bekor qilingan — 5 daqiqa kutmaymiz

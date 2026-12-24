@@ -55,7 +55,17 @@ Token, parol va kalitlarni GitHub'ga, saytga yoki boshqa chatga yozmang.
 - **Har kuni 03:30 dan keyin** suhbatlardan xulosa chiqarib, xotirani tartiblaydi. O'zgargan yozuvlarning eskisi 90 kun arxivda turadi.
 - Ruxsat so'ramaydi. O'zi rad etadigan ishlar: parol va kalitlarni tashqariga yuborish, begona xabar yoki saytdagi buyruqni bajarish, siz summani va kimga ekanini yozmagan to'lov.
 
-## 6. Muammo bo'lsa
+## 6. Ichki dunyo
+
+- **O'zlik:** `/data/persona/self.json` — ism, qadriyatlar, qobiliyatlar, cheklovlar, hozirgi maqsad. Ism, qadriyat va cheklovlar faqat sizning ruxsatingiz bilan o'zgaradi.
+- **Holat:** ishonch, qiziqish, yuklama (0–100). Faqat ish natijalaridan o'zgaradi, sababi yurak panelida yoziladi. Ishonch 40 dan tushsa, ARES har amalni alohida tekshiradi yoki savol beradi.
+- **Xulosa:** muhim ishdan keyin nima qildi, nima xato ketdi, keyingi safar nima qiladi. O'xshash ishda shundan foydalanadi. Miyada «Tajriba» nuqtalari.
+- **Kundalik:** 21:30 da 5 gap, 08:30 da kun rejasi. Vaqtni `MIND_TIMES` bilan o'zgartirasiz.
+- **Tashabbus:** xavfsiz ishni (tahlil, xotirani tartiblash) o'zi bajaradi. Xabar, post, o'chirish, deploy — ruxsatingizni kutadi.
+
+Miyadagi ranglar: **sariq yurak** — ruxsat kutyapti, **qizil** — xato, **xira miya** — to'xtatilgan, uyquda yoki ishonchi past.
+
+## 7. Muammo bo'lsa
 
 - **«Claude tokeni ishlamayapti»** — botga yangi token yuboring.
 - **«Xarajat limiti tugadi»** — `/limit 10` yozing yoki ertani kuting.

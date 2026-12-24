@@ -1,7 +1,8 @@
 /**
  * MIYA SERVERI — bosh sahifadagi 3D miya uchun (hammasi login bilan: /api/*).
  *  GET  /api/miya               xotiralar va holat
- *  GET  /api/miya/events        SSE {type, data}: state, memory, forget, recall, step, event, tool, skill, control, answer
+ *  GET  /api/miya/events        SSE {type, data}: command, recall, thinking, tool, answer, memory_add, memory_delete, approval, error, paused, idle
+ *                               (qo'shimcha: approvals, inner, control, event, flow, skill)
  *  POST /api/miya/ask {q}       buyruq → Core'da bajariladi; javob SSE «answer» bilan keladi
  *  GET  /api/miya/answer?id=    (aloqa uzilgan bo'lsa) javobni so'rab olish
  *  GET  /api/miya/item?id=      yozuvning to'liq matni; POST /api/miya/item — tahrir; POST /api/miya/item/delete — o'chirish
@@ -20,8 +21,12 @@ import { forgetNode } from "../neural/graph.js";
 import { chatContext, getChatSession, markSeen, quietly, remember, saveChatSession } from "../chat/context.js";
 import type { createCore } from "../core.js";
 import { collect, findFile, type Item } from "./items.js";
-import { budget, currentFault, currentStep, setLimit } from "./control.js";
+import { budget, currentFault, currentStep, isPaused, setLimit, type Step } from "./control.js";
 import { noteChange } from "./recall.js";
+import { answerApproval, listApprovals, type Approval } from "./approval.js";
+import { inner } from "./inner.js";
+import { lastReflection } from "./reflect.js";
+import { readSelf } from "./self.js";
 import { readPersona, savePersona, type Name } from "./persona.js";
 
 type Core = ReturnType<typeof createCore>;
@@ -33,16 +38,35 @@ const send = (type: string, data: unknown) => {
   for (const res of clients.keys()) res.write(s);
 };
 const thinking = new Map<string, number>();
-export function brainState() {
+const later = new Set<string>(); // egasi «Keyinroq» degan ruxsatlar: panelda turadi, yurakni sariq qilmaydi
+let waiting: Approval[] = [];
+let lastActive = Date.now();
+export type Brain = { state: "error" | "approval" | "paused" | "thinking" | "idle"; text: string; last: number };
+/** Muhimlik tartibi: xato → ruxsat → to'xtatilgan → o'ylash → kutish */
+export function brainState(): Brain {
   for (const [k, t] of thinking) if (Date.now() - t > 40 * 60_000) thinking.delete(k); // tugash xabari yo'qolgan bo'lsa
   const f = currentFault();
-  const s = currentStep();
-  return f && (f.sticky || !thinking.has("core")) ? { state: "error", text: f.text } : thinking.size ? { state: "thinking", text: s?.text ?? "" } : { state: "idle", text: "" };
+  const ask = waiting.find((a) => !later.has(a.id));
+  const busy = thinking.size > 0;
+  const mk = (state: Brain["state"], text = "") => ({ state, text, last: lastActive });
+  if (f && (f.sticky || !thinking.has("core"))) return mk("error", f.text);
+  if (ask) return mk("approval", ask.title);
+  if (isPaused() && !thinking.has("core")) return mk("paused", "To'xtatilgan");
+  return busy ? mk("thinking", currentStep()?.text ?? "") : mk("idle");
 }
 let lastState = "";
 function pushState() {
-  const s = JSON.stringify(brainState());
-  if (s !== lastState) (lastState = s), send("state", JSON.parse(s));
+  const b = brainState();
+  const s = b.state + b.text;
+  if (s === lastState) return;
+  lastState = s;
+  send(b.state, { text: b.text, last: b.last }); // error | approval | paused | thinking | idle
+}
+async function pushApprovals() {
+  waiting = await listApprovals().catch(() => waiting);
+  for (const id of later) if (!waiting.some((a) => a.id === id)) later.delete(id);
+  send("approvals", waiting);
+  pushState();
 }
 
 /** Bazadagi o'zgarish → faqat yangi/yangilangan yozuvlar yuboriladi (kimdir qarab turgan bo'lsa) */
@@ -54,7 +78,7 @@ function changed(ms = 900) {
     timer = null;
     const from = since;
     since = new Date();
-    for (const m of (await collect(from).catch(() => [] as Item[])).slice(0, 40)) send("memory", m);
+    for (const m of (await collect(from).catch(() => [] as Item[])).slice(0, 40)) send("memory_add", m);
   }, ms);
 }
 
@@ -70,16 +94,25 @@ function listen() {
     pushState();
     if (!s.active) changed();
   });
-  bus.on("step", () => pushState());
+  bus.on("step", (st: Step | null) => {
+    if (st) lastActive = Date.now();
+    if (st?.phase === "tushunish") send("command", { text: st.text });
+    if (st?.phase === "bajarish") send("tool", { text: st.text });
+    pushState();
+  });
+  bus.on("inner", () => send("inner", inner()));
+  bus.on("approval", () => void pushApprovals());
   bus.on("fault", () => (pushState(), setTimeout(pushState, 8100).unref?.()));
-  bus.on("control", () => void control().then((c) => send("control", c)).catch(() => {}));
+  bus.on("control", () => (pushState(), void control().then((c) => send("control", c)).catch(() => {})));
   bus.on("miya", (m: { ids: string[] }) => m.ids.length && send("recall", m.ids));
-  bus.on("tool", (t: { agent: string; phase: string }) => (send("tool", { agent: t.agent, phase: t.phase }), t.phase === "ok" && changed(1500)));
+  bus.on("tool", (t: { agent: string; phase: string }) => (send("flow", { agent: t.agent, phase: t.phase }), t.phase === "ok" && changed(1500)));
   bus.on("graph", (g: any) => {
     const id = g.op === "pulse" && g.path.find((x: string) => x.startsWith("skill:"));
     if (id) send("skill", id);
-    if (g.op === "gone") send("forget", [g.id]);
+    if (g.op === "gone") send("memory_delete", [g.id]);
   });
+  void pushApprovals();
+  setInterval(() => void pushApprovals(), 10 * 60_000).unref?.(); // eskirgan rejalar ro'yxatdan chiqadi
   setInterval(async () => {
     for (const [res, req] of clients) (await isAuthed(req).catch(() => false)) ? res.write(": ping\n\n") : res.end(); // chiqib ketgan qurilma — oqim yopiladi
   }, 25_000).unref?.();
@@ -94,6 +127,7 @@ const T: Record<string, { get: string; set?: string; del: string; node?: string 
   eslatma: { get: `SELECT '' AS title, text FROM reminders WHERE id=$1`, set: `UPDATE reminders SET text=$3 WHERE id=$1 AND $2::text IS NOT NULL RETURNING id`, del: `DELETE FROM reminders WHERE id=$1 RETURNING text AS title` },
   maqsad: { get: `SELECT title, coalesce(why,'') AS text FROM mind_goals WHERE id=$1::int`, set: `UPDATE mind_goals SET title=$2, why=$3, updated_at=now() WHERE id=$1::int RETURNING id`, del: `DELETE FROM mind_goals WHERE id=$1::int RETURNING title` },
   ong: { get: `SELECT 'O''y' AS title, summary AS text FROM mind_journal WHERE id=$1::int`, del: `DELETE FROM mind_journal WHERE id=$1::int RETURNING left(summary,80) AS title` },
+  tajriba: { get: `SELECT '' AS title, next AS text FROM reflections WHERE id=$1::int`, set: `UPDATE reflections SET next=$3, at=now() WHERE id=$1::int AND $2::text IS NOT NULL RETURNING id`, del: `DELETE FROM reflections WHERE id=$1::int RETURNING task AS title` },
   conv: { get: `SELECT title, '' AS text FROM chat_conversations WHERE id=$1::int`, del: `DELETE FROM chat_conversations WHERE id=$1::int RETURNING title` },
   contact: { get: `SELECT coalesce(name, username, 'Suhbat') AS title, '' AS text FROM contacts WHERE chat_id=$1::bigint`, del: `WITH d AS (DELETE FROM messages WHERE chat_id=$1::bigint) SELECT coalesce(name, username, 'Suhbat') AS title FROM contacts WHERE chat_id=$1::bigint` },
   group: { get: `SELECT coalesce(title,'Guruh') AS title, '' AS text FROM groups WHERE chat_id=$1::bigint`, del: `WITH d AS (DELETE FROM group_messages WHERE chat_id=$1::bigint) SELECT coalesce(title,'Guruh') AS title FROM groups WHERE chat_id=$1::bigint` },
@@ -103,7 +137,7 @@ const parse = (id: unknown) => {
   const [, kind, key] = /^([a-z]+):(.{1,300})$/s.exec(String(id ?? "")) ?? [];
   return { kind, key };
 };
-const NUM = new Set(["rule", "task", "maqsad", "ong", "conv", "contact", "group", "file"]);
+const NUM = new Set(["tajriba", "rule", "task", "maqsad", "ong", "conv", "contact", "group", "file"]);
 const table = (kind?: string, key?: string) => (kind && key && T[kind] && (!NUM.has(kind) || /^-?\d{1,19}$/.test(key)) ? T[kind] : null);
 
 export async function readItem(id: string): Promise<Raw> {
@@ -132,7 +166,7 @@ export async function editItem(id: string, title: string, text: string): Promise
   audit("memory", "Xotira tahrirlandi (miya)", { target: title || text.slice(0, 60), decision: "egasi" });
   await noteChange(`Edi: «${old.title ? `${old.title}: ` : ""}${old.text.slice(0, 150)}». Endi: «${title ? `${title}: ` : ""}${text.slice(0, 200)}»`);
   const it = (await collect(kind === "eslatma" || kind === "task" ? new Date(0) : start)).find((m) => m.id === id) ?? null;
-  if (it) send("memory", it);
+  if (it) send("memory_add", it);
   return it;
 }
 export async function deleteItem(id: string) {
@@ -154,14 +188,19 @@ export async function deleteItem(id: string) {
     if (t.node) void forgetNode(`${t.node}:${key}`);
   }
   audit("memory", "Xotira o'chirildi (miya)", { target: String(title).slice(0, 100), decision: "egasi" });
-  send("forget", [id]);
+  send("memory_delete", [id]);
 }
 
 // ---------------------------------------------------------------- panel
 let coreRef: Core | null = null;
 export async function control() {
   const b = await budget();
-  return { ...coreRef!.info(), spent: Math.round(b.spent * 100) / 100, limit: b.limit, fault: currentFault()?.text ?? null };
+  return { ...coreRef!.info(), spent: Math.round(b.spent * 100) / 100, limit: b.limit, fault: currentFault()?.text ?? null, approvals: waiting, inner: inner() };
+}
+/** Panel ochilganda: hozirgi maqsad, oxirgi xulosa va kundalik */
+async function mindNow() {
+  const [d] = await sql(`SELECT at, summary FROM mind_journal WHERE trigger='evening' ORDER BY id DESC LIMIT 1`).catch(() => []);
+  return { goal: readSelf().maqsad, reflection: await lastReflection(), diary: d ?? null };
 }
 const history = () =>
   sql(`SELECT id, title, status, error, started_at AS at, extract(epoch FROM coalesce(finished_at, now()) - started_at)::int AS sec
@@ -179,14 +218,16 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
 
   api("GET", /^\/api\/miya$/, async () => {
     const [o] = await sql(`SELECT id FROM mind_journal ORDER BY id DESC LIMIT 1`).catch(() => []);
-    return { items: await collect(), ...brainState(), thought: o ? `ong:${o.id}` : null, control: await control() };
+    waiting = await listApprovals().catch(() => waiting);
+    return { items: await collect(), brain: brainState(), inner: inner(), approvals: waiting, thought: o ? `ong:${o.id}` : null, control: await control() };
   });
   apiRaw("GET", /^\/api\/miya\/events$/, async ({ req, res }) => {
     if (clients.size >= 20) throw new HttpError(429, "Juda ko'p oyna ochiq");
     if (!clients.size) since = new Date();
     res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no", connection: "keep-alive" });
     res.write("retry: 2500\n\n");
-    res.write(`data: ${JSON.stringify({ type: "state", data: brainState() })}\n\n`);
+    const b = brainState();
+    res.write(`data: ${JSON.stringify({ type: b.state, data: { text: b.text, last: b.last } })}\n\n`);
     clients.set(res, req);
     res.on("close", () => clients.delete(res));
   });
@@ -202,6 +243,9 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
       send("answer", a);
     };
     let seen = 0;
+    // javob yozilayotgan paytda bo'lak-bo'lak ko'rinadi
+    let part = "", seg = -1, tm: NodeJS.Timeout | null = null;
+    const flow = () => ((tm = null), a.done || send("answer", { id: a.id, done: false, text: flat(part).slice(0, 6000) }));
     // Telegram'dagi suhbat bilan BITTA: miyada aytganingiz botda ham davom etadi
     core.enqueue(q, {
       source: "web",
@@ -211,6 +255,11 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
       getSession: () => getChatSession(ownerId),
       saveSession: (id) => saveChatSession(ownerId, id),
       context: async (resumed) => ((seen = Date.now()), chatContext(ownerId, resumed)),
+      onText: (delta, segment) => {
+        if (segment !== seg) (seg = segment), (part = "");
+        part += delta;
+        tm ??= setTimeout(flow, 120);
+      },
       onRecall: (ids) => void (a.ids = ids),
       onFile: async (f) =>
         quietly(() => bot.api.sendDocument(ownerId, new InputFile(f.abs, f.name))).then(
@@ -233,7 +282,7 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
   api("POST", /^\/api\/miya\/item$/, async ({ body }) => ({ item: await editItem(String(body?.id ?? ""), String(body?.title ?? ""), String(body?.text ?? "")) }));
   api("POST", /^\/api\/miya\/item\/delete$/, async ({ body }) => (await deleteItem(String(body?.id ?? "")), { ok: true }));
 
-  api("GET", /^\/api\/miya\/control$/, async () => ({ ...(await control()), history: await history() }));
+  api("GET", /^\/api\/miya\/control$/, async () => ({ ...(await control()), history: await history(), mind: await mindNow() }));
   api("POST", /^\/api\/miya\/control$/, async ({ body }) => {
     const act = String(body?.action ?? "");
     if (act === "pause") await core.pause();
@@ -247,9 +296,20 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
       await setLimit(v);
     } else throw new HttpError(400, "Noma'lum amal");
     audit("control", `Miya paneli: ${act}`, { decision: "egasi", detail: act === "limit" ? String(body.limit) : undefined });
-    return { ...(await control()), history: await history() };
+    return { ...(await control()), history: await history(), mind: await mindNow() };
   });
 
+  api("POST", /^\/api\/miya\/approval$/, async ({ body }) => {
+    const id = String(body?.id ?? "");
+    if (body?.later === true) {
+      later.add(id);
+      pushState();
+      return { message: "Keyinroq hal qilasiz. Panelda turadi." };
+    }
+    if (typeof body?.ok !== "boolean") throw new HttpError(400, "Javob noto'g'ri");
+    return { message: await answerApproval(id, body.ok, "miya") };
+  });
+  api("GET", /^\/api\/miya\/self$/, async () => readSelf());
   api("GET", /^\/api\/miya\/persona$/, async () => readPersona());
   api("POST", /^\/api\/miya\/persona$/, async ({ body }) => {
     const n = String(body?.name) as Name;
