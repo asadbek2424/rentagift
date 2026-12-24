@@ -26,7 +26,9 @@ import { splitTables, tablePng, tableText, tableXlsx } from "./chat/tables.js";
 import { downloadTelegramFile } from "./jarvis/files.js";
 import { createCore, planText, type CoreSink } from "./core.js";
 import { migrateWorkflows, registerWorkflowApi, startWorkflows } from "./workflows/engine.js";
-import { migrateChat, registerChat } from "./chat/chat.js";
+import { migrateChat, registerChat, setBotOut, shareRun } from "./chat/chat.js";
+import { registerMenu } from "./life/menu.js";
+import { isStop, stopEverything } from "./life/stop.js";
 import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
 import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
@@ -240,11 +242,16 @@ startPc(bot);
 registerPhoneOwner(bot); // /telefon — Android ilova: ulash, holat
 startPhone(core, bot, OWNER_ID);
 
+registerMenu(bot, core); // /ulash /qurilmalar /holat /vazifalar /xotira /tarix
+
 bot.command("start", (ctx) =>
-  ctx.reply(
-    "🧠 ARES tayyor.\n\nTopshiriq yozing — kerakli agentga taqsimlayman.\n\n" +
-      "/new — yangi suhbat\n/memory — umumiy xotira\n/stop — hamma ishni to'xtatish\n/avto on|off — avto rejim\n/jurnal — avtomatik amallar\n" +
-      "/jarvis — Telegram avto-javobchi holati\n/settings — javob qoidalari\n/report — kunlik hisobot\n/groups — guruhlar\n/summary — guruh xulosasi\n/dashboard — ARES sayti (3D miya)"
+  quietly(() =>
+    ctx.reply(
+      "🧠 ARES tayyor. Oddiy gap bilan yozing yoki ovozli xabar yuboring, rasm va fayl ham bo'ladi.\n\n" +
+        "Masalan:\n• Kompyuterda Chrome'ni och\n• Ali chegirma so'raganini eslab qol\n• Har kuni soat 9 da vazifalarimni yoz\n\n" +
+        "/ulash — qurilma qo'shish\n/qurilmalar — ulangan qurilmalar\n/holat — hozir nima qilyapman\n/vazifalar — vazifa va eslatmalar\n/xotira — nimalarni bilaman\n/tarix — oxirgi ishlar\n" +
+        "/stop — hammasini to'xtatish\n/davom — to'xtaganini davom ettirish\n/miya — saytdagi miya\n\nBotda boshlagan ishni saytda ham davom ettirasiz."
+    )
   )
 );
 
@@ -269,7 +276,7 @@ setAuthNotifier(async (kind, from) => {
   if (kind === "fail") lastFailNote = Date.now();
   const text =
     kind === "login"
-      ? `✅ Dashboard'ga parol bilan kirildi\n${who}\n\nSiz bo'lmasangiz: /parol bilan parolni almashtiring va /dashboard reset yozing.`
+      ? `✅ Dashboard'ga kirildi\n${who}\n\nSiz bo'lmasangiz: /parol bilan parolni almashtiring va /dashboard reset yozing.`
       : kind === "locked"
         ? `🚨 Dashboard'ga juda ko'p noto'g'ri parol kiritildi — parol bilan kirish 1 soatga yopildi.\nOxirgi urinish: ${who}\n\nParolni almashtirish: /parol`
         : `⚠️ Dashboard'ga noto'g'ri parol kiritildi\n${who}`;
@@ -283,8 +290,9 @@ bot.command("parol", async (ctx) => {
     const has = await passwordSet();
     return ctx.reply(
       `🔑 Dashboard paroli: ${has ? "o'rnatilgan" : "hali o'rnatilmagan"}\n\n` +
-        `O'rnatish yoki almashtirish:\n<code>/parol Ab3$x9</code>\n\n` +
-        `Talab: aynan 6 belgi — kamida 1 harf, 1 raqam va 1 belgi (! @ # $ % * - _ …).\n` +
+        `O'rnatish yoki almashtirish:\n<code>/parol yangi_parol</code>\n\n` +
+        `Xohlaganingizcha tanlang: kamida 4 ta belgi, bo'shliqsiz.\n` +
+        `Parol qo'ysangiz, saytga kirishda parol ham, botga keladigan kod ham so'raladi. Qo'ymasangiz, kodning o'zi yetadi.\n` +
         `Xabaringiz darhol o'chiriladi, parol bazada faqat shifrlangan (hash) holda saqlanadi. Almashtirilganda hamma qurilmalar chiqariladi.`,
       { parse_mode: "HTML" }
     );
@@ -296,7 +304,7 @@ bot.command("parol", async (ctx) => {
   await revokeAllSessions();
   audit("auth", "Dashboard paroli o'rnatildi/almashtirildi", { decision: "telegram" });
   const base = publicBase();
-  await ctx.reply(`✅ Yangi parol o'rnatildi. Xabaringiz o'chirildi, barcha qurilmalar chiqarildi.${base ? `\n\nKirish: ${base}` : ""}`);
+  await ctx.reply(`✅ Yangi parol o'rnatildi. Endi kirishda parol va botdagi kod so'raladi. Xabaringiz o'chirildi, barcha qurilmalar chiqarildi.${base ? `\n\nKirish: ${base}` : ""}`);
 });
 
 bot.command("kod", async (ctx) => {
@@ -355,12 +363,9 @@ bot.command("new", async (ctx) => {
   await quietly(() => ctx.reply("🆕 Shu chatda yangi suhbat (boshqa chatlar va umumiy xotira saqlanib qoladi)."));
 });
 
-bot.command("memory", async (ctx) => ctx.reply("🗂 Shared Memory:\n\n" + (await memorySummary())));
-
 bot.command("stop", async (ctx) => {
-  const n = core.stopAll();
-  audit("control", "AVTO: /stop — barcha ishlar to'xtatildi", { decision: `${n} ta ish` });
-  await ctx.reply(n ? `⏹ To'xtatildi: ${n} ta ish (ishlayotgan va navbatdagi).` : "Hozir ish yo'q.");
+  const r = stopEverything(core, "bot");
+  await quietly(() => ctx.reply(r.text));
 });
 
 // AVTO REJIM: /avto on | off — ruxsat so'ralmasin (avto) yoki har xavfli amalda so'ralsin (sora)
@@ -372,7 +377,7 @@ bot.command("avto", async (ctx) => {
     audit("control", `Avto rejim: ${v === "avto" ? "yoqildi" : "o'chirildi"}`, { decision: v });
     return ctx.reply(
       v === "avto"
-        ? "🤖 AVTO REJIM yoqildi. Ruxsat so'ralmaydi: ARES o'zi qaror qiladi, xavfli amallarni o'zi rad etadi, oxirida hisobot beradi.\n/jurnal — oxirgi avtomatik amallar"
+        ? "🤖 AVTO REJIM yoqildi. ARES ishlarni o'zi hal qiladi. Faqat yuborish, o'chirish, o'rnatish va to'lovdan oldin «Ruxsat / Rad etish» so'raydi.\n/jurnal — oxirgi avtomatik amallar"
         : "🔐 SO'RA rejimi: xavfli amallardan oldin Telegram'da ruxsat tugmasi keladi."
     );
   }
@@ -458,10 +463,19 @@ function enqueue(chatId: number, text: string, msg?: Message, said = text) {
     text = text.replace(/^\/(?=\S)/, "");
     text = `[Kompyuter kanalidan: egasining kompyuterida bajar] ${text}`;
   }
+  if (isStop(said)) return void quietly(() => bot.api.sendMessage(chatId, stopEverything(core, "bot").text)).catch(() => {});
   const st = core.state();
   if (st.running + st.queued) void quietly(() => bot.api.sendMessage(chatId, "⏳ Navbatga qo'ydim — hozirgi ish tugashi bilan boshlayman. Hammasini to'xtatish: /stop")).catch(() => {});
-  core.enqueue(text, telegramSink(chatId, said, msg));
+  const sink = telegramSink(chatId, said, msg);
+  if (chatId !== OWNER_ID) return void core.enqueue(text, sink); // ish kanallari — alohida suhbat
+  const shared = shareRun("bot", said, sink);
+  shared.bind(core.enqueue(text, shared.sink));
 }
+// Saytda (chat yoki miya) berilgan buyruq va javobi botda ham ko'rinadi
+setBotOut(async (q, text) => {
+  await quietly(() => bot.api.sendMessage(OWNER_ID, `🌐 Saytdan: «${q.replace(/\s+/g, " ").slice(0, 300)}»`, { disable_notification: true }));
+  await quietly(() => sendAnswer(OWNER_ID, text));
+});
 
 
 /** Reply qilingan xabar: matni va (bo'lsa) rasmi/fayli workspace/inbox ga */
@@ -510,11 +524,11 @@ function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
   };
   // TO'LIQ REJIM: bitta xabar ish davomida yangilanib turadi, javob kelganda o'chiriladi
   const full = said !== "" && fullMode();
-  const live = { id: 0, steps: 0, note: "", act: "", shown: "", ended: false, timer: null as NodeJS.Timeout | null, last: Promise.resolve() };
+  const live = { id: 0, did: [] as string[], note: "", act: "", shown: "", ended: false, timer: null as NodeJS.Timeout | null, last: Promise.resolve() };
   const draw = () => {
     live.timer = null;
     live.last = live.last.then(async () => {
-      const text = `⚙️ ${live.note ? `${live.note.slice(0, 500)}\n\n` : ""}${live.act || "Ishlayapman…"}${live.steps ? ` · ${live.steps}-qadam` : ""}`;
+      const text = `${live.note ? `${live.note.slice(0, 500)}\n\n` : ""}${[...live.did.slice(-4).map((x) => `✓ ${x}`), `${live.act || "Ishlayapman"}…`].join("\n")}`;
       if (live.ended || text === live.shown) return;
       live.shown = text;
       if (live.id) await bot.api.editMessageText(chatId, live.id, text);
@@ -534,9 +548,10 @@ function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
     onProgress: (t) => ((live.note = t), tick()),
     onTool: full
       ? (ev) => {
-          if (ev.phase !== "start") return;
-          live.steps++;
-          live.act = toolLabel(ev.name);
+          const l = toolLabel(ev.name);
+          if (ev.phase === "start") live.act = l;
+          else if (ev.phase === "ok" && live.did.at(-1) !== l) live.did.push(l), (live.act = "O'ylayapman");
+          else if (ev.phase === "error") live.act = "Boshqa yo'l qidiryapman";
           tick();
         }
       : undefined,
@@ -628,7 +643,7 @@ async function sendLong(chatId: number, text: string) {
 onBudgetNotice((t) => void quietly(() => bot.api.sendMessage(OWNER_ID, t)).catch(() => {}));
 startLife((prompt) => core.enqueue(prompt, telegramSink(OWNER_ID, "(ARES o'zi uyg'ondi)")));
 setTimeout(() => void sinovAfterRestart(core, OWNER_ID, (t) => quietly(() => bot.api.sendMessage(OWNER_ID, t))).catch((e) => console.error("sinov:", e)), 15_000).unref();
-startReminderLoop((m) => bot.api.sendMessage(OWNER_ID, m));
+startReminderLoop((m) => bot.api.sendMessage(OWNER_ID, m), (t) => enqueue(OWNER_ID, `[Egasi oldindan buyurgan ish, vaqti keldi. Hozir bajar, natijasini yoz.] ${t}`, undefined, `⏰ ${t}`));
 bot.catch((e) => console.error("Bot xatosi:", e));
 
 // Railway qayta ishga tushirganda toza to'xtash
@@ -642,12 +657,21 @@ process.once("SIGINT", shutdown);
 
 await bot.api.setMyCommands([
   { command: "start", description: "Boshlash" },
+  { command: "ulash", description: "🔗 Qurilma ulash" },
+  { command: "qurilmalar", description: "📟 Ulangan qurilmalar" },
+  { command: "holat", description: "🧠 Hozir nima qilyapti" },
+  { command: "vazifalar", description: "📌 Vazifa va eslatmalar" },
+  { command: "xotira", description: "🗂 Nimalarni biladi" },
+  { command: "tarix", description: "🕘 Oxirgi ishlar" },
+  { command: "stop", description: "⏹ Hammasini to'xtatish" },
+  { command: "davom", description: "▶️ Davom ettirish" },
+  { command: "miya", description: "🧠 Saytdagi 3D miya" },
+  { command: "dashboard", description: "🌐 Saytga kirish havolasi" },
   { command: "jarvis", description: "ARES holati / on / off" },
   { command: "inbox", description: "Ochiq muhim xabarlar" },
   { command: "rules", description: "ARES qoidalari" },
   { command: "rule", description: "Qoida qo'shish" },
   { command: "fact", description: "Tasdiqlangan ma'lumot qo'shish" },
-  { command: "dashboard", description: "ARES sayti havolasi" },
   { command: "settings", description: "Javob qoidalari va sozlamalar" },
   { command: "report", description: "Kunlik hisobot (hozir)" },
   { command: "github_add", description: "🐙 GitHub akkaunt ulash" },
@@ -659,12 +683,8 @@ await bot.api.setMyCommands([
   { command: "groups", description: "Guruhlar va rejimlar" },
   { command: "userbot", description: "Bot qo'shilmagan guruhlar (akkauntingiz orqali)" },
   { command: "summary", description: "Guruh xulosasi" },
-  { command: "memory", description: "Umumiy xotira" },
   { command: "new", description: "Shu chatda yangi suhbat" },
-  { command: "stop", description: "⏹ Hamma ishni to'xtatish" },
-  { command: "miya", description: "🧠 ARES miyasi: jonli 3D xotira" },
   { command: "pauza", description: "⏸ To'xtatib turish" },
-  { command: "davom", description: "▶️ Davom ettirish" },
   { command: "limit", description: "💵 Kunlik xarajat limiti" },
   { command: "sinov", description: "🧪 O'zini haqiqiy Claude bilan tekshirish" },
   { command: "model", description: "🧠 Model va rejimni tanlash" },
@@ -683,12 +703,10 @@ await bot.api.setMyCommands([
   { command: "cs2kanal", description: "🎮 CS2 kanalini yaratish (maxfiy)" },
   { command: "ochish", description: "💻 Kompyuterda ilova/sayt ochish" },
   { command: "ekran", description: "📸 Kompyuter ekrani" },
-  { command: "seyf", description: "🔐 Sayt parolini kompyuter seyfiga saqlash" },
   { command: "tahlil", description: "🔍 Kompyuterni to'liq tekshirish (disk, xotira, himoya, xatolar)" },
   { command: "tuzat", description: "🛠 Kompyuterni to'liq tuzatish (tahlil + mos tuzatishlar)" },
   { command: "admin", description: "🛡 Admin rejim (tuzatishlar UAC so'ramasligi uchun)" },
   { command: "qulfla", description: "🔒 Kompyuter ekranini qulflash" },
-  { command: "guruhkod", description: "👥 Ko'p kompyuter uchun bitta umumiy ulash kodi" },
   { command: "fon", description: "🖼 Kompyuter fon rasmini o'zgartirish (rasm yuboring)" },
   { command: "xabar", description: "🔔 Kompyuter yonishi/o'chishi xabarlarini yoqish/o'chirish" },
   { command: "ochir", description: "⏻ Kompyuterni o'chirish (/qaytayoq, /uxlat, /ochirbekor)" },

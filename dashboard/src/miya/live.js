@@ -188,6 +188,7 @@ export async function start(B) {
     box.append(row, msg);
   };
 
+  const VIA = { bot: "Telegram", sayt: "Sayt chati", telefon: "Telefon" }, remote = { key: "", open: false, mute: false };
   const seen = new Map();
   const often = (k, ms) => {
     if (Date.now() - (seen.get(k) ?? 0) < ms) return true;
@@ -208,6 +209,16 @@ export async function start(B) {
     approvals,
     control,
     answer: settle,
+    // bot, sayt chati, telefon: javob shu yerda ham oqib chiqadi. Kartani yopsangiz, shu javob qayta ochilmaydi
+    live(a) {
+      if (a.via === "miya" || waiting.size) return;
+      const k = `${a.via}:${a.key}`;
+      if (remote.key !== k) Object.assign(remote, { key: k, open: false, mute: false });
+      if (remote.open && $("card").hidden) remote.mute = true;
+      if (remote.mute || (!a.text && !a.done)) return;
+      B.tell(`${VIA[a.via] ?? "ARES"}: «${a.q}»\n\n${a.text}`, a.ids, a.done);
+      remote.open = !$("card").hidden && !$("card").dataset.id;
+    },
     memory_add(m) {
       const old = B.has(m.id);
       keep(m);

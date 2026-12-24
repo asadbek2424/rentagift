@@ -22,10 +22,35 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const readline = require("node:readline");
-const { spawn, execFile, execFileSync } = require("node:child_process");
+const { spawn, execFile: rawExecFile, execFileSync } = require("node:child_process");
+// EGASI /stop BOSSA: ishga tushirilgan yordamchi jarayonlar yopiladi, kutishlar uziladi, buyruq shu yerda tugaydi
+const kids = new Set();
+function execFile(...a) {
+  // to'xtatilgan jarayonning javobi qaytarilmaydi: ko'p qadamli ishning keyingi qadami boshlanib ketmasin
+  const cb = a.at(-1);
+  if (typeof cb === "function") a[a.length - 1] = (...r) => c.aresStopped || cb(...r);
+  const c = rawExecFile(...a);
+  kids.add(c);
+  c.once("close", () => kids.delete(c));
+  c.once("error", () => kids.delete(c));
+  return c;
+}
+const stoppers = new Set(); // bajarilayotgan buyruqlar va ularning kutishlari
+function stopAllCommands() {
+  const n = stoppers.size;
+  for (const f of [...stoppers]) f(new Error("Egasi to'xtatdi"));
+  for (const c of kids) {
+    c.aresStopped = true;
+    try {
+      if (process.platform === "win32" && c.pid) spawn("taskkill", ["/PID", String(c.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      else c.kill("SIGKILL");
+    } catch {}
+  }
+  return n;
+}
 const crypto = require("node:crypto");
 
-const VERSION = "1.7.2";
+const VERSION = "1.7.3";
 const WIN = process.platform === "win32";
 const ARGS = process.argv.slice(2);
 const HIDDEN = ARGS.includes("--hidden");
@@ -472,7 +497,14 @@ $bmp.Dispose()`;
 // Port faqat 127.0.0.1 da ochiladi. Parol maydoniga oddiy yozish taqiqlangan — faqat seyfdan (browser_login), o'sha saytning o'zida.
 const CDP_PORT = Number(process.env.ARES_CDP_PORT || 39222);
 const CHROME_PROFILE = path.join(WIN ? process.env.LOCALAPPDATA || DIR : DIR, "ARES", "chrome-profile");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const nap = (ms) => new Promise((r) => setTimeout(r, ms)); // fon ishlari uchun — to'xtatilmaydi
+const sleep = (ms) =>
+  new Promise((ok, no) => {
+    const end = (f, v) => (clearTimeout(t), stoppers.delete(stop), f(v));
+    const stop = (e) => end(no, e);
+    const t = setTimeout(() => end(ok), ms);
+    stoppers.add(stop);
+  });
 
 function findBrowser() {
   if (process.env.ARES_CHROME) return process.env.ARES_CHROME;
@@ -2122,7 +2154,7 @@ async function checkUpdate(reason = "tekshiruv") {
 let running = 0;
 async function whenIdle(maxMs = 15 * 60_000) {
   const t0 = Date.now();
-  while (running > 0 && Date.now() - t0 < maxMs) await sleep(2000);
+  while (running > 0 && Date.now() - t0 < maxMs) await nap(2000);
   return running === 0;
 }
 actions.update = async () => {
@@ -2197,6 +2229,11 @@ function connect() {
       return;
     }
     if (m.type === "ping") return;
+    if (m.type === "cancel") {
+      const n = stopAllCommands();
+      if (n) log("⏹ Egasi to'xtatdi");
+      return;
+    }
     if (m.type === "ready") {
       ready = true;
       online = true;
@@ -2219,7 +2256,16 @@ function connect() {
       running++;
       try {
         if (!fn) throw new Error(`Noma'lum buyruq: ${m.action}`);
-        const data = await fn(m.args || {});
+        let halt;
+        const halted = new Promise((_, no) => stoppers.add((halt = no)));
+        const work = Promise.resolve(fn(m.args || {}));
+        work.catch(() => {}); // to'xtatilgandan keyingi kech xato dasturni yiqitmasin
+        let data;
+        try {
+          data = await Promise.race([work, halted]);
+        } finally {
+          stoppers.delete(halt);
+        }
         ws.send(JSON.stringify({ type: "result", id: m.id, ok: true, data }));
       } catch (e) {
         log(`  ✗ ${e.message}`);
@@ -2265,7 +2311,7 @@ async function waitForExit(pid) {
   for (let i = 0; i < 75; i++) {
     try {
       process.kill(pid, 0);
-      await sleep(200);
+      await nap(200);
     } catch {
       return;
     }
@@ -2306,7 +2352,7 @@ async function main() {
     } catch {}
     if (verN(lv) >= verN(VERSION) && !ARGS.includes("--restart")) {
       console.log(`\n  ✓ ARES Agent ${lv} allaqachon orqa fonda ishlayapti — hech narsa qilish shart emas.\n    Bu oynani yopishingiz mumkin. (Majburan qayta ishga tushirish: ares-agent.exe --restart)\n`);
-      await sleep(8000);
+      await nap(8000);
       process.exit(0);
     }
     const a = (await ask("  ARES Agent allaqachon ishlayapti (orqa fonda). Uni to'xtatib, shu versiyani ishga tushiraymi? [H/y]: ")).toLowerCase();
@@ -2317,7 +2363,7 @@ async function main() {
     for (let i = 0; i < 30; i++) {
       try {
         process.kill(other, 0);
-        await sleep(200);
+        await nap(200);
       } catch {
         break;
       }

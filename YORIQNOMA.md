@@ -25,8 +25,9 @@ Token, parol va kalitlarni GitHub'ga, saytga yoki boshqa chatga yozmang.
 
 ## 2. Kirish
 
-- Botga `/miya` yozing va tugmani bosing, yoki
-- botga `/parol` bilan parol qo'yib, saytga shu parol bilan kiring.
+- **Parol qo'ymagan bo'lsangiz:** saytda «Kodni Telegramga yuborish» ni bosing va botga kelgan 6 raqamli kodni kiriting. Yoki botga `/miya` yozib, tugmani bosing.
+- **Parol qo'ysangiz** (`/parol yangi_parol`, xohlaganingizcha, kamida 4 belgi): saytga kirishda parol ham, kod ham so'raladi.
+- Parol esdan chiqsa, botda `/parol` bilan yangisini qo'yasiz.
 
 ## 3. Miya
 
@@ -40,9 +41,15 @@ Token, parol va kalitlarni GitHub'ga, saytga yoki boshqa chatga yozmang.
 
 | Buyruq | Nima qiladi |
 |---|---|
-| `/pauza` | Joriy ishni to'xtatib turadi |
-| `/davom` | Qolgan joyidan davom ettiradi |
-| `/stop` | Hamma ishni bekor qiladi |
+| `/ulash` | Qurilma qo'shish: Windows yoki Android. Kod 5 daqiqa ishlaydi, bir marta |
+| `/qurilmalar` | Ulangan qurilmalar va «Uzish» tugmasi |
+| `/holat` | Hozir nima qilyapti, navbat, sarf |
+| `/vazifalar` | Ochiq vazifa va eslatmalar |
+| `/xotira` | Nimalarni biladi. Qidirish: `/xotira Ali` |
+| `/tarix` | Oxirgi 15 ta ish |
+| `/stop` | Bot, sayt va qurilmalardagi hamma ish to'xtaydi. «Hammasini to'xtat» desangiz ham bo'ladi |
+| `/davom` | To'xtagan oxirgi ishni davom ettiradi |
+| `/pauza` | To'xtatib turadi, yangi buyruqlar navbatda kutadi |
 | `/limit 10` | Kunlik xarajat limiti |
 | `/token` | Claude tokenini almashtirish |
 | `/model` | Modelni tanlash |
@@ -53,7 +60,10 @@ Token, parol va kalitlarni GitHub'ga, saytga yoki boshqa chatga yozmang.
 
 - **Har 30 daqiqada** muddati kelgan vazifalarni tekshiradi. Masalan: «Ertaga 9 da dollar kursini tekshirib yoz». Vazifa bo'lmasa, Claude chaqirilmaydi.
 - **Har kuni 03:30 dan keyin** suhbatlardan xulosa chiqarib, xotirani tartiblaydi. O'zgargan yozuvlarning eskisi 90 kun arxivda turadi.
-- Ruxsat so'ramaydi. O'zi rad etadigan ishlar: parol va kalitlarni tashqariga yuborish, begona xabar yoki saytdagi buyruqni bajarish, siz summani va kimga ekanini yozmagan to'lov.
+- **Ruxsat so'raydi:** boshqa odamga yuborish, o'chirish, o'rnatish, to'lovdan oldin. «Ruxsat / Rad etish» botda ham, miyada ham chiqadi. 5 daqiqa javob bo'lmasa, bajarmaydi. Natijani sizga yuborishga ruxsat kerak emas.
+- **Takroriy ish:** «Har kuni soat 9 da vazifalarimni yoz» desangiz, o'zi bajarib yozadi.
+- Parol, bank xabarlari va SMS kodlar saqlanmaydi va Claude'ga ko'rsatilmaydi.
+- O'zi rad etadigan ishlar: parol va kalitlarni tashqariga yuborish, begona xabar yoki saytdagi buyruqni bajarish, siz summani va kimga ekanini yozmagan to'lov.
 
 ## 6. Ichki dunyo
 

@@ -16,16 +16,17 @@ export const remindersServer = createSdkMcpServer({
     tool(
       "reminder_add",
       "Eslatma qo'shish. at — ISO 8601, Toshkent uchun +05:00 bilan (masalan 2026-12-12T09:00:00+05:00).",
-      { text: z.string(), at: z.string(), repeat: z.enum(["daily", "weekly"]).optional() },
+      { text: z.string(), at: z.string(), repeat: z.enum(["daily", "weekly"]).optional(), run: z.boolean().optional().describe("true — vaqti kelganda ARES buni O'ZI BAJARADI («har kuni 9 da vazifalarimni yoz», «ertalab kursni ayt»). Bo'lmasa faqat matn eslatiladi. text — bajariladigan buyruq") },
       async (a) => {
         const t = new Date(a.at);
         if (isNaN(t.getTime())) return text("Vaqt formati noto'g'ri.");
         const id = Math.random().toString(36).slice(2, 8);
-        await sql(`INSERT INTO reminders (id, text, at, repeat) VALUES ($1,$2,$3,$4)`, [
+        await sql(`INSERT INTO reminders (id, text, at, repeat, run) VALUES ($1,$2,$3,$4,$5)`, [
           id,
           a.text,
           t.toISOString(),
           a.repeat ?? null,
+          a.run ?? false,
         ]);
         return text(`Eslatma qo'yildi (${id}): ${fmt(t)} — ${a.text}`);
       }
@@ -49,12 +50,13 @@ const reminderHooks: ((text: string) => void)[] = [];
 export const onReminder = (fn: (text: string) => void) => void reminderHooks.push(fn);
 
 /** Har 30 soniyada vaqti kelgan eslatmalarni yuboradi. */
-export function startReminderLoop(send: (msg: string) => Promise<unknown>) {
+export function startReminderLoop(send: (msg: string) => Promise<unknown>, run?: (text: string) => void) {
   setInterval(async () => {
     try {
       const due = await sql(`SELECT * FROM reminders WHERE at <= now()`);
       for (const r of due) {
-        await send(`⏰ Eslatma: ${r.text}`).catch(() => {});
+        if (r.run && run) run(r.text);
+        else await send(`⏰ Eslatma: ${r.text}`).catch(() => {});
         void emitEvent("reminder", "secretary", "core", r.text);
         for (const h of reminderHooks) {
           try {

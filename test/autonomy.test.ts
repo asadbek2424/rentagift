@@ -119,7 +119,7 @@ test("rad javobi agentga tushunarli", () => {
 test("makeCanUseTool: avto rejimda ask() HECH QACHON chaqirilmaydi", async () => {
   const { makeCanUseTool } = await import("../src/permissions.js");
   const sent: string[] = [];
-  const bot = { api: { sendMessage: async (_c: number, text: string) => (sent.push(text), {}) } } as any;
+  const bot = { api: { editMessageReplyMarkup: async () => ({}), sendMessage: async (_c: number, text: string) => (sent.push(text), {}) } } as any;
   const signal = new AbortController().signal;
   const calls: [string, Record<string, unknown>, boolean][] = [
     ["Bash", { command: "npm install" }, true],
@@ -149,7 +149,7 @@ test("makeCanUseTool: avto rejimda ask() HECH QACHON chaqirilmaydi", async () =>
 test("makeCanUseTool: so'ra rejimida esa ask() ishlaydi (tekshiruv to'g'riligini isbotlaydi)", async () => {
   const { makeCanUseTool } = await import("../src/permissions.js");
   const sent: string[] = [];
-  const bot = { api: { sendMessage: async (_c: number, text: string) => (sent.push(text), {}) } } as any;
+  const bot = { api: { editMessageReplyMarkup: async () => ({}), sendMessage: async (_c: number, text: string) => (sent.push(text), {}) } } as any;
   const ac = new AbortController();
   await setAutonomy("sora");
   try {

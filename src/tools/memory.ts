@@ -119,6 +119,7 @@ export const memoryServer = createSdkMcpServer({
       "Xotiradan yozuvni o'chirish (faqat foydalanuvchi so'rasa).",
       { id: z.string() },
       async ({ id }) => {
+        await sql(`INSERT INTO memory_archive (why, item) SELECT 'egasi unutishni so''radi', to_jsonb(m) FROM memory m WHERE id=$1`, [id]).catch(() => {});
         const r = await sql(`DELETE FROM memory WHERE id=$1 RETURNING id`, [id]);
         if (r.length) void forgetNode(`memory:${id}`);
         return text(r.length ? "O'chirildi." : "Topilmadi.");

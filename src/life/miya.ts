@@ -2,7 +2,7 @@
  * MIYA SERVERI — bosh sahifadagi 3D miya uchun (hammasi login bilan: /api/*).
  *  GET  /api/miya               xotiralar va holat
  *  GET  /api/miya/events        SSE {type, data}: command, recall, thinking, tool, answer, memory_add, memory_delete, approval, error, paused, idle
- *                               (qo'shimcha: approvals, inner, control, event, flow, skill)
+ *                               (qo'shimcha: live — bot/chat/telefondagi javob, approvals, inner, control, event, flow, skill)
  *  POST /api/miya/ask {q}       buyruq → Core'da bajariladi; javob SSE «answer» bilan keladi
  *  GET  /api/miya/answer?id=    (aloqa uzilgan bo'lsa) javobni so'rab olish
  *  GET  /api/miya/item?id=      yozuvning to'liq matni; POST /api/miya/item — tahrir; POST /api/miya/item/delete — o'chirish
@@ -23,6 +23,8 @@ import type { createCore } from "../core.js";
 import { collect, findFile, type Item } from "./items.js";
 import { budget, currentFault, currentStep, isPaused, setLimit, type Step } from "./control.js";
 import { noteChange } from "./recall.js";
+import { isStop, stopEverything } from "./stop.js";
+import { shareRun } from "../chat/chat.js";
 import { answerApproval, listApprovals, type Approval } from "./approval.js";
 import { inner } from "./inner.js";
 import { lastReflection } from "./reflect.js";
@@ -100,6 +102,7 @@ function listen() {
     if (st?.phase === "bajarish") send("tool", { text: st.text });
     pushState();
   });
+  bus.on("live", (a: any) => send("live", { ...a, text: flat(a.text) })); // bot, sayt chati va telefondagi ish javobi ham miyada
   bus.on("inner", () => send("inner", inner()));
   bus.on("approval", () => void pushApprovals());
   bus.on("fault", () => (pushState(), setTimeout(pushState, 8100).unref?.()));
@@ -237,6 +240,7 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
     if (!q) throw new HttpError(400, "Buyruq bo'sh");
     const a: Answer = { id: ++seq, done: false, ok: false, text: "", ids: [] };
     answers.set(a.id, a);
+    if (isStop(q)) return Object.assign(a, { done: true, ok: true, text: stopEverything(core, "miya").text }), send("answer", a), { id: a.id, paused: core.info().paused };
     if (answers.size > 40) answers.delete(answers.keys().next().value!);
     const end = (text: string, ok: boolean) => {
       Object.assign(a, { done: true, ok, text: flat(text).slice(0, 6000) });
@@ -247,7 +251,7 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
     let part = "", seg = -1, tm: NodeJS.Timeout | null = null;
     const flow = () => ((tm = null), a.done || send("answer", { id: a.id, done: false, text: flat(part).slice(0, 6000) }));
     // Telegram'dagi suhbat bilan BITTA: miyada aytganingiz botda ham davom etadi
-    core.enqueue(q, {
+    const shared = shareRun("miya", q, {
       source: "web",
       owner: true,
       approvalChatId: ownerId,
@@ -274,6 +278,7 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
       },
       onError: async (msg, kind) => end(kind === "aborted" ? "To'xtatildi." : msg, false),
     });
+    shared.bind(core.enqueue(q, shared.sink));
     return { id: a.id, paused: core.info().paused };
   });
   api("GET", /^\/api\/miya\/answer$/, async ({ query }) => answers.get(Number(query.get("id"))) ?? { done: true, ok: false, text: "Bu javob saqlanmagan (server qayta ishga tushgan). Buyruqni qayta yozing.", ids: [] });
@@ -288,8 +293,9 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
     if (act === "pause") await core.pause();
     else if (act === "resume") await core.resume();
     else if (act === "cancel") {
-      core.stopAll();
-      if (core.info().paused) await core.resume();
+      const was = core.info().paused;
+      stopEverything(core, "miya paneli");
+      if (was) core.stopAll(), await core.resume();
     } else if (act === "limit") {
       const v = Number(body?.limit);
       if (!Number.isFinite(v) || v < 0) throw new HttpError(400, "Limit noto'g'ri");

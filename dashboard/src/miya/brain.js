@@ -425,6 +425,8 @@ window.AgentBrain={
   recall:ids=>{const l=ids.filter(id=>byId.has(id));if(l.length)fx(2,Math.min(1.6,.4+l.length*.08),()=>recall(l));return l.length}, // topilgan xotiralar birin-ketin yonadi
   command,tool,                      // buyruq keldi / vosita ishladi
   setInner:m=>Object.assign(mood,m), // {ishonch, yuklama} 0–100
+  // bot, sayt chati yoki telefondagi ish javobi: o'zimiz so'ramagan paytda ko'rsatiladi; ochiq xotira kartasi almashtirilmaydi
+  tell:(text,ids,done)=>{const c=$('card');if(!c.hidden&&c.dataset.id)return void(done&&reply(text,mem.filter(m=>ids.includes(m.id))));answer(text,done?mem.filter(m=>ids.includes(m.id)):[])},
   partial:text=>{if(asking&&!$('card').hidden&&$('card').dataset.id==='')answer(text,[])}, // oqib chiqayotgan javob
   setState,                          // idle | thinking | approval | error | paused (uyqu — o'zi)
   pulse(){beatNow=true},             // bitta qo'shimcha urish

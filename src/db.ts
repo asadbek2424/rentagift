@@ -43,6 +43,7 @@ export async function migrate() {
       at     TIMESTAMPTZ NOT NULL,
       repeat TEXT
     );
+    ALTER TABLE reminders ADD COLUMN IF NOT EXISTS run BOOLEAN NOT NULL DEFAULT false;
 
     -- ARES: sen belgilagan qoidalar (rule) va tasdiqlangan ma'lumotlar (fact)
     CREATE TABLE IF NOT EXISTS jarvis_rules (

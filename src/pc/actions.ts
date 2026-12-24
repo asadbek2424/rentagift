@@ -80,8 +80,7 @@ export async function pcBrowser<T = BrowserSnap>(action: string, args: Record<st
   return pcCommand<T>(`browser_${action}`, args, 60_000, device);
 }
 
-// ---------------------------------------------------------------- Parollar seyfi va Telegram Desktop (agent 1.4.0+)
-export const VAULT_MIN_AGENT = "1.4.0";
+// ---------------------------------------------------------------- Telegram Desktop (agent 1.4.0+)
 function needAgent(min: string, what: string, device?: string | null) {
   const info = pcInfo(device);
   if (info && verNum(info.agent) < verNum(min)) {
@@ -93,24 +92,6 @@ function needAgent(min: string, what: string, device?: string | null) {
         : `Kompyuterdagi ARES Agent eski (${String(info.agent ?? "?")}) — «${what}» uchun ${min}+ kerak. /kompyuter → ⚙️ Kompyuterlar → «⬆️ Agentni yangilash».`
     );
   }
-}
-/** Parolni faqat kompyuterdagi seyfga uzatadi (serverda saqlanmaydi, log qilinmaydi) */
-export async function pcVaultSet(site: string, user: string, pass: string, device?: string | null) {
-  needAgent(VAULT_MIN_AGENT, "parollar seyfi", device);
-  const r = await pcCommand<{ site: string; user: string }>("vault_set", { site, user, pass }, 40_000, device);
-  return { ...r, device: pcTargetName(device) ?? "" };
-}
-export async function pcVaultList(device?: string | null) {
-  needAgent(VAULT_MIN_AGENT, "parollar seyfi", device);
-  return pcCommand<{ sites: { site: string; user: string }[] }>("vault_list", {}, 40_000, device);
-}
-export async function pcVaultDel(site: string, device?: string | null) {
-  needAgent(VAULT_MIN_AGENT, "parollar seyfi", device);
-  return pcCommand<{ site: string }>("vault_del", { site }, 40_000, device);
-}
-export async function pcBrowserLogin(submit: boolean, device?: string | null) {
-  needAgent(VAULT_MIN_AGENT, "seyfdan login", device);
-  return pcCommand<BrowserSnap & { login: string }>("browser_login", { submit }, 60_000, device);
 }
 export async function pcTelegramSend(to: string, text: string, device?: string | null) {
   needAgent("1.4.7", "Telegram'ga yozish", device);
@@ -141,11 +122,6 @@ export async function pcLock(device?: string | null) {
   needAgent(FILE_MIN_AGENT, "ekranni qulflash", device);
   const r = await pcCommand<{ locked: boolean }>("lock", {}, 20_000, device);
   void emitEvent("task_done", "pc", "core", `🔒 «${pcTargetName(device) ?? ""}» ekrani qulflandi`, undefined, "agent:pc", { status: "ok" });
-  return { ...r, device: pcTargetName(device) ?? "" };
-}
-export async function pcOpenPasswords(browser: string, device?: string | null) {
-  needAgent(FILE_MIN_AGENT, "brauzer parol menejeri", device);
-  const r = await pcCommand<{ browser: string; opened: string; note: string }>("open_passwords", { browser }, 30_000, device);
   return { ...r, device: pcTargetName(device) ?? "" };
 }
 export async function pcFolderNew(path: string, name: string, device?: string | null) {

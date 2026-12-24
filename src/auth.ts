@@ -50,42 +50,31 @@ export async function createLoginLink(): Promise<string> {
   return t;
 }
 
-/** Havolani ishlatish: to'g'ri bo'lsa sessiya tokenini qaytaradi (havola shu zahoti yaroqsiz bo'ladi). */
-export async function consumeLoginLink(t: string, userAgent: string | undefined): Promise<string | null> {
-  if (!t || t.length > 100) return null;
-  const rows = await sql(
-    `UPDATE login_links SET used=true WHERE hash=$1 AND NOT used AND expires_at > now() RETURNING hash`,
-    [hash(t)]
-  );
-  if (!rows.length) return null;
-  const s = newToken();
-  await sql(`INSERT INTO sessions (hash, expires_at, user_agent) VALUES ($1, now() + ($2 || ' days')::interval, $3)`, [
-    hash(s),
-    String(SESSION_DAYS),
-    (userAgent ?? "").slice(0, 200),
-  ]);
-  return s;
+/** Havolani ishlatish (bir marta) — Telegram bosqichi */
+export async function consumeLoginLink(t: string): Promise<boolean> {
+  if (!t || t.length > 100) return false;
+  const rows = await sql(`UPDATE login_links SET used=true WHERE hash=$1 AND NOT used AND expires_at > now() RETURNING hash`, [hash(t)]);
+  return rows.length > 0;
 }
 
 export async function revokeAllSessions() {
   await sql(`DELETE FROM sessions`);
   await sql(`DELETE FROM login_links`);
   await sql(`DELETE FROM login_codes`);
+  halves.clear();
 }
 
-// ---------- PAROL (6 belgi: harf + raqam + belgi; Telegram'da /parol bilan o'rnatiladi) ----------
+// ---------- PAROL (Telegram'da /parol bilan o'rnatiladi) ----------
 type PwRecord = { salt: string; hash: string; set_at: string } | null;
 const PW_KEY = "dashboard_password";
 const scrypt = (pw: string, salt: string) =>
   new Promise<Buffer>((res, rej) => crypto.scrypt(pw, salt, 64, { N: 16384, r: 8, p: 1 }, (e, k) => (e ? rej(e) : res(k))));
 
-/** Parol talablari: aynan 6 belgi, kamida 1 harf, 1 raqam, 1 belgi; bo'shliqsiz */
+/** Parolni egasi xohlaganicha tanlaydi (kirishda baribir ikkinchi bosqich — Telegram bor) */
 export function passwordProblem(pw: string): string | null {
-  if ([...pw].length !== 6) return "Parol aynan 6 ta belgidan iborat bo'lsin.";
   if (/\s/.test(pw)) return "Parolda bo'shliq bo'lmasin.";
-  if (!/\p{L}/u.test(pw)) return "Parolda kamida bitta harf bo'lsin.";
-  if (!/\d/.test(pw)) return "Parolda kamida bitta raqam bo'lsin.";
-  if (!/[^\p{L}\d\s]/u.test(pw)) return "Parolda kamida bitta belgi bo'lsin (masalan ! @ # $ % * - _).";
+  if ([...pw].length < 4) return "Parol kamida 4 ta belgi bo'lsin.";
+  if ([...pw].length > 64) return "Parol 64 ta belgidan oshmasin.";
   return null;
 }
 export async function passwordSet(): Promise<boolean> {
@@ -96,15 +85,38 @@ export async function setPassword(pw: string) {
   const hash = (await scrypt(pw, salt)).toString("hex");
   await kvSet(PW_KEY, { salt, hash, set_at: new Date().toISOString() });
 }
-/** Parolni tekshirish (vaqtga chidamli taqqoslash). To'g'ri bo'lsa — yangi sessiya tokeni. */
-export async function loginWithPassword(pw: string, userAgent: string | undefined, temp = false): Promise<string | null> {
+/** Parolni tekshirish (vaqtga chidamli taqqoslash). Sessiya bermaydi — bu faqat bitta bosqich */
+export async function checkPassword(pw: string): Promise<boolean> {
   const rec = await kvGet<PwRecord>(PW_KEY, null);
-  if (!rec || typeof pw !== "string" || pw.length > 64) return null;
+  if (!rec || typeof pw !== "string" || pw.length > 256) return false;
   const got = await scrypt(pw, rec.salt);
   const want = Buffer.from(rec.hash, "hex");
-  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
-  return newSession(userAgent, temp);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
+
+// ---------- IKKI BOSQICHLI KIRISH: Telegram (kod yoki bir martalik havola) + parol (o'rnatilgan bo'lsa) ----------
+export const STEP_COOKIE = "ares_step";
+type Half = { exp: number; tg: boolean; pw: boolean; temp: boolean };
+const halves = new Map<string, Half>();
+/** Bitta bosqich o'tildi. Ikkalasi tugasa — sessiya; aks holda qisqa (10 daqiqa) chipta va keyingi bosqich nomi */
+export async function passStep(prev: string | null, done: "tg" | "pw", ua: string | undefined, temp?: boolean): Promise<{ session: string; temp: boolean } | { ticket: string; need: "code" | "password" }> {
+  for (const [k, v] of halves) if (v.exp < Date.now()) halves.delete(k);
+  const old = prev ? halves.get(hash(prev)) : undefined;
+  if (prev) halves.delete(hash(prev));
+  const h: Half = { exp: Date.now() + 10 * 60_000, tg: old?.tg ?? false, pw: old?.pw ?? false, temp: temp ?? old?.temp ?? false };
+  h[done] = true;
+  if (h.tg && (h.pw || !(await passwordSet()))) return { session: await newSession(ua, h.temp), temp: h.temp };
+  const ticket = newToken();
+  if (halves.size > 200) halves.clear();
+  halves.set(hash(ticket), h);
+  return { ticket, need: h.tg ? "password" : "code" };
+}
+/** Sahifa yangilansa ham qaysi bosqichda turgani bilinadi */
+export function stepNeed(ticket: string | null): "code" | "password" | null {
+  const h = ticket ? halves.get(hash(ticket)) : undefined;
+  return !h || h.exp < Date.now() ? null : h.tg ? "password" : "code";
+}
+export const stepCookie = (t: string | null) => `${STEP_COOKIE}=${t ?? ""}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${t ? 600 : 0}`;
 
 /** Umumiy himoya: soatiga 20 ta noto'g'ri parol (barcha IP'lardan) — parol bilan kirish 1 soatga yopiladi */
 const pwFails: number[] = [];
@@ -149,15 +161,15 @@ export async function createLoginCode(): Promise<string> {
   return code;
 }
 
-/** Kodni tekshirish: to'g'ri bo'lsa sessiya; noto'g'ri — urinish sanaladi, 5 tadan keyin kod bekor */
-export async function consumeLoginCode(code: string, userAgent: string | undefined): Promise<string | null> {
+/** Kodni tekshirish (bitta bosqich); noto'g'ri — urinish sanaladi, 5 tadan keyin kod bekor */
+export async function consumeLoginCode(code: string): Promise<boolean> {
   const c = String(code ?? "").replace(/\D/g, "");
-  if (c.length !== 6) return null;
+  if (c.length !== 6) return false;
   const ok = await sql(`DELETE FROM login_codes WHERE hash=$1 AND expires_at > now() AND attempts < $2 RETURNING hash`, [hash(`code:${c}`), CODE_MAX_ATTEMPTS]);
-  if (ok.length) return newSession(userAgent);
+  if (ok.length) return true;
   await sql(`UPDATE login_codes SET attempts = attempts + 1`);
   await sql(`DELETE FROM login_codes WHERE attempts >= $1 OR expires_at < now()`, [CODE_MAX_ATTEMPTS]);
-  return null;
+  return false;
 }
 
 /** Kod so'rash cheklovi (sahifadan): 60 soniyada 1 ta, soatiga 6 ta — egasini spam qilib bo'lmasin */

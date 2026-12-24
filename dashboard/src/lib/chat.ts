@@ -26,11 +26,13 @@ export type ChatMsg = {
   error: string | null;
   created_at: string;
   finished_at?: string | null;
+  /** qayerdan yozilgan: bot, sayt, miya, telefon */
+  via?: string | null;
   /** oqim: Core'ning joriy xabari (segment) */
   live?: string;
   segment?: number;
 };
-export type Conv = { id: number; title: string; updated_at: string; messages: number; last_status: string | null };
+export type Conv = { id: number; title: string; updated_at: string; messages: number; last_status: string | null; shared?: boolean };
 
 type ChatState = {
   open: boolean;
@@ -102,7 +104,9 @@ export async function openChat() {
   setChat({ open: true, minimized: false });
   if (!state.meta) req<{ voice: boolean; timeoutMin: number }>("/api/chat/meta").then((meta) => setChat({ meta })).catch(() => {});
   await loadConvs();
-  if (state.convId && !state.messages.length) await loadConv(state.convId);
+  // asosiy suhbat — bot bilan bitta: botda boshlangan ish shu yerda davom etadi
+  const id = state.convId ?? state.convs.find((c) => c.shared)?.id;
+  if (id && !state.messages.length) await loadConv(id);
 }
 export const closeChat = () => setChat({ open: false, historyOpen: false });
 
@@ -205,6 +209,13 @@ function replayEarly() {
 /** WS: { type: "chat", chat: {...} } */
 export function applyChatEvent(ev: any) {
   if (!ev || typeof ev.msg !== "number") return;
+  if (ev.op === "new") {
+    if (ev.conv === state.convId && !state.messages.some((m) => m.id === ev.msg)) {
+      setChat((s) => ({ messages: [...s.messages, ev.user, ev.assistant] }));
+      replayEarly();
+    }
+    return;
+  }
   const known = ev.conv === state.convId && state.messages.some((m) => m.id === ev.msg);
   if (!known) {
     if (state.sending || ev.conv === state.convId) early = [...early.slice(-300), { at: performance.now(), ev }];

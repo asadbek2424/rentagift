@@ -33,8 +33,9 @@ import { opsServer } from "./tools/ops.js";
 import { agentNode, observeTool, observeToolError, pulse, pulseThrottled } from "./neural/graph.js";
 import { skillFromTool, skillsFromTask } from "./neural/skills.js";
 import { serviceRefs } from "./neural/health.js";
-import { getAutonomy } from "./autonomy.js";
-import { makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
+import { decideAuto, getAutonomy } from "./autonomy.js";
+import { gate, type Ask } from "./life/gate.js";
+import { confirmAct, makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
 import { bus, emitEvent, emitScene, type AgentId, AGENT_IDS } from "./events.js";
 import { isAuthError } from "./claude-token.js";
 import { agentEnv } from "./security.js";
@@ -213,6 +214,7 @@ export function createCore(bot: Bot, workspace: string) {
   let current: AbortController | null = null;
   let job: { prompt: string; sink: CoreSink; since: number } | null = null; // hozirgi ish
   let held: { prompt: string; sink: CoreSink } | null = null; // pauzada to'xtatilgan ish
+  let heldByStop = false;
   const live = new Set<AbortController>(); // navbatdagi va ishlayotgan barcha ishlar (/stop hammasini to'xtatadi)
   let running = 0;
   let queued = 0;
@@ -321,13 +323,18 @@ export function createCore(bot: Bot, workspace: string) {
     const planned = new Set<AgentId>(); // rejada, hali ishga tushmagan agentlar (koinotda "kutyapti")
     const files = createFileDelivery(workspace, sink.onFile);
     const repoServer = createRepoServer(workspace);
-    const browser = createBrowserServer(workspace, { ownerText: () => agentSession.ownerText });
+    const watch = { onAsk: (title: string) => sink.onPermission?.({ title, state: "waiting" }), onAnswer: (title: string, ok: boolean) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }) };
+    const since = Date.now();
+    const passed = (agentSession.passed = new Set<string>());
+    /** Yuborish, o'chirish, o'rnatish, to'lov — har rejimda egasining tugmasi bilan */
+    const confirm = (a: Ask) => confirmAct(bot, sink.approvalChatId, a, abort.signal, watch, agentSession.readOthers || sink.tainted);
+    const browser = createBrowserServer(workspace, { ownerText: () => agentSession.ownerText, confirm });
     const imagesServer = createImagesServer(workspace);
     const mediaServer = createMediaServer(workspace);
     const socialServer = createSocialServer(workspace, { tainted: () => agentSession.tainted });
     const devopsServer = createDevopsServer(workspace);
     const cs2Server = createCs2Server(bot);
-    const pc = createPcServer(workspace);
+    const pc = createPcServer(workspace, { confirm });
     const phone = createPhoneServer(workspace);
     // WORD REJIMI: egasi "wordni ochib yoz" dedi va kompyuter tayyor — faqat pc_word_write (serverda .docx/python emas)
     const wordMode = wantsWordOnPc(prompt) && wordReady(pcNamed(prompt));
@@ -439,7 +446,7 @@ export function createCore(bot: Bot, workspace: string) {
               personaBlock() +
               (sink.extraSystem ? `\n\n${sink.extraSystem}` : "") +
               (getAutonomy() === "avto"
-                ? "\n\nRUXSAT REJIMI: AVTO — egasidan hech narsa so'ralmaydi; tizim xavfli amallarni o'zi rad etadi."
+                ? "\n\nRUXSAT: ishlarni so'ramasdan bajar. Faqat YUBORISH (boshqa odamga xabar, post, sayt formasi), O'CHIRISH, O'RNATISH va TO'LOVda tizim egasiga «Ruxsat / Rad etish» tugmasini O'ZI chiqaradi va javobini kutadi: sen chatda so'rama, vositani chaqiraver. Rad etilsa yoki javob bo'lmasa, aylanib o'tma — javobda bajarilmaganini ayt. Parol, bank va SMS kodlarga tegma."
                 : "\n\nRUXSAT REJIMI: SO'RA — xavfli amallarda tizim egasidan Telegram tugmasi orqali o'zi so'raydi; sen chatda so'rama.")),
             // egasi model tanlagan bo'lsa — agentlar ham o'sha modelda
             agents: full || pickedModel() ? inherited(agents) : agents,
@@ -447,10 +454,7 @@ export function createCore(bot: Bot, workspace: string) {
             mcpServers: { memory: memoryServer, reminders: remindersServer, jarvis: jarvisServer, studio: studioServer, stickers: stickersServer, pc: pc.server, phone: phone.server, ...(full ? {} : { brain: brainServer }), files: files.server, repo: repoServer, ops: opsServer, social: socialServer, browser: browser.server, devops: devopsServer, images: imagesServer, media: mediaServer, cs2: cs2Server, ...(sink.mcp?.servers ?? {}) },
             // Fayl tool'lari va WebFetch bu yerda YO'Q — ular canUseTool orqali tekshiriladi
             allowedTools: allowed,
-            canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, {
-              onAsk: (title) => sink.onPermission?.({ title, state: "waiting" }),
-              onAnswer: (title, ok) => sink.onPermission?.({ title, state: ok ? "allowed" : "denied" }),
-            }),
+            canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession, watch),
             // Internet (WebSearch/WebFetch) — faqat Research AI orqali: Core o'zi qidirsa rad etiladi va topshirishga yo'naltiriladi.
             // Shunda har bir qidiruv koinotda Research AI yo'li bo'ylab real ko'rinadi. Subagentlarning o'z qidiruvi o'zgarmaydi.
             hooks: {
@@ -474,6 +478,22 @@ export function createCore(bot: Bot, workspace: string) {
                 },
               ],
               PreToolUse: [
+                {
+                  // RUXSAT DARVOZASI: qoida kodda, rejimga va modelning qaroriga bog'liq emas (subagentlarga ham)
+                  onFailure: "block",
+                  timeout: 400,
+                  hooks: [
+                    async (i: any) => {
+                      const a = gate(String(i.tool_name), i.tool_input, { ws: workspace, since, socialAsks: getAutonomy() === "sora", tainted: agentSession.tainted && !/(har (kuni|hafta)|soat|ertaga|ertalab|kechqurun|eslat|каждый|завтра)/i.test(prompt) });
+                      if (!a) return {};
+                      if (i.tool_name === "Bash" && getAutonomy() === "avto" && !decideAuto("Bash", i.tool_input, { ws: workspace, tainted: agentSession.tainted, ownerText: agentSession.ownerText }).allow) return {}; // baribir taqiqlangan — bekorga so'ralmaydi
+                      const no = await confirm(a);
+                      if (no) return deny(no);
+                      passed.add(String(i.tool_use_id));
+                      return {};
+                    },
+                  ],
+                },
                 {
                   // WORD REJIMI: pc_word_write ishlamaguncha serverda fayl yasash / subagentga berish taqiqlanadi
                   matcher: "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|mcp__files__.*|mcp__brain__plan",
@@ -554,7 +574,7 @@ export function createCore(bot: Bot, workspace: string) {
             for (const block of msg.message.content) {
               if (full && actor === "core" && block.type === "text" && block.text.trim()) sink.onProgress?.(block.text.trim());
               if (block.type !== "tool_use") continue;
-              if (TAINT_TOOLS.has(block.name)) agentSession.tainted = true;
+              if (TAINT_TOOLS.has(block.name)) agentSession.tainted = agentSession.readOthers = true;
               // AVTO REJIM jurnali: ruxsat so'ralmaydigan (allowedTools) amallar ham yoziladi.
               // canUseTool'dan o'tadiganlari (Bash, Write, WebFetch, brauzer harakatlari…) u yerda qaror bilan yoziladi.
               if (getAutonomy() === "avto" && block.name.startsWith("mcp__") && !QUIET_TOOL.test(block.name) && preApprovedTool(block.name, allowed))
@@ -842,6 +862,7 @@ export function createCore(bot: Bot, workspace: string) {
   /** Navbatga qo'yish. cancel(): navbatda bo'lsa — boshlanmaydi; ishlayotgan bo'lsa — to'xtatiladi. */
   function enqueue(prompt: string, sink: CoreSink): CoreJob {
     const id = ++seq;
+    if (heldByStop) (held = null), (heldByStop = false); // /stop dan keyin yangi ish boshlandi — eskisi davom ettirilmaydi
     const abort = new AbortController();
     live.add(abort);
     let started = false;
@@ -888,6 +909,7 @@ export function createCore(bot: Bot, workspace: string) {
     async resume(): Promise<boolean> {
       const h = held;
       held = null;
+      heldByStop = false;
       if (h)
         enqueue(
           `[Egasi shu ishni to'xtatib turgan edi, endi davom ettir. Avval nima bajarilib ulgurganini tekshir, qilinganini takrorlama.]\n${h.prompt.replace(/^\[Egasi shu ishni to'xtatib turgan edi[^\]]*\]\n/, "")}`,
@@ -903,10 +925,12 @@ export function createCore(bot: Bot, workspace: string) {
       return true;
     },
     /** /stop: ishlayotgan VA navbatdagi barcha ishlarni darrov to'xtatish. Nechta to'xtatilganini qaytaradi. */
-    stopAll(): number {
+    stopAll(keep = false): number {
       let n = 0;
+      const last = keep && current && job && !job.sink.test ? { prompt: job.prompt, sink: job.sink } : null;
       for (const a of live) if (!a.signal.aborted) (a.abort(), n++);
-      held = null;
+      held = last;
+      heldByStop = !!last;
       return n;
     },
     state: () => ({ running, queued }),
