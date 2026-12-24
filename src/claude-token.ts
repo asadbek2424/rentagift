@@ -23,7 +23,7 @@ type Saved = { box: string; at: number; env: string };
 const railwayToken = process.env[ENV] ?? "";
 const finger = (s: string) => crypto.createHash("sha256").update("ares-token:" + s).digest("hex").slice(0, 16);
 // STUDIO_SECRET bo'lmasa ham ishlasin: BOT_TOKEN har doim bor va bazada saqlanmaydi
-const secret = () => process.env.STUDIO_SECRET || process.env.BOT_TOKEN || "";
+const secret = () => ((process.env.STUDIO_SECRET ?? "").length >= 32 ? process.env.STUDIO_SECRET! : (process.env.BOT_TOKEN ?? ""));
 let changedAt = 0;
 /** Token shu paytda almashtirilgan (0 — Railway'dagisi). Undan oldingi autentifikatsiya xatolari endi ahamiyatsiz. */
 export const tokenChangedAt = () => new Date(changedAt);
