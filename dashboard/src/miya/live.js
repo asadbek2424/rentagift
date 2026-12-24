@@ -50,6 +50,7 @@ export async function start(B) {
     B.setMemories(d.items);
     B.setState(d.brain.state, d.brain.text, d.brain.last);
     B.setInner(d.inner);
+    B.setDevices(d.devices ?? [], true);
     approvals(d.approvals);
     control(d.control);
     think(d.items.find((m) => m.id === d.thought));
@@ -95,6 +96,7 @@ export async function start(B) {
     box.replaceChildren(mk("h2", a.title), mk("p", a.detail), row, wait, msg);
   }
   B.onHeart = () => dispatchEvent(new Event("ares:heart"));
+  B.onDevice((key) => dispatchEvent(new CustomEvent("ares:device", { detail: key })));
 
   // ---- buyruq: Core'da bajariladi, javob SSE bilan keladi (aloqa uzilsa — so'rab olinadi)
   const waiting = new Map();
@@ -202,6 +204,14 @@ export async function start(B) {
     paused: (d) => B.setState("paused", "", d.last),
     approval: (d) => B.setState("approval", `Ruxsat kutmoqda: ${d.text}`, d.last),
     command: () => B.command(),
+    // buyruq qayerdan keldi: impuls o'sha joydan miyaga boradi
+    via: (d) => B.from(d.via === "bot" ? "bot" : d.via === "telefon" ? d.device : "field"),
+    devices: (l) => (B.setDevices(l), dispatchEvent(new Event("ares:devices"))),
+    device(d) {
+      B.device(d.device, d.phase);
+      say(d.phase === "error" ? "Bajarilmadi" : d.phase === "ok" ? "Bajarildi" : "Qurilmada", d.error ? `${d.label}: ${d.error}` : d.label, d.phase === "error");
+      dispatchEvent(new Event("ares:devices"));
+    },
     inner(d) {
       B.setInner(d);
       dispatchEvent(new CustomEvent("ares:control", { detail: { inner: d } }));
@@ -211,6 +221,7 @@ export async function start(B) {
     answer: settle,
     // bot, sayt chati, telefon: javob shu yerda ham oqib chiqadi. Kartani yopsangiz, shu javob qayta ochilmaydi
     live(a) {
+      if (a.done && a.via === "bot") B.reply("bot"); // javob botga qaytdi
       if (a.via === "miya" || waiting.size) return;
       const k = `${a.via}:${a.key}`;
       if (remote.key !== k) Object.assign(remote, { key: k, open: false, mute: false });

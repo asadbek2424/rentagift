@@ -89,7 +89,8 @@ let toBot: ((q: string, text: string, via: Via) => Promise<unknown>) | null = nu
 /** Saytda berilgan buyruqning javobi botga ham boradi */
 export const setBotOut = (f: typeof toBot) => void (toBot = f);
 /** Miyada jonli ko'rinish: javob yozilayotganda va tugaganda (SSE «live») */
-function announcer(key: () => number, via: Via, q: string) {
+function announcer(key: () => number, via: Via, q: string, device?: string) {
+  bus.emit("via", { via, device });
   const a: Live = { key: 0, via, q: q.slice(0, 300), text: "", done: false, ok: true, ids: [] };
   let seg = -1, t: NodeJS.Timeout | null = null;
   const out = () => ((t = null), (a.key = key()), bus.emit("live", { ...a, text: a.text.slice(0, 6000) }));
@@ -109,7 +110,7 @@ function announcer(key: () => number, via: Via, q: string) {
   };
 }
 /** Bot, miya yoki telefondan kelgan ish: saytdagi asosiy suhbatda ham jonli ko'rinadi. Navbat tartibi buzilmaydi (yozish fonda) */
-export function shareRun(via: Via, said: string, sink: CoreSink): { sink: CoreSink; bind(job: CoreJob): CoreJob } {
+export function shareRun(via: Via, said: string, sink: CoreSink, device?: string): { sink: CoreSink; bind(job: CoreJob): CoreJob } {
   let id = 0;
   const files: Attachment[] = [];
   const row = (async () => {
@@ -120,7 +121,7 @@ export function shareRun(via: Via, said: string, sink: CoreSink): { sink: CoreSi
     await sql(`UPDATE chat_conversations SET updated_at=now() WHERE id=$1`, [mainId]);
     push(mainId, id, "new", { user, assistant });
   })().catch((e) => console.warn("umumiy suhbat:", e?.message ?? e));
-  const say = announcer(() => id, via, said);
+  const say = announcer(() => id, via, said, device);
   const end = async (status: string, text: string, error: string | null) => {
     await row;
     if (!id) return;

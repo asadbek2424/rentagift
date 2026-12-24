@@ -6,6 +6,7 @@ import { IC } from "../ui/icons";
 import { closeChat, getChat, openChat } from "../lib/chat";
 import { isDemo } from "../lib/api";
 import { useStore } from "../lib/store";
+import { DevicePanel } from "./DevicePanel";
 import { HeartPanel } from "./HeartPanel";
 import { MARKUP } from "../miya/markup";
 import "../miya/brain.css";
@@ -42,6 +43,7 @@ export function Home() {
   const host = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
   const [heart, setHeart] = useState(false);
+  const [dev, setDev] = useState<string | null>(null); // qurilmalar paneli: "" — ro'yxat, "add" — qo'shish, yoki qurilma
   const link = useStore((s) => s.link);
   const queue = useStore((s) => s.snapshot?.telegram.queue?.total ?? 0);
   const covered = useStore((s) => Boolean(s.studio || s.stickersOpen || s.command || s.workflows));
@@ -53,16 +55,20 @@ export function Home() {
     const toggle = () => {
       (el.querySelector("#card") as HTMLElement).hidden = true; // ochiq xotira kartasi bo'lim ostida qolib ketmasin
       setHeart(false);
+      setDev(null);
       setMenu((m) => !m);
     };
     btn.addEventListener("click", toggle);
-    const beat = () => (setMenu(false), setHeart((h) => !h));
+    const beat = () => (setMenu(false), setDev(null), setHeart((h) => !h));
+    const device = (e: Event) => (setMenu(false), setHeart(false), setDev((e as CustomEvent<string>).detail));
+    window.addEventListener("ares:device", device);
     const stat = el.querySelector("#stat")!;
     stat.addEventListener("click", beat);
     window.addEventListener("ares:heart", beat);
     return () => {
       stat.removeEventListener("click", beat);
       window.removeEventListener("ares:heart", beat);
+      window.removeEventListener("ares:device", device);
       btn.removeEventListener("click", toggle);
       el.remove();
     };
@@ -97,6 +103,7 @@ export function Home() {
     <>
       <div ref={host} />
       <Menu open={menu} close={() => setMenu(false)} />
+      {dev !== null && <DevicePanel focus={dev} close={() => setDev(null)} />}
       {heart && <HeartPanel close={() => setHeart(false)} />}
       <GraphCard />
     </>
@@ -128,6 +135,10 @@ function Menu({ open, close }: { open: boolean; close: () => void }) {
         </span>
       </div>
       <ControlBar>
+        <button className="tab" onClick={() => (close(), window.dispatchEvent(new CustomEvent("ares:device", { detail: "" })))} title="Bot, kompyuter va telefonlar">
+          <Icon path="M3 5h13v9H3zM1 17h15M18 9h4v11h-4z" size={18} />
+          Qurilmalar
+        </button>
         <button className="tab" onClick={() => go("#command")} title="ARES Command Center: agentlar va holat">
           <Icon path="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" size={18} />
           Command

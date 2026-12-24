@@ -278,8 +278,8 @@ export function sendRules(id: number, rules: Rules | null) {
   if (isOpen(c)) c.ws.send(JSON.stringify({ type: "policy", folders: rules?.folders ?? null, apps: rules?.apps ?? null }));
 }
 /** Tasdiq kutayotgan ulanishlar: egasi «Ha, meniki» desa davom etadi */
-const pendingConn = new Map<number, () => void>();
-export const pcApproved = (id: number) => (pendingConn.get(id)?.(), pendingConn.delete(id));
+const pendingConn = new Map<number, { enter: () => void; ws: WebSocket }>();
+export const pcApproved = (id: number) => (pendingConn.get(id)?.enter(), pendingConn.delete(id));
 
 export function registerPcHub(onChange: (online: boolean, device: string, id: number) => void, onPaired?: (id: number, name: string, ip: string) => void) {
   void refreshDevices();
@@ -362,7 +362,7 @@ export function registerPcHub(onChange: (online: boolean, device: string, id: nu
         if (!dev.approved) {
           // kod to'g'ri, lekin egasi hali «Ha, meniki» demagan: buyruq ham, ma'lumot ham berilmaydi
           ws.send(JSON.stringify({ type: "wait", text: "Telegram botda yoki saytda «Ha, meniki» ni bosing." }));
-          pendingConn.set(dev.id, () => void enter());
+          pendingConn.set(dev.id, { enter: () => void enter(), ws });
           return;
         }
         await enter();
@@ -423,6 +423,8 @@ export function registerPcHub(onChange: (online: boolean, device: string, id: nu
 /** Qurilma uzilganda (revoke) — faol ulanishni ham yopish */
 export function dropDevice(id: number) {
   conns.get(id)?.ws.close(4003, "revoked");
+  pendingConn.get(id)?.ws.close(4003, "revoked");
+  pendingConn.delete(id);
   void refreshDevices().then(devicesChanged);
 }
 /** Nom o'zgarganda faol ulanishdagi nomni ham yangilash */

@@ -102,6 +102,8 @@ export async function phoneDevices() {
 export async function revokePhone(id: number) {
   await sql(`UPDATE phone_devices SET revoked=true WHERE id=$1`, [id]);
   conns.get(id)?.ws.close(4003, "revoked");
+  pendingConn.get(id)?.ws.close(4003, "revoked");
+  pendingConn.delete(id);
   await phoneDevices();
   devicesChanged();
 }
@@ -178,8 +180,8 @@ export function phoneCancelAll(only?: number): string[] {
   for (const [id, w] of waiting) if (!only || w.dev === only) (clearTimeout(w.timer), waiting.delete(id), w.reject(new Error("Egasi to'xtatdi")));
   return online().filter((c) => busy.has(c.device.id)).map((c) => c.device.name);
 }
-const pendingConn = new Map<number, () => void>();
-export const phoneApproved = (id: number) => (pendingConn.get(id)?.(), pendingConn.delete(id));
+const pendingConn = new Map<number, { enter: () => void; ws: WebSocket }>();
+export const phoneApproved = (id: number) => (pendingConn.get(id)?.enter(), pendingConn.delete(id));
 
 // ---------------------------------------------------------------- telefonga fayl (bir martalik havola)
 const outbox = new Map<string, { file: string; name: string; exp: number }>();
@@ -279,7 +281,7 @@ async function ask(from: Conn, rid: string, text: string, voice = false) {
   };
   if (!timingOf.has(rid)) timingOf.set(rid, { at: new Date().toISOString(), t0: Date.now(), text: text.slice(0, 60) });
   else noteTiming(rid, { text: text.slice(0, 60) });
-  const shared = shareRun("telefon", text, sink);
+  const shared = shareRun("telefon", text, sink, keyOf("phone", from.device.id));
   const job = shared.bind(core.enqueue(text, shared.sink));
   jobs.set(rid, job);
   void job.done.finally(() => jobs.delete(rid));
@@ -460,7 +462,7 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
         };
         if (!dev.approved) {
           ws.send(JSON.stringify({ type: "wait", text: "Botda yoki saytda «Ha, meniki» ni bosing" }));
-          pendingConn.set(dev.id, () => void enter());
+          pendingConn.set(dev.id, { enter: () => void enter(), ws });
           return;
         }
         await enter();
