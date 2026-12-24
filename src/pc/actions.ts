@@ -24,7 +24,12 @@ export async function pcOpen(target: string, device?: string | null): Promise<Op
     o = { kind: "file", target: t, label: t };
   } else {
     const app = resolveApp(t);
-    if (!app) throw new Error(`«${t}» ilovasi ro'yxatda yo'q. Mumkin: Word, PowerPoint, Excel, Chrome, Edge, Bloknot, Kalkulyator, Paint, Provodnik, VS Code, Telegram, Sozlamalar`);
+    if (!app) {
+      // ro'yxatda yo'q — Start menyusidan nomi bo'yicha (agent 1.8.0+; kompyuterning o'zi qoidaga tekshiradi)
+      needAgent("1.8.0", `«${t}» ni ochish`, device);
+      const r = await pcCommand<{ opened: string }>("app_start", { name: t }, 40_000, device);
+      return { kind: "app", target: t, label: r.opened, device: pcTargetName(device) ?? undefined };
+    }
     o = { kind: "app", target: app.cmd, label: app.label };
   }
   o.device = pcTargetName(device) ?? undefined;
@@ -244,4 +249,17 @@ export async function pcSetWallpaper(imagePath: string, device?: string | null) 
   const r = await pcCommand<{ set: boolean; path: string }>("set_wallpaper", { url: `/pc/file/${id}` }, 60_000, device);
   void emitEvent("task_done", "pc", "core", `🖼 «${pcTargetName(device) ?? ""}» fon rasmi o'zgartirildi`, undefined, "agent:pc", { status: "ok" });
   return { ...r, device: pcTargetName(device) ?? "" };
+}
+
+// ---------------------------------------------------------------- sichqoncha, klaviatura, fayl olish (agent 1.8.0+)
+export type Target = { name: string; type: string; proc: string; title: string; value: string; password: boolean };
+export async function pcProbe(x: number | undefined, y: number | undefined, device?: string | null): Promise<Target> {
+  needAgent("1.8.0", "sichqoncha va klaviatura", device);
+  return pcCommand<Target>("probe", x === undefined ? {} : { x, y }, 30_000, device);
+}
+export const pcMouse = (a: Record<string, unknown>, device?: string | null) => pcCommand<{ done: boolean }>("mouse", a, 40_000, device);
+export const pcKeys = (a: Record<string, unknown>, device?: string | null) => pcCommand<{ done: boolean }>("keys", a, 80_000, device);
+export async function pcFileGet(file: string, device?: string | null) {
+  needAgent("1.8.0", "faylni olish", device);
+  return pcCommand<{ name: string; path: string; size: number; data: string }>("file_get", { path: file }, 3 * 60_000, device);
 }

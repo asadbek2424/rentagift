@@ -15,7 +15,9 @@ import { externalRoute, HttpError, wsRoute } from "../server.js";
 import { audit } from "../security/audit.js";
 import { emitEvent } from "../events.js";
 import { kvGet, kvSet } from "../db.js";
-import { deviceByToken, listDevices, redeemPairCode, touchDevice, type PcDevice } from "./store.js";
+import { deviceByToken, listDevices, redeemPairCode, touchDevice, type PcDevice, type Rules } from "./store.js";
+import { deviceCmd, devicesChanged, keyOf } from "../devices/log.js";
+import { NeedRule, Offline } from "../devices/offline.js";
 
 type Conn = { ws: WebSocket; device: PcDevice; info: Record<string, unknown>; since: number; alive: boolean };
 /** Bir nechta kompyuter bir vaqtda ulanishi mumkin (uy, noutbuk…) — qurilma id → ulanish */
@@ -79,10 +81,14 @@ function pick(device?: string | null): Conn {
     const d = findDevice(device);
     if (!d) throw new Error(`«${device}» nomli kompyuter yo'q. Ulanganlar: ${known.map((k) => k.name).join(", ") || "—"}`);
     const c = conns.get(d.id);
-    if (!isOpen(c)) throw new Error(`«${d.name}» hozir oflayn (o'chiq yoki ARES Agent ishlamayapti)`);
+    if (!isOpen(c)) throw new Offline(keyOf("pc", d.id), d.name);
     return c;
   }
-  if (!on.length) throw new Error("Kompyuter ulanmagan (ARES Agent o'chiq yoki internet yo'q)");
+  if (!on.length) {
+    const d = known.find((k) => k.id === defaultId) ?? known[0];
+    if (d) throw new Offline(keyOf("pc", d.id), d.name);
+    throw new Error("Hali kompyuter ulanmagan. Botda /ulash");
+  }
   const def = defaultId != null ? conns.get(defaultId) : null;
   if (isOpen(def)) return def;
   if (on.length === 1) return on[0];
@@ -119,13 +125,13 @@ export const pcInfo = (device?: string | null): Info | null => {
 export function pcDevices() {
   return known.map((d) => {
     const c = conns.get(d.id);
-    return { id: d.id, name: d.name, online: isOpen(c), default: d.id === defaultId, last_seen: d.last_seen, info: isOpen(c) ? c.info : d.info ?? {} };
+    return { id: d.id, name: d.name, online: isOpen(c), default: d.id === defaultId, last_seen: d.last_seen, rules: d.rules, info: isOpen(c) ? c.info : d.info ?? {} };
   });
 }
 
 /** Kompyuterga buyruq yuborib natijani kutish */
 /** Eng yangi agent versiyasi (pc-agent/agent.cjs VERSION bilan bir xil bo'lsin) */
-export const AGENT_LATEST = "1.7.3";
+export const AGENT_LATEST = "1.8.0";
 const verNum = (v: string) => v.split(".").reduce((a, x) => a * 1000 + (Number(x) || 0), 0);
 
 const lastUpdateAsk = new Map<number, number>();
@@ -199,7 +205,10 @@ export function pcCommand<T = any>(action: string, args: Record<string, unknown>
     return Promise.reject(e);
   }
   const id = crypto.randomBytes(6).toString("hex");
-  return new Promise<T>((resolve, reject) => {
+  const log = deviceCmd("pc", c.device.id, action, args);
+  return new Promise<T>((ok, no) => {
+    const resolve = (v: T) => (log(true), ok(v));
+    const reject = (e: Error) => (log(false, e instanceof NeedRule ? "RUXSAT_" : e.message), no(e));
     const timer = setTimeout(() => {
       waiting.delete(id);
       reject(new Error(`«${c.device.name}» javob bermadi (vaqt tugadi)`));
@@ -208,11 +217,11 @@ export function pcCommand<T = any>(action: string, args: Record<string, unknown>
     c.ws.send(JSON.stringify({ type: "cmd", id, action, args }));
   });
 }
-/** Hamma kompyuterdagi buyruqni bekor qilish. Bajarilayotgani bo'lgan kompyuterlar nomi qaytadi */
-export function pcCancelAll(): string[] {
-  const busyDevs = new Set([...waiting.values()].map((w) => w.dev));
-  for (const c of onlineConns()) c.ws.send(JSON.stringify({ type: "cancel" }));
-  for (const [id, w] of waiting) (clearTimeout(w.timer), waiting.delete(id), w.reject(new Error("Egasi to'xtatdi")));
+/** Bitta (yoki hamma) kompyuterdagi buyruqni bekor qilish. Bajarilayotgani bo'lgan kompyuterlar nomi qaytadi */
+export function pcCancelAll(only?: number): string[] {
+  const busyDevs = new Set([...waiting.values()].map((w) => w.dev).filter((d) => !only || d === only));
+  for (const c of onlineConns()) if (!only || c.device.id === only) c.ws.send(JSON.stringify({ type: "cancel" }));
+  for (const [id, w] of waiting) if (!only || w.dev === only) (clearTimeout(w.timer), waiting.delete(id), w.reject(new Error("Egasi to'xtatdi")));
   return onlineConns().filter((c) => busyDevs.has(c.device.id)).map((c) => c.device.name);
 }
 /** Buyruq qaysi kompyuterga borishini oldindan bilish (xabarlar uchun) */
@@ -263,7 +272,16 @@ const json = (res: import("node:http").ServerResponse, status: number, o: unknow
   res.end(JSON.stringify(o));
 };
 
-export function registerPcHub(onChange: (online: boolean, device: string) => void, onPaired?: (id: number, name: string) => void) {
+/** Papka va ilova qoidalari kompyuterga: u yerda ham saqlanadi va tekshiriladi */
+export function sendRules(id: number, rules: Rules | null) {
+  const c = conns.get(id);
+  if (isOpen(c)) c.ws.send(JSON.stringify({ type: "policy", folders: rules?.folders ?? null, apps: rules?.apps ?? null }));
+}
+/** Tasdiq kutayotgan ulanishlar: egasi «Ha, meniki» desa davom etadi */
+const pendingConn = new Map<number, () => void>();
+export const pcApproved = (id: number) => (pendingConn.get(id)?.(), pendingConn.delete(id));
+
+export function registerPcHub(onChange: (online: boolean, device: string, id: number) => void, onPaired?: (id: number, name: string, ip: string) => void) {
   void refreshDevices();
   externalRoute("POST", /^\/pc\/pair$/, async ({ req, res }) => {
     const ip = ipOf(req);
@@ -275,9 +293,9 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
       audit("pc", "Kompyuter ulash rad etildi", { decision: "kod noto'g'ri yoki eskirgan", detail: ip });
       return json(res, 401, { error: "Kod noto'g'ri yoki eskirgan. Telegram'da /kompyuter → «Yangi kompyuter ulash» bilan yangisini oling." });
     }
-    audit("pc", "Yangi kompyuter ulandi", { target: String(body?.name ?? ""), decision: "kod to'g'ri", detail: ip });
+    audit("pc", "Yangi kompyuter kodi to'g'ri, egasining tasdig'i kutilyapti", { target: String(body?.name ?? ""), decision: "kutilyapti", detail: ip });
     await refreshDevices();
-    onPaired?.(r.id, String(body?.name ?? "Kompyuter"));
+    onPaired?.(r.id, String(body?.name ?? "Kompyuter"), ip);
     return json(res, 200, { token: r.token, id: r.id });
   });
 
@@ -313,30 +331,47 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
           return ws.close(4003, "revoked");
         }
         const info = typeof m.info === "object" && m.info ? m.info : {};
-        // Xuddi shu kompyuterning eski ulanishi bor. Ikki holat:
-        //  1) eski ulanish o'lik (Wi-Fi almashdi, uxlab uyg'ondi) — uni yopib, yangisini olamiz;
-        //  2) eski ulanish TIRIK — demak kompyuterda agent IKKI nusxada ishlayapti (masalan, admin rejim + qo'lda ochilgan).
-        //     Ular bir-birini navbat bilan itarib, bajarilayotgan buyruqlarni «uzildi» bilan uzib yuborardi.
-        //     Endi ishlab turganini qoldiramiz, yangisini rad etamiz (1.7.1+ agent bunda o'zi yopiladi).
-        const old = conns.get(dev.id);
-        if (old && old.ws !== ws) {
-          if (await probe(old.ws)) {
-            clearTimeout(authTimer);
-            audit("pc", "Takroriy agent rad etildi", { target: dev.name, decision: "shu kompyuterda ARES Agent allaqachon ishlayapti", detail: String(info.agent ?? "") });
-            return ws.close(4000, "takror");
+        const enter = async () => {
+          if (ws.readyState !== ws.OPEN) return;
+          // Xuddi shu kompyuterning eski ulanishi bor. Ikki holat:
+          //  1) eski ulanish o'lik (Wi-Fi almashdi, uxlab uyg'ondi) — uni yopib, yangisini olamiz;
+          //  2) eski ulanish TIRIK — demak kompyuterda agent IKKI nusxada ishlayapti (masalan, admin rejim + qo'lda ochilgan).
+          //     Ular bir-birini navbat bilan itarib, bajarilayotgan buyruqlarni «uzildi» bilan uzib yuborardi.
+          //     Endi ishlab turganini qoldiramiz, yangisini rad etamiz (1.7.1+ agent bunda o'zi yopiladi).
+          const old = conns.get(dev.id);
+          if (old && old.ws !== ws) {
+            if (await probe(old.ws)) {
+              clearTimeout(authTimer);
+              audit("pc", "Takroriy agent rad etildi", { target: dev.name, decision: "shu kompyuterda ARES Agent allaqachon ishlayapti", detail: String(info.agent ?? "") });
+              return ws.close(4000, "takror");
+            }
+            old.ws.close(4000, "qayta ulanish");
           }
-          old.ws.close(4000, "qayta ulanish");
+          me = { ws, device: dev, info, since: Date.now(), alive: true };
+          conns.set(dev.id, me);
+          if (!known.some((k) => k.id === dev.id)) await refreshDevices();
+          await touchDevice(dev.id, info).catch(() => {});
+          ws.send(JSON.stringify({ type: "ready", name: dev.name }));
+          sendRules(dev.id, dev.rules);
+          devicesChanged();
+          void emitEvent("result", "pc", "core", `💻 Kompyuter ulandi: ${dev.name}`, undefined, `int:pc:${dev.id}`, { status: "ok" });
+          onChange(true, dev.name, dev.id);
+          // eski agent (1.3.0+ o'zi yangilana oladi) — yangi versiyaga o'tkazamiz (cheklov bilan — sendUpdate'ga qarang)
+          sendUpdate(me);
+        };
+        if (!dev.approved) {
+          // kod to'g'ri, lekin egasi hali «Ha, meniki» demagan: buyruq ham, ma'lumot ham berilmaydi
+          ws.send(JSON.stringify({ type: "wait", text: "Telegram botda yoki saytda «Ha, meniki» ni bosing." }));
+          pendingConn.set(dev.id, () => void enter());
+          return;
         }
-        me = { ws, device: dev, info, since: Date.now(), alive: true };
-        conns.set(dev.id, me);
-        if (!known.some((k) => k.id === dev.id)) await refreshDevices();
-        await touchDevice(dev.id, info).catch(() => {});
-        ws.send(JSON.stringify({ type: "ready", name: dev.name }));
-        void emitEvent("result", "pc", "core", `💻 Kompyuter ulandi: ${dev.name}`, undefined, `int:pc:${dev.id}`, { status: "ok" });
-        onChange(true, dev.name);
-        // eski agent (1.3.0+ o'zi yangilana oladi) — yangi versiyaga o'tkazamiz (cheklov bilan — sendUpdate'ga qarang)
-        sendUpdate(me);
+        await enter();
         return;
+      }
+      if (m?.type === "info" && m.info && typeof m.info === "object") {
+        me.info = { ...me.info, ...m.info };
+        void touchDevice(me.device.id, me.info).catch(() => {});
+        return devicesChanged();
       }
       if (m?.type === "result" && typeof m.id === "string") {
         const w = waiting.get(m.id);
@@ -344,7 +379,10 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
         waiting.delete(m.id);
         clearTimeout(w.timer);
         if (m.ok) w.resolve(m.data);
-        else w.reject(new Error(String(m.error ?? "Kompyuterda xato").slice(0, 400)));
+        else {
+          const need = /^RUXSAT_(PAPKA|ILOVA)\|([\s\S]+)$/.exec(String(m.error ?? ""));
+          w.reject(need ? new NeedRule(me.device.id, need[1] as "PAPKA" | "ILOVA", need[2].slice(0, 300)) : new Error(String(m.error ?? "Kompyuterda xato").slice(0, 400)));
+        }
       }
     });
     ws.on("pong", () => me && (me.alive = true));
@@ -354,7 +392,8 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
         conns.delete(me.device.id);
         for (const [id, w] of waiting) if (w.dev === me.device.id) (clearTimeout(w.timer), w.reject(new Error(`«${me.device.name}» uzildi`)), waiting.delete(id));
         void touchDevice(me.device.id).catch(() => {});
-        onChange(false, me.device.name);
+        onChange(false, me.device.name, me.device.id);
+        devicesChanged();
       }
     });
     ws.on("error", () => {});
@@ -384,7 +423,7 @@ export function registerPcHub(onChange: (online: boolean, device: string) => voi
 /** Qurilma uzilganda (revoke) — faol ulanishni ham yopish */
 export function dropDevice(id: number) {
   conns.get(id)?.ws.close(4003, "revoked");
-  void refreshDevices();
+  void refreshDevices().then(devicesChanged);
 }
 /** Nom o'zgarganda faol ulanishdagi nomni ham yangilash */
 export async function renamedDevice(id: number, name: string) {

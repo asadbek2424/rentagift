@@ -3,7 +3,7 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { sql } from "../db.js";
 import { quietly } from "../chat/context.js";
 import { pcDevices, refreshDevices } from "../pc/hub.js";
-import { phoneDevices, phoneInfo } from "../phone/hub.js";
+import { phoneDevices } from "../phone/hub.js";
 import { budget } from "./control.js";
 import { inner } from "./inner.js";
 import { listApprovals } from "./approval.js";
@@ -26,10 +26,9 @@ const reply = (ctx: Context, html: string, kb?: InlineKeyboard) => quietly(() =>
 async function devices() {
   await refreshDevices();
   const ph = await phoneDevices().catch(() => []);
-  const bat = phoneInfo()?.battery;
   return [
-    ...pcDevices().map((d) => ({ key: `pc:rq:${d.id}`, icon: "💻", name: d.name, online: d.online, seen: d.last_seen, more: [d.info?.os, d.default ? "asosiy" : ""].filter(Boolean).join(", ") })),
-    ...ph.map((d) => ({ key: `ph:rq:${d.id}`, icon: "📱", name: d.name, online: d.online, seen: d.last_seen, more: d.online && bat != null ? `quvvat ${bat}%` : "" })),
+    ...pcDevices().map((d) => ({ rules: `dr:open:${d.id}`, key: `pc:rq:${d.id}`, icon: "💻", name: d.name, online: d.online, seen: d.last_seen, more: [d.info?.os, d.default ? "asosiy" : ""].filter(Boolean).join(", ") })),
+    ...ph.map((d) => ({ rules: "", key: `ph:rq:${d.id}`, icon: "📱", name: d.name, online: d.online, seen: d.last_seen, more: d.online && (d.info as any)?.battery != null ? `quvvat ${(d.info as any).battery}%` : "" })),
   ];
 }
 
@@ -56,7 +55,7 @@ export function registerMenu(bot: Bot, core: ReturnType<typeof createCore>) {
     const { PHONE_APK_URL } = await import("../phone/telegram.js");
     await reply(
       ctx,
-      `📱 <b>Android telefonni ulash</b>\n\n1) Telefonda yuklab oling: <a href="${PHONE_APK_URL}">ares.apk</a>\n2) O'rnating. «Noma'lum manba» desa, ruxsat bering\n3) Pastdagi tugma bilan kod oling va ilovaga kiriting`,
+      `📱 <b>Android telefonni ulash</b>\n\n1) Telefonda yuklab oling: <a href="${PHONE_APK_URL}">ares.apk</a>\n2) O'rnating. «Noma'lum manba» desa, ruxsat bering\n3) Pastdagi tugma bilan kod oling va ilovaga kiriting\n4) Shu yerda «Bu sizmisiz?» degan savol chiqadi, «Ha, meniki» ni bosing`,
       new InlineKeyboard().text("🔗 Kod olish", "ph:pair")
     );
   });
@@ -64,7 +63,10 @@ export function registerMenu(bot: Bot, core: ReturnType<typeof createCore>) {
   bot.command("qurilmalar", async (ctx) => {
     const l = await devices();
     const kb = new InlineKeyboard();
-    for (const d of l) kb.text(`⛔ Uzish: ${d.name}`, d.key).row();
+    for (const d of l) {
+      if (d.rules) kb.text(`⚙️ ${d.name}: papka va ilovalar`, d.rules).row();
+      kb.text(`⛔ Uzish: ${d.name}`, d.key).row();
+    }
     kb.text("🔗 Yangi qurilma ulash", "mn:add");
     await reply(ctx, l.length ? `📟 <b>Qurilmalar</b>\n\n${l.map((d) => `${d.online ? "🟢" : "⚪"} ${d.icon} <b>${esc(d.name)}</b>${d.more ? ` · ${esc(d.more)}` : ""}${d.online ? "" : ` · oxirgi marta ${ago(d.seen)}`}`).join("\n")}` : "📟 Hali qurilma ulanmagan.", kb);
   });

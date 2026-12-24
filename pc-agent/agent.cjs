@@ -198,11 +198,13 @@ function sysInfo() {
     ...(laptop === null ? {} : { laptop }),
   };
 }
+let liveWs = null;
 let laptop = null; // noutbukmi (batareyasi bor) — miyadagi shakli uchun
 async function detectLaptop() {
   if (!WIN) return;
   try {
     laptop = (await psRun("@(Get-CimInstance Win32_Battery).Count", {}, 20_000)).trim() !== "0";
+    if (online && liveWs) liveWs.send(JSON.stringify({ type: "info", info: { laptop } }));
   } catch {}
 }
 
@@ -1400,7 +1402,7 @@ async function checkFolder(abs) {
 }
 const BASE_APPS = new Set(["winword", "powerpnt", "excel", "outlook", "chrome", "msedge", "firefox", "notepad", "calc", "calculatorapp", "applicationframehost", "mspaint", "explorer", "code", "telegram", "tg://", "ms-settings:", "systemsettings", "taskmgr", "searchhost", "startmenuexperiencehost", "shellexperiencehost"]);
 // Hech qachon: buyruq oynalari (ixtiyoriy kod), registr, parol va bank dasturlari
-const NEVER_APP = /^(cmd|powershell|pwsh|powershell_ise|windowsterminal|wt|conhost|openconsole|regedit|mmc|consent|credentialuibroker|logonui)$|keepass|1password|bitwarden|lastpass|dashlane|nordpass|authenticator|\bbank|payme|\bclick\b|uzum bank|wallet/i;
+const NEVER_APP = /^(cmd|powershell|pwsh|powershell_ise|windowsterminal|wt|conhost|openconsole|regedit|mmc|consent|credentialuibroker|logonui)$|power\s?shell|pwsh|command prompt|командная строка|buyruq(lar)? satri|\bterminal\b|терминал|git (bash|cmd)|\bwsl\b|ubuntu|debian|\bputty\b|registry editor|редактор реестра|native tools|keepass|1password|bitwarden|lastpass|dashlane|nordpass|authenticator|\bbank|payme|\bclick\b|uzum bank|wallet/i;
 function checkApp(name) {
   const n = String(name || "").toLowerCase().replace(/\.exe$/, "");
   if (NEVER_APP.test(n)) throw new Error(`«${name}» ga ARES tegmaydi (buyruq oynasi, parol yoki bank dasturi)`);
@@ -2286,6 +2288,7 @@ function connect() {
     if (m.type === "ready") {
       ready = true;
       online = true;
+      liveWs = ws;
       backoff = 2000;
       clearCodeTries(); // yangi kod barqaror ishladi — qulash hisoblagichini tozalaymiz
       log(`✓ ARES'ga ulandi${m.name ? ` — bu kompyuter: «${m.name}»` : ""} (${conf.server}). Buyruqlarni kutyapman… (chiqish: oynani yoping)`);

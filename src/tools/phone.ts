@@ -11,7 +11,8 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { untrusted } from "../security.js";
 import { resolveDeliverable } from "./files.js";
-import { offerPhoneFile, phoneCommand, phoneInfo, phoneOnline, recentNotifications, savePhoneFile } from "../phone/hub.js";
+import { phoneFromText, recentNotifications, savePhoneFile } from "../phone/hub.js";
+import * as hub from "../phone/hub.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
 const fail = (e: any) => ({ content: [{ type: "text" as const, text: `Xato: ${e?.message ?? e}` }], isError: true });
@@ -19,15 +20,28 @@ type Screen = { app?: string; pkg?: string; text: string; confirm?: string };
 const screen = (s: Screen, head = "") =>
   ok(`${head}${s.confirm ? `${s.confirm}\n` : ""}Ilova: ${s.app ?? "?"} (${s.pkg ?? "?"})\n` + untrusted("telefon ekrani", s.text || "(bo'sh)") + "\n[N] — bosish/yozish uchun ref raqami");
 
-export function createPhoneServer(workspace: string) {
+export function createPhoneServer(workspace: string, ownerText = "") {
+  // Qaysi telefon: egasi gapida nomini aytgan bo'lsa — o'sha; aks holda hub tanlaydi (yagona yoki oxirgi ishlatilgan)
+  let device: string | number | null = phoneFromText(ownerText)?.id ?? null;
+  const phoneCommand = <T = any>(action: string, args: Record<string, unknown> = {}, ms = 30_000) => hub.phoneCommand<T>(action, args, ms, device);
+  const phoneOnline = () => hub.phoneOnline(device);
+  const phoneInfo = () => hub.phoneInfo(device);
+  const offerPhoneFile = (file: string, name?: string) => hub.offerPhoneFile(file, name, device);
   const server = createSdkMcpServer({
     name: "phone",
     version: "1.0.0",
     tools: [
+      tool("phone_use", "Bir nechta telefon bo'lsa: keyingi phone_* amallar qaysi telefonda bajarilishini tanlash (nomi bo'yicha).", { name: z.string().min(1).max(60) }, async ({ name }) => {
+        const d = (await hub.phoneDevices()).find((x) => x.name.toLowerCase() === name.toLowerCase()) ?? phoneFromText(name);
+        if (!d) return fail(`«${name}» yo'q. Bor: ${(await hub.phoneDevices()).map((x) => x.name).join(", ") || "ulanmagan"}`);
+        device = d.id;
+        return ok(`Tanlandi: ${d.name}`);
+      }),
       tool("phone_status", "Telefon holati: ulanganmi, batareya, internet, ilova versiyasi, qaysi ruxsatlar yoqilgan.", {}, async () => {
-        if (!phoneOnline()) return ok("Telefon ulanmagan (ARES ilovasi o'chiq, internet yo'q yoki hali ulanmagan — Telegram'da /telefon).");
+        
         try {
-          return ok({ ...phoneInfo(), now: await phoneCommand("info", {}, 10_000) });
+          const now = await phoneCommand("info", {}, 10_000);
+          return ok({ ...phoneInfo(), now, telefonlar: (await hub.phoneDevices()).map((d) => `${d.name}${d.online ? "" : " (o'chiq)"}`) });
         } catch (e) {
           return fail(e);
         }
@@ -166,7 +180,6 @@ export function createPhoneServer(workspace: string) {
         async ({ path: p }) => {
           const f = resolveDeliverable(workspace, p);
           if (typeof f === "string") return fail(f);
-          if (!phoneOnline()) return fail("Telefon ulanmagan");
           if (!fs.existsSync(f.abs)) return fail("Fayl topilmadi");
           offerPhoneFile(f.abs, f.name);
           return ok(`📱 Telefonga yuborildi: ${f.name}`);

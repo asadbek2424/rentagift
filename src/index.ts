@@ -28,6 +28,8 @@ import { createCore, planText, type CoreSink } from "./core.js";
 import { migrateWorkflows, registerWorkflowApi, startWorkflows } from "./workflows/engine.js";
 import { migrateChat, registerChat, setBotOut, shareRun } from "./chat/chat.js";
 import { registerMenu } from "./life/menu.js";
+import { announce, cameOnline, migrateDevices, registerDevices } from "./devices/index.js";
+import { migrateDeviceLog } from "./devices/log.js";
 import { isStop, stopEverything } from "./life/stop.js";
 import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
@@ -119,6 +121,8 @@ await migratePhone();
 await migrateNeural();
 await migrateTools();
 await migrateChat();
+await migrateDeviceLog();
+await migrateDevices();
 await migrateMemoryEngine();
 await migrateAudit();
 await migrateMind();
@@ -240,7 +244,8 @@ startStickers();
 registerPcOwner(bot); // /kompyuter, /ochish, /ekran — Windows kompyuterdagi ARES Agent
 startPc(bot);
 registerPhoneOwner(bot); // /telefon — Android ilova: ulash, holat
-startPhone(core, bot, OWNER_ID);
+startPhone(core, bot, OWNER_ID, (id, name, ip) => void announce("phone", id, name, ip), (id, name) => void cameOnline("phone", id, name));
+registerDevices(bot, OWNER_ID, (t) => enqueue(OWNER_ID, t), (via) => void stopEverything(core, via)); // ulash, tasdiq, navbat, qoidalar
 
 registerMenu(bot, core); // /ulash /qurilmalar /holat /vazifalar /xotira /tarix
 

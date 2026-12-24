@@ -69,23 +69,6 @@ export function makeNotifier(bot: Bot) {
     }
   };
 }
-/** Yangi kompyuter ulanganda — darhol nom berish */
-export function makePairedNotifier(bot: Bot) {
-  return (id: number, host: string) => {
-    const html = `🆕 Yangi kompyuter ulandi: <b>${esc(host)}</b>\nUnga nom bering — keyin «Noutbukda word och» deb buyruq berasiz:`;
-    void postToRoom("pc", html, nameKb(id)).then((ok) =>
-      ok ? undefined : bot.api.sendMessage(OWNER_ID, html, { parse_mode: "HTML", reply_markup: nameKb(id) }).catch(() => {})
-    );
-  };
-}
-const nameKb = (id: number) =>
-  new InlineKeyboard()
-    .text("🏠 Uy", `pc:qn:${id}:Uy`)
-    .text("💻 Noutbuk", `pc:qn:${id}:Noutbuk`)
-    .row()
-    .text("🏢 Ish", `pc:qn:${id}:Ish`)
-    .text("✏️ Boshqa nom", `pc:nm:${id}`);
-
 function menuKb() {
   const kb = new InlineKeyboard();
   if (pcOnline()) kb.text("📸 Ekran", "pc:shot").text("📂 Ish stoli", "pc:ls").row();
@@ -433,9 +416,9 @@ export function registerPcOwner(bot: Bot) {
       `🔗 <b>Yangi kompyuter ulash</b> (Windows)\n\n` +
         `1) Kompyuterda yuklab oling: <a href="${AGENT_URL}">ares-agent.exe</a>\n` +
         `2) Ishga tushiring. Windows «himoya qildi» desa: <b>Подробнее / More info → Выполнить / Run anyway</b>\n` +
-        `3) So'raganda shu kalitni qo'ying:\n\n<code>${key}</code>\n\n` +
+        `3) So'raganda shu kalitni qo'ying:\n\n<code>${key}</code>\n\n4) Shu yerda «Bu sizmisiz?» degan savol chiqadi, «Ha, meniki» ni bosing\n\n` +
         `⏳ Kalit 5 daqiqa amal qiladi va bir marta ishlaydi. Hech kimga bermang.\n` +
-        `Ikkinchi kompyuter (masalan noutbuk) uchun — o'sha kompyuterda yana shu tugmani bosib, yangi kalit oling. Ikkalasi ham ulanib turadi.`,
+        `Kalitni o'qib yozish qiyin bo'lsa, botni kompyuterda ham oching va nusxalang.`,
       { parse_mode: "HTML", link_preview_options: { is_disabled: true } }
     );
   });
