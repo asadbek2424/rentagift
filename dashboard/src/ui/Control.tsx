@@ -96,6 +96,10 @@ export function ControlBar({ children }: { children?: React.ReactNode }) {
         <Icon path={IC.brain} size={18} />
         Ong
       </button>
+      <button className="tab" onClick={() => location.assign("/miya/index.html")} title="3D miya: ARES xotirasi va jonli oqim">
+        <Icon path={IC.brain} size={18} />
+        Miya
+      </button>
       <button className={`tab ${drawer === "security" ? "active" : ""}`} onClick={() => open("security")} title="Security Core: kalitlar holati, muhim amallar jurnali">
         <Icon path={IC.shield} size={18} />
         Xavfsizlik

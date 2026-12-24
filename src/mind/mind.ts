@@ -11,7 +11,7 @@ import { InlineKeyboard, type Bot } from "grammy";
 import { sql, kvGet, kvSet } from "../db.js";
 import { askMind } from "../jarvis/brain.js";
 import { api, HttpError } from "../server.js";
-import { emitEvent } from "../events.js";
+import { emitEvent, emitScene } from "../events.js";
 import { observeMemory, pulse } from "../neural/graph.js";
 import { healthAll } from "../neural/health.js";
 import { audit } from "../security/audit.js";
@@ -159,6 +159,7 @@ export async function think(trigger: "morning" | "evening" | "manual"): Promise<
   const used = await runsToday();
   if (used >= MAX_PER_DAY()) return { skipped: `Bugungi chegara (${MAX_PER_DAY()} marta) tugagan` };
   thinking = true;
+  emitScene("ai_thinking", "core", { active: true });
   pulse(["core"], "think");
   void emitEvent("process", "core", "core", "🧠 ARES ONG: kunni tahlil qilyapti");
   try {
@@ -194,6 +195,7 @@ export async function think(trigger: "morning" | "evening" | "manual"): Promise<
     return { id: j.id };
   } finally {
     thinking = false;
+    emitScene("ai_thinking", "core", { active: false });
   }
 }
 

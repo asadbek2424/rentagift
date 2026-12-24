@@ -271,7 +271,7 @@ export function startServer() {
           recordFail(ip);
           return send(res, 401, loginPage("Havola eskirgan yoki allaqachon ishlatilgan."), "text/html; charset=utf-8");
         }
-        return send(res, 302, "", "text/plain", { location: "/", "set-cookie": sessionCookie(session) });
+        return send(res, 302, "", "text/plain", { location: url.searchParams.get("to") === "miya" ? "/miya/index.html" : "/", "set-cookie": sessionCookie(session) });
       }
 
       for (const r of externalRoutes) {
@@ -310,6 +310,8 @@ export function startServer() {
         }
         return send(res, 404, JSON.stringify({ error: "not found" }));
       }
+
+      if (p === "/miya" || p === "/miya/") return send(res, 302, "", "text/plain", { location: "/miya/index.html" });
 
       const pg = pages.get(`${req.method} ${p}`);
       if (pg) {
@@ -378,6 +380,12 @@ export function startServer() {
   // TIRIK TARMOQ: graf o'sishi (yangi tugun/bog'lanish), impulslar, o'chgan tugunlar
   bus.on("graph", (ev: unknown) => {
     const msg = JSON.stringify({ type: "graph", graph: ev });
+    for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
+
+  // MIYA: ARES hozir o'qigan xotira yozuvlari (faqat id)
+  bus.on("miya", (ev: unknown) => {
+    const msg = JSON.stringify({ type: "miya", miya: ev });
     for (const c of wss.clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
   });
 

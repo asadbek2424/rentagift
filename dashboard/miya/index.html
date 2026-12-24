@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ARES miyasi</title>
+<style>
+:root{color-scheme:dark;--bg:#01040c;--ink:#eef6ff;--dim:#9db4d3;--line:rgba(150,190,255,.28);--glass:rgba(4,12,30,.72)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Manrope,"Segoe UI",system-ui,sans-serif;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--glass);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px}
+button:hover{border-color:#cfe2ff}button[aria-pressed=true]{background:#dbeaff;color:#04102a}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+canvas:active{cursor:grabbing}
+.ui{position:fixed;z-index:3}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#load{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px;z-index:5;transition:opacity .6s;pointer-events:none}
+#load.off{opacity:0}
+</style>
+<div id="load">Miya yuklanmoqda…</div>
+<canvas id="c" aria-label="Aylantirish va yaqinlashtirish mumkin bo‘lgan 3D miya va yurak"></canvas>
+<style>
+#tags{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+#tags svg{position:absolute;inset:0;width:100%;height:100%}
+#tags line{stroke:#dcebff;stroke-width:1}#tags circle{fill:none;stroke:#fff;stroke-width:1.2}
+#tags div{position:absolute;left:0;top:0;width:190px;font-weight:700;font-size:13px;text-shadow:0 1px 6px #000,0 0 2px #000}
+#tags div.l{text-align:right}
+#tags span{display:inline-block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;background:var(--glass);border:1px solid var(--line);border-radius:4px;padding:0 6px;margin-top:3px;text-shadow:none}
+</style>
+<div id="tags" aria-hidden="true"><svg></svg></div>
+<style>
+#side{left:24px;top:20px;width:216px;pointer-events:none}
+#side h1{font-size:20px;line-height:1.2;margin:0 0 10px;font-weight:700}
+#regs{pointer-events:auto;margin:0 -10px}
+#regs button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px;background:none;border:0;font-weight:600;text-align:left}
+#regs button:hover{background:var(--glass)}#regs button[aria-pressed=true]{background:#dbeaff}
+#regs i{width:9px;height:9px;border-radius:2px;background:var(--k)}
+#regs b{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}
+#note{color:var(--dim);font-size:13px;margin:10px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+#acts{right:24px;top:20px;display:flex;gap:8px}
+#zoom{right:24px;top:100px;display:grid;gap:8px}
+#zoom button{width:44px;padding:0;font-size:22px;line-height:1}
+#ask{right:24px;bottom:24px;width:min(360px,calc(100vw - 32px));display:flex;gap:8px}
+#ask input{flex:1;background:var(--glass);border:1px solid var(--line);border-radius:10px;min-height:46px;padding:0 14px;font-size:16px}
+#ask input::placeholder{color:var(--dim)}
+#stat{left:24px;bottom:34px;display:flex;align-items:center;gap:9px;font-weight:600}
+#stat i{width:10px;height:10px;border-radius:50%;background:#8fc2ff}
+#stat[data-s=error] i{background:#ff5b5b}#stat[data-s=thinking] i{background:#fff}
+#card{right:24px;bottom:84px;width:min(360px,calc(100vw - 32px));max-height:42vh;overflow:auto;background:rgba(4,12,30,.92);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+#card[hidden]{display:none}
+#card h2{font-size:16px;margin:0 40px 6px 0;line-height:1.3}#card p{margin:0 0 8px;color:#cfdef2}
+#card ul{list-style:none;margin:0;padding:0}#card li button{width:100%;text-align:left;padding:8px 0;background:none;border:0;border-top:1px solid var(--line);border-radius:0}
+#card small{display:block;color:var(--dim);font-size:13px}
+#x{position:absolute;right:4px;top:4px;width:44px;padding:0;border:0;background:none;font-size:20px}
+#side h1 a{pointer-events:auto;color:inherit;text-decoration:none;display:inline-block;padding:0 8px 0 0}
+#thought{pointer-events:auto;display:block;width:100%;margin-top:10px;padding:8px 10px;min-height:44px;text-align:left;font-size:13px;line-height:1.4}
+#thought[hidden]{display:none}#thought::before{content:"O‘y  ";font-weight:700;color:#cfe2ff}
+#feed{left:24px;bottom:66px;width:min(300px,calc(100vw - 32px));margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px;pointer-events:none;font-size:13px}
+#feed li{display:flex;gap:8px;overflow:hidden;white-space:nowrap;color:#cfdef2;text-shadow:0 1px 6px #000,0 0 2px #000;animation:in .35s ease-out;transition:opacity 1s}
+#feed li.off{opacity:0}#feed b{flex:none;color:#fff;font-weight:700}#feed span{overflow:hidden;text-overflow:ellipsis}#feed li.bad b{color:#ff9a9a}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+#gate{inset:0;display:grid;place-content:center;gap:14px;text-align:center;padding:24px;background:rgba(1,4,12,.86);z-index:6}#gate[hidden]{display:none}
+#gate a{color:#04102a;background:#dbeaff;border-radius:10px;padding:12px 18px;font-weight:700;text-decoration:none}
+@media(max-width:760px){
+ #note:has(+#thought:not([hidden])){display:none}
+ #card:not([hidden])~#feed,body:has(#card:not([hidden])) #stat{display:none}
+ #thought{margin:8px 16px 0;width:calc(100% - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:44px}
+ #feed{left:16px;bottom:106px;width:calc(100vw - 96px)}
+ #side{left:0;right:0;top:12px;width:auto}#side h1{margin:0 16px;line-height:44px;font-size:18px}
+ #regs{display:flex;gap:8px;overflow-x:auto;margin:8px 0 0;padding:0 16px;scrollbar-width:none}
+ #regs button{flex:none;width:auto;min-height:44px;background:var(--glass);border:1px solid var(--line);padding:0 12px;gap:8px;font-size:14px}
+ #note{border:0;margin:6px 16px 0;padding:0}
+ #acts{right:12px;top:12px;gap:6px}#acts button{padding:0 10px;font-size:14px}
+ #zoom{right:12px;top:auto;bottom:132px}
+ #ask{right:16px;bottom:16px}#card{right:16px;bottom:74px}#stat{left:16px;bottom:74px;font-size:14px}
+ #tags div{width:118px}
+}
+</style>
+<div class="ui" id="side"><h1><a href="/" aria-label="ARES bosh sahifasiga">‹</a> ARES miyasi</h1><div id="regs"></div><p id="note">Katta nuqta bitta xotira.</p><button id="thought" hidden></button></div>
+<div class="ui" id="acts"><button id="film">Kino</button><button id="split" aria-pressed="false">Ajratish</button><button id="color">Rang</button></div>
+<div class="ui" id="zoom"><button id="zin" aria-label="Yaqinlashtirish">+</button><button id="zout" aria-label="Uzoqlashtirish">−</button><button id="home" aria-label="Boshlang‘ich ko‘rinish">⌂</button></div>
+<div class="ui" id="stat" data-s="idle" role="status"><i></i><span>Kutmoqda</span></div>
+<div class="ui" id="card" hidden><button id="x" aria-label="Yopish">×</button><div id="cardb"></div></div>
+<ol class="ui" id="feed" aria-label="Jonli oqim"></ol>
+<div class="ui" id="gate" hidden><p></p><a href="/">ARES’ga kirish</a></div>
+<form class="ui" id="ask"><input id="q" aria-label="Miyadan so‘rang" placeholder="Miyadan so‘rang" autocomplete="off"><button>So‘rash</button></form>
+
+<script src="/miya/models.js?v=1"></script>
+<script src="/miya/guard.js?v=1"></script>
+<script type="module" src="../src/miya/brain.js"></script>
+</body></html>

@@ -29,6 +29,7 @@ import { migrateChat, registerChat } from "./chat/chat.js";
 import { migrateMemoryEngine } from "./memory/engine.js";
 import { registerMemoryApi } from "./memory/api.js";
 import { audit, migrateAudit, registerSecurityApi } from "./security/audit.js";
+import { registerMiyaApi } from "./mind/miya.js";
 import { migrateMind, registerMindApi, startMind } from "./mind/mind.js";
 import { migrateSocial, registerSocial } from "./tools/social.js";
 import { startOpsMonitor } from "./tools/ops.js";
@@ -139,6 +140,7 @@ startHealth(bot);
 startOpsMonitor(bot, OWNER_ID); // Monitor/Ops AI: xizmat ishdan chiqsa, xatolar ko'paysa, xarajat oshsa — ogohlantirish
 registerSecurityApi(); // SECURITY CORE: kalitlar holati, amallar jurnali
 registerLegalPages(); // /privacy va /terms — Google OAuth uchun ochiq sahifalar
+registerMiyaApi(); // 3D MIYA: /miya/index.html
 registerMindApi(); // ARES ONG: kundalik, maqsadlar, reja
 // ARES ONG: kuniga belgilangan vaqtda o'zi fikrlaydi; rejaga BITTA ruxsat — Core butun rejani qayta so'ramasdan bajaradi
 startMind({
@@ -300,6 +302,13 @@ bot.command("dashboard", async (ctx) => {
     { parse_mode: "HTML", reply_markup: new InlineKeyboard().url("🚀 Dashboard'ni ochish", url) }
   );
 
+});
+
+bot.command("miya", async (ctx) => {
+  if (ctx.chat.type !== "private") return;
+  const url = dashboardUrl(await createLoginLink());
+  if (!url) return ctx.reply("Railway'da PUBLIC_URL o'rnatilmagan.");
+  await quietly(() => ctx.reply("🧠 ARES miyasi: xotira, o'ylar va jonli oqim.\n\nHavola bir marta ishlaydi, keyin brauzer 30 kun eslab qoladi.", { reply_markup: new InlineKeyboard().url("🧠 Miyani ochish", `${url}&to=miya`) }));
 });
 
 bot.command("new", async (ctx) => {
@@ -612,6 +621,7 @@ await bot.api.setMyCommands([
   { command: "memory", description: "Umumiy xotira" },
   { command: "new", description: "Shu chatda yangi suhbat" },
   { command: "stop", description: "⏹ Hamma ishni to'xtatish" },
+  { command: "miya", description: "🧠 ARES miyasi: jonli 3D xotira" },
   { command: "model", description: "🧠 Model va rejimni tanlash" },
   { command: "telegram", description: "📲 Boshqa Telegram akkauntni ulash (o'qish)" },
   { command: "token", description: "🔑 Claude tokenini almashtirish" },
