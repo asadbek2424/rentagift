@@ -14,6 +14,21 @@ def _b(q):
 F={}
 for k in('salom','hey','privet','xato'):
     F[k]=np.concatenate([bank(tr[k][0],2 if k!='xato' else 1),bank([x[0] for x in mo[k]],6 if k!='xato' else 4)]);print(k,F[k].shape,int(time.time()-t0),flush=True)
+# Yonmasligi kerak bo'lgan iboralar OQIM sifatida: model gapning yarmini eshitib qaror qilmasin («salom a…»)
+def _s(a):
+    import umumiy as u
+    _b((np.zeros(4000,np.int16),0)) if getattr(u,'_pid',0)!=os.getpid() else None
+    x=u.wrap(a,None if u.R.random()<.2 else u.R.uniform(3,25));return u.emb(x).astype(np.float32)
+def streams(X):
+    with Pool(4) as p:L=p.map(_s,X,chunksize=64)
+    E=np.concatenate(L);i=[];o=0
+    for l in L:i.append(np.arange(o,o+len(l)-15));o+=len(l)
+    return torch.tensor(E),torch.tensor(np.concatenate(i))
+def cutx(a): # iboraning oxirgi so'zi aytib bo'linmagan holati
+    n=int(SR*np.random.uniform(.28,.5));return a[:max(4000,len(a)-n)]
+NX={k:streams([x for x in tr[k][0]]+[x[0] for x in mo[k]]) for k in('xato','salom','hey','privet')}
+CX={k:streams([cutx(x) for x in tr[k][0][::2]]+[cutx(x[0]) for x in mo[k]]) for k in('salom','hey','privet')}
+print('oqimlar',{k:len(v[1]) for k,v in NX.items()},int(time.time()-t0),flush=True)
 E1=stream(ntr);E1b=stream(fix(mix(ntr[:SR*3600*2],8)));E2=stream(nte);print('nutq',E1.shape,E2.shape,int(time.time()-t0),flush=True)
 class Head(nn.Module):
     def __init__(s):
@@ -26,18 +41,24 @@ class Exp(nn.Module):
 A=torch.tensor(np.concatenate([E1,E1b]));ix=torch.arange(16)
 def train(k):
     P=torch.tensor(F[k]);O=torch.tensor(np.concatenate([F[q] for q in F if q!=k]+[F['xato']]*2))
-    m=Head();o=torch.optim.AdamW(m.parameters(),1e-3,weight_decay=2e-2);T=9000;sch=torch.optim.lr_scheduler.OneCycleLR(o,2e-3,total_steps=T);hard=None
+    neg=[NX['xato'],NX['xato'],CX[k]]+[NX[q] for q in('salom','hey','privet') if q!=k]+[CX[q] for q in('salom','hey','privet') if q!=k]
+    B=torch.cat([e for e,_ in neg]);bi=[];of=0
+    for e,i in neg:bi.append(i+of);of+=len(e)
+    bi=torch.cat(bi);bh=None
+    m=Head();o=torch.optim.AdamW(m.parameters(),1e-3,weight_decay=2e-2);T=14000;sch=torch.optim.lr_scheduler.OneCycleLR(o,2e-3,total_steps=T);hard=None
     for s in range(T):
-        if s in(2500,5500):
+        if s in(2500,5500,8500,11500):
             m.eval()
             with torch.no_grad():sc=torch.cat([m(A[torch.arange(i,min(i+4096,len(A)-16))[:,None]+ix])[:,0] for i in range(0,len(A)-16,4096)])
-            hard=sc.topk(6000).indices;m.train()
+            hard=sc.topk(6000).indices
+            with torch.no_grad():sb=torch.cat([m(B[bi[i:i+8192][:,None]+ix])[:,0] for i in range(0,len(bi),8192)])
+            bh=bi[sb.topk(20000).indices];m.train()
         p=P[torch.randint(len(P),(256,))]+torch.randn(256,16,96)*.6
-        L=[p,A[torch.randint(len(A)-16,(512,))[:,None]+ix],O[torch.randint(len(O),(640,))]]
-        if hard is not None:L.append(A[hard[torch.randint(len(hard),(192,))][:,None]+ix])
+        L=[p,A[torch.randint(len(A)-16,(512,))[:,None]+ix],O[torch.randint(len(O),(256,))],B[bi[torch.randint(len(bi),(512,))][:,None]+ix]]
+        if hard is not None:L+=[A[hard[torch.randint(len(hard),(192,))][:,None]+ix],B[bh[torch.randint(len(bh),(384,))][:,None]+ix]]
         x=torch.cat(L);y=torch.zeros(len(x));y[:256]=.98;w=torch.ones(len(x));w[256:]=1+1.5*s/T
         l=(nn.functional.binary_cross_entropy_with_logits(m(x)[:,0],y,reduction='none')*w).mean();o.zero_grad();l.backward();o.step();sch.step()
-    return m.eval(),hard,O
+    return m.eval(),hard,B,bh
 def feat(m,E):
     E=torch.tensor(E)
     with torch.no_grad():return torch.cat([m.both(E[torch.arange(i,min(i+8192,len(E)-15))[:,None]+ix]) for i in range(0,len(E)-15,8192)]).numpy()
@@ -51,11 +72,11 @@ def adapt(w,b,P,N,it=400,lr=.05,lam=.02):
 os.makedirs('out',exist_ok=True)
 TS={(k,c):[emb(wrap(x[0],s)) for x in te[k]] for k in te for c,s in conds.items()};print('sinov tayyor',int(time.time()-t0),flush=True)
 for k in('salom','hey','privet'):
-    m,hard,O=train(k);torch.onnx.export(Exp(m),torch.zeros(1,16,96),f'out/{k}_ares.onnx',input_names=['x'],output_names=['y'],opset_version=13,dynamo=False)
+    m,hard,B,bh=train(k);torch.onnx.export(Exp(m),torch.zeros(1,16,96),f'out/{k}_ares.onnx',input_names=['x'],output_names=['y'],opset_version=13,dynamo=False)
     w=m.b.weight.detach().numpy()[0].astype(np.float64);b=float(m.b.bias)
     # telefonga beriladigan qiyin «yonmasin» namunalari (64 son)
     with torch.no_grad():
-        n1=m.both(A[hard[:1500][:,None]+ix]).numpy();q=m.both(O[torch.randperm(len(O))[:12000]]).numpy();q=q[np.argsort(-q[:,0])[:1800]];r=m.both(A[torch.randint(len(A)-16,(700,))[:,None]+ix]).numpy()
+        n1=m.both(A[hard[:1500][:,None]+ix]).numpy();q=m.both(B[bh[torch.randperm(len(bh))[:9000]][:,None]+ix]).numpy();q=q[np.argsort(-q[:,0])[:1800]];r=m.both(A[torch.randint(len(A)-16,(700,))[:,None]+ix]).numpy()
     N=np.concatenate([n1,q,r])[:,1:].astype(np.float32);N.tofile(f'out/{k}_neg.bin')
     np.concatenate([w,[b]]).astype(np.float32).tofile(f'out/{k}_w.bin')
     fs=feat(m,E2);G={c:[feat(m,e) for e in TS[k,c]] for c in conds};X=[feat(m,e) for e in TS['xato','toza']];X2=[feat(m,e) for e in TS['xato','10dB']]

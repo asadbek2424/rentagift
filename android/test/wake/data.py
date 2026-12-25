@@ -49,6 +49,8 @@ T={'salom':{'ru':['салом арес','салом, арес'],'kk':['сало�
 XS=['салом азиз','салом ака','салом алейкум','салом арслон','салом алишер','салом анвар','адрес','привет андрей','салом яхшимисиз','это интересно','арес','салом','эй азиз','привет','салом олим','аресту','салом дустим','хей ака','салом акмал','тамом болди']
 XT=['salom aziz','salom aka','salom aleykum','salom arslon','salom alişer','salom anvar','adres','privet andrey','salom yaxşimisiz','bu interesan','ares','salom','ey aziz','privet','salom olim','arest','salom do‘stim','hey aka','salom akmal','tamom boldi']
 T['xato']={'ru':XS,'kk':XS,'tr':XT}
+YANGI=['салом бобур','салом жасур','салом нодира','салом ота','салом хаммага'] # o'rgatishda umuman yo'q: faqat sinovda
+YANGT=['salom bobur','salom jasur','salom nodira','salom ota','salom hammaga']
 ORGAT={'ru_RU-denis-medium#0','ru_RU-ruslan-medium#0','kk_KZ-issai-high#0','kk_KZ-issai-high#1','kk_KZ-issai-high#2'}
 Z={};Q={}
 def add(k,a,who,tx):(Q if who in ORGAT else Z).setdefault(k,[]).append((trim(a),who,tx))
@@ -57,7 +59,7 @@ def jobt(f):
     for sid in range(n):
         who=f'{b[:-5]}#{sid}';m=who in ORGAT
         for k in T:
-            for tx in T[k][lg]:
+            for tx in T[k][lg]+((YANGT if lg=='tr' else YANGI) if k=='xato' and not m else []):
                 for j in range((40 if k!='xato' else 8) if m else (14 if k!='xato' else 3)):
                     a=np.concatenate([c.audio_int16_array for c in vv.synthesize(tx,SynthesisConfig(speaker_id=sid if n>1 else None,length_scale=R.uniform(.8,1.3),noise_scale=R.uniform(.45,.85),noise_w_scale=R.uniform(.6,1.)))])
                     a=to16(a,vv.config.sample_rate)
@@ -72,7 +74,7 @@ import torch
 from transformers import VitsModel,AutoTokenizer
 mid='facebook/mms-tts-uzb-script_cyrillic';M=VitsModel.from_pretrained(mid);K=AutoTokenizer.from_pretrained(mid)
 for k in T:
-    for tx in T[k]['kk']:
+    for tx in T[k]['kk']+(YANGI if k=='xato' else []):
         for j in range(42 if k!='xato' else 6):
             torch.manual_seed(j*7+1);M.speaking_rate=R.uniform(.8,1.2)
             with torch.no_grad():w=M(**K(tx,return_tensors='pt')).waveform[0].numpy()
