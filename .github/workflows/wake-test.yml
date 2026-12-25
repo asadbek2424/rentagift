@@ -1,4 +1,4 @@
-# «Salom ARES», «Hey ARES» … tanilishini sun'iy ovozlarda o'lchash (faqat claude/** branch'larda)
+# Uyg'otish iborasi: sherpa-onnx va openWakeWord'ni o'zbekcha talaffuzda solishtirish (faqat claude/** branch'larda)
 name: Uyg'otish so'zi sinovi
 on:
   push:
@@ -7,17 +7,26 @@ on:
 jobs:
   olchov:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
-      - run: |
-          sudo apt-get install -y -q ffmpeg >/dev/null
-          pip install -q vosk piper-tts
-          curl -sSfLo m.zip https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip && unzip -q m.zip && mv vosk-model-small-ru-0.22 model
-          mkdir voices; B=https://huggingface.co/rhasspy/piper-voices/resolve/main
-          for v in ru/ru_RU/denis/medium ru/ru_RU/dmitri/medium ru/ru_RU/irina/medium ru/ru_RU/ruslan/medium kk/kk_KZ/issai/high tr/tr_TR/dfki/medium tr/tr_TR/fahrettin/medium; do
-            IFS=/ read a b c d <<< "$v"; for e in onnx onnx.json; do curl -sSfLo "voices/$b-$c-$d.$e" "$B/$v/$b-$c-$d.$e" || echo "yo'q $v"; done; done
-          ls voices
-          python android/test/wake/olchov.py
+      - name: Modellar va ovozlar
+        run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q piper-tts sherpa-onnx sentencepiece onnxruntime onnx soundfile scipy numpy transformers
+          H=https://huggingface.co; G=https://github.com
+          mkdir -p voices sv; B=$H/rhasspy/piper-voices/resolve/main
+          for v in en/en_US/libritts/high ru/ru_RU/denis/medium ru/ru_RU/dmitri/medium ru/ru_RU/irina/medium ru/ru_RU/ruslan/medium kk/kk_KZ/issai/high tr/tr_TR/dfki/medium tr/tr_TR/fettah/medium; do
+            IFS=/ read a b c d <<< "$v"; for e in onnx onnx.json; do curl -sSfLo "voices/$b-$c-$d.$e" "$B/$v/$b-$c-$d.$e" || echo "YOQ $v"; done; done
+          for f in melspectrogram embedding_model; do curl -sSfLO $G/dscripka/openWakeWord/releases/download/v0.5.1/$f.onnx || echo "YOQ $f"; done
+          curl -sSfL $G/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 | tar xj || echo "YOQ kws"
+          for f in wespeaker_en_voxceleb_CAM++ wespeaker_en_voxceleb_resnet34_LM 3dspeaker_speech_campplus_sv_en_voxceleb_16k nemo_en_titanet_small; do curl -sSfLo "sv/$f.onnx" "$G/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$f.onnx" || { echo "YOQ $f"; unlink "sv/$f.onnx" || true; }; done
+          for s in train test; do curl -sSfLo $s.tar.gz $H/datasets/google/fleurs/resolve/main/data/uz_uz/audio/$s.tar.gz || echo "YOQ fleurs $s"; done
+          ls -la voices sv *.onnx *.gz | awk '{print $5,$9}'
+      - run: python -u android/test/wake/data.py
+      - run: python -u android/test/wake/solishtir.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: wake, path: out/ }
