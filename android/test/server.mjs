@@ -1,13 +1,17 @@
 // Emulyator sinovi: src/phone/hub.ts bilan bir xil protokolda gapiradigan kichik server va ssenariy.
-import https from 'node:https';import fs from 'node:fs';import {execFileSync as ex} from 'node:child_process';import {WebSocketServer} from 'ws';
+import https from 'node:https';import {createHash} from 'node:crypto';import fs from 'node:fs';import {execFileSync as ex} from 'node:child_process';import {WebSocketServer} from 'ws';
 const T=new URL('./tmp/',import.meta.url).pathname,OUT='smoke/';fs.mkdirSync(OUT,{recursive:true});
 const zz=ms=>new Promise(r=>setTimeout(r,ms));const adb=(...a)=>{try{return ex('adb',a,{encoding:'utf8',maxBuffer:5e7,timeout:60000})}catch(e){return String(e.stdout||'')+String(e.stderr||'')}};
 const shot=n=>{try{fs.writeFileSync(OUT+n+'.png',ex('adb',['exec-out','screencap','-p'],{maxBuffer:5e7}))}catch{}};
 let bad=0;const ck=(n,ok,x)=>{if(!ok)bad++;console.log((ok?'✅ ':'❌ ')+n+(ok&&!process.env.V?'':' :: '+String(typeof x==='string'?x:JSON.stringify(x)??'').slice(0,700)))};
 const until=async(f,ms=20000)=>{const e=Date.now()+ms;while(Date.now()<e){const v=await f();if(v)return v;await zz(300)}return null};
+const APK=fs.readFileSync('android/app/build/outputs/apk/debug/app-debug.apk'),SHA=createHash('sha256').update(APK).digest('hex');let gets=[],fresh=false;
 const TOKEN='t'.repeat(40);let approved=false,pairs=[],ws=null,auths=0,notifs=[],waits=new Map(),n=0,files=[];
 const srv=https.createServer({key:fs.readFileSync(T+'s.key'),cert:fs.readFileSync(T+'s.crt')},(q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=>{
   if(q.url==='/phone/pair'){const j=JSON.parse(b);pairs.push(j);const ok=j.code==='ARES-SINOV234';r.writeHead(ok?200:401,{'content-type':'application/json'});return r.end(JSON.stringify(ok?{token:TOKEN,id:1}:{error:'Kalit eskirgan'}))}
+  if(q.url==='/phone/app/version.json'){r.writeHead(200,{'content-type':'application/json'});return r.end(JSON.stringify({versionCode:fresh?999999:0,versionName:'9.9',url:'https://github.com/asadbek2424/rentagift/releases/download/phone-app/yoq.apk',sha256:SHA,size:APK.length}))}
+  if(q.url===`/phone/app/${SHA}.apk`){const from=+(/bytes=(\d+)-/.exec(q.headers.range??'')?.[1]??0);gets.push(from);const part=APK.subarray(from);r.writeHead(from?206:200,{'content-length':part.length,...(from?{'content-range':`bytes ${from}-${APK.length-1}/${APK.length}`}:{})});
+    if(gets.length<3){r.write(part.subarray(0,APK.length*.3|0));return void setTimeout(()=>q.socket.destroy(),2500)}return r.end(part)} // ikki marta yarmida uzamiz
   if(q.url.startsWith('/phone/file/')){files.push(q.headers.authorization);r.writeHead(200,{'content-type':'application/octet-stream','content-length':13});return r.end('salom telefon')}
   r.writeHead(404);r.end()})});
 const wss=new WebSocketServer({server:srv,path:'/phone/ws'});
@@ -65,7 +69,16 @@ r=await cmd('files',{dir:'downloads'});const f=r.data?.items?.find(i=>i.name==='
 r=await cmd('file_get',{path:f?.path??''});ck('fayl mazmuni to\'liq keldi',r.ok&&Buffer.from(r.data.data,'base64').toString()==='hisobot-2026',r);
 ws.send(JSON.stringify({type:'file',id:'a'.repeat(20),name:'rasm.txt'}));
 ck('fayl telefonga saqlandi',await until(()=>/salom telefon/.test(adb('shell','cat','/sdcard/Download/ARES/rasm.txt')),25000),{files,ls:adb('shell','ls','-la','/sdcard/Download/ARES')});
-// 6) aloqa
+// 6) yangilanish: aloqa ikki marta uziladi, shu joydan davom etib o'rnatiladi
+fresh=true;adb('shell','appops','set','uz.ares.phone','REQUEST_INSTALL_PACKAGES','allow');
+const upd=()=>(/lastUpdateTime=(.*)/.exec(adb('shell','dumpsys','package','uz.ares.phone'))||[])[1];const u0=upd();
+adb('shell','am','start','-n','uz.ares.phone/.MainActivity');await zz(2500);tapText('Ruxsatlar');await zz(1500);
+const [W,H]=(adb('shell','wm','size').match(/(\d+)x(\d+)\s*$/)||[0,320,640]).slice(1).map(Number);let hit=false;for(let i=0;i<12&&!hit;i++){hit=tapText('Yangilanishni tekshirish');if(!hit)adb('shell','input','swipe',String(W/2|0),String(H*.7|0),String(W/2|0),String(H*.25|0),'250')}
+if(!hit){shot('e-yangilash');console.log('   ekran:',(ui().match(/text="[^"]{3,}"/g)||[]).join(' ').slice(0,900))}ck('yangilash tugmasi bosildi',hit);const st=await until(()=>/yuklanmoqda: \d+%|davom ettirilmoqda: \d+%/.exec(ui())?.[0],20000);ck('foizi ko\'rinadi',st);console.log('   ',st);
+const done=await until(()=>{if(upd()!==u0)return true;tapText('Update');return false},90000);
+ck('uzilgan joyidan davom etdi',gets.length>=3&&gets[1]>0&&gets[2]>gets[1],gets);ck('yangi versiya o\'rnatildi',done,{gets,ui:(ui().match(/text="[^"]{5,}"/g)||[]).join(' ').slice(0,500)});
+// 7) aloqa
+adb('shell','am','start','-n','uz.ares.phone/.MainActivity');await zz(8000);
 let a0=auths;ws.terminate();ck('aloqa uzilsa o\'zi qayta ulanadi',await until(()=>auths>a0,20000),{a0,auths});
 a0=auths;ws.close(4003,'revoked');await zz(9000);ck('uzilgan telefon qayta urinmaydi va aytadi',auths===a0&&/uzilgan/.test(adb('shell','dumpsys','notification','--noredact')),{a0,auths});
 const log=adb('logcat','-d');fs.writeFileSync(OUT+'logcat-boshqaruv.txt',log);ck('ilova qulamadi',!/FATAL EXCEPTION/.test(log),(log.match(/FATAL EXCEPTION[\s\S]{0,1500}/)||[''])[0]);
