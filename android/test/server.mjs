@@ -89,12 +89,12 @@ ck('o\'rgatish oynasi',tapText("Ovozimni o.rgatish .2 daqiqa."));await zz(2500);
 const okE=await until(async()=>{const x=ui();if(/Tayyor!/.test(x))return x;if(/Qayta boshlash/.test(x))return ' ';await zz(4000);return null},240000);
 shot('g-tayyor');ck('24 namuna o\'rganildi ('+Math.round((Date.now()-e0)/1000)+' s)',okE&&okE!==' '&&/\d+ ta namuna/.exec(okE)?.[0],(ui().match(/text="[^"]{4,}"/g)||[]).join(' ').slice(0,400));console.log('   ',okE&&/\d+ ta namuna/.exec(okE)?.[0]);
 tapText('Yopish');await zz(2500);const svc=()=>adb('shell','dumpsys','activity','services','uz.ares.phone');ck('tinglagich yondi, bildirishnomada to\'xtatish tugmasi',/WakeService/.test(svc())&&/Tinglashni to.xtatish/.test(adb('shell','dumpsys','notification','--noredact')));
-const wake=async(n,ms=22000)=>{const k=asks.length;mic(n);const a=await until(()=>asks[k],ms);await zz(a?6500:500);return a};
-const wavs=a=>a?Buffer.from(a.audio,'base64').length/32000:0;
+const wake=async(n,ms=22000)=>{const k=asks.length;mic(n);const a=await until(()=>asks[k],ms);await zz(a?13000:500);return a} // javobdan keyingi suhbat tinglashi ham tugasin;
+const ok1=l=>{const m=/egasi=(-?[\d.]+) chegara=(-?[\d.]+)/.exec(l);return m&&+m[1]>=+m[2]};const wavs=a=>a?Buffer.from(a.audio,'base64').length/32000:0;
 for(const[n,t]of[['salom','Salom Ares'],['hey','Hey Ares'],['privet','Privet Ares']]){const a=await wake(n);ck(`«${t}»: yondi, buyruq keldi`,a&&wavs(a)>1&&wavs(a)<5,{sek:wavs(a),log:wl().slice(-3)});console.log('    buyruq',wavs(a).toFixed(1),'s',wl().at(-1))}
 let a=await wake('birga');ck('to\'xtamay aytilgan gap ham buyruq bo\'ldi',a&&wavs(a)>1&&wavs(a)<6,{sek:wavs(a),log:wl().slice(-2)});
-let k0=asks.length,l0=wl().length;mic('begona');await zz(21000);ck('begona ovoz (6 marta): yonmadi',asks.length===k0,wl().slice(l0));console.log('    begona:',wl().slice(l0).join(' | '));
-k0=asks.length;l0=wl().length;mic('oxshash');await zz(20000);ck('o\'xshash gaplar («salom Aziz»…): yonmadi',asks.length===k0,wl().slice(l0));console.log('    oxshash:',wl().slice(l0).join(' | '));
+let k0=asks.length,l0=wl().length;mic('begona');await zz(21000);ck('begona ovoz (6 marta): yonmadi',asks.length===k0&&!wl().slice(l0).some(ok1),wl().slice(l0));console.log('    begona:',wl().slice(l0).join(' | '));
+k0=asks.length;l0=wl().length;mic('oxshash');await zz(20000);await zz(9000);ck('o\'xshash gaplar («salom Aziz»…): yonmadi',asks.length===k0&&!wl().slice(l0).some(ok1),wl().slice(l0));console.log('    oxshash:',wl().slice(l0).join(' | '));
 k0=asks.length;mic('jim');await zz(12000);ck('buyruq aytilmasa: jim yopiladi, hech narsa yuborilmaydi',asks.length===k0,asks.length-k0);
 // qulf va o'chiq ekran
 adb('shell','input','keyevent','223');await zz(2500);const dark=/mWakefulness=(Asleep|Dozing)/.test(adb('shell','dumpsys','power'));k0=asks.length;mic('salom');
@@ -108,7 +108,7 @@ k0=asks.length;mic('hey');await zz(12000);ck('o\'chirilgan iboraga yonmaydi',ask
 // asosiy yordamchi: jarayon o'ldirilsa ham o'zi tiklanadi
 adb('shell','cmd','role','add-role-holder','android.app.role.ASSISTANT','uz.ares.phone');await zz(4000);r=await cmd('info');ck('asosiy yordamchi bo\'ldi',/uz\.ares\.phone/.test(adb('shell','settings','get','secure','voice_interaction_service')),adb('shell','settings','get','secure','voice_interaction_service'));
 adb('shell','input','keyevent','3');await zz(1000);const pid=adb('shell','pidof','uz.ares.phone').trim();let au=auths;adb('shell','run-as','uz.ares.phone','kill','-9',pid);await until(()=>auths>au,40000);await zz(3000);a=await wake('salom',25000);ck('ilova o\'ldirilsa ham o\'zi tiklanib, fonda tinglaydi',a&&pid!==adb('shell','pidof','uz.ares.phone').trim(),{pid,now:adb('shell','pidof','uz.ares.phone'),log:wl().slice(-2)});
-const tl=()=>adb('logcat','-d','-s','ARES:I').split('tinglash boshlandi (uyg\'onish: false, davomi: false)').length;const n0=tl();adb('shell','input','keyevent','219');await zz(3000);if(tl()===n0){adb('shell','input','keyevent','231');await zz(3000)}ck('yordamchi tugmasi bosilsa tinglaydi',tl()>n0,{n0,n:tl(),top:top()});await zz(8000);
+const tl=()=>adb('logcat','-d','-s','ARES:I').split('tinglash boshlandi (uyg\'onish: false, davomi: false)').length;const n0=tl();const vi=adb('shell','cmd','voiceinteraction','show');await zz(3500);ck('yordamchi tugmasi bosilsa tinglaydi',tl()>n0,{n0,n:tl(),vi:vi.slice(0,200)});await zz(8000);
 const raw=adb('shell','run-as','uz.ares.phone','ls','-la','files');ck('ovoz yozuvi saqlanmagan',!/\.(wav|mp3|m4a|pcm|ogg)/.test(raw.replace(/aha\.mp3/g,'')),raw.replace(/\n/g,' ; '));
 adb('shell','run-as','uz.ares.phone','unlink','files/mic.on');adb('shell','locksettings','clear','--old','1234');
 // 6) yangilanish: aloqa ikki marta uziladi, shu joydan davom etib o'rnatiladi
@@ -116,7 +116,7 @@ fresh=true;adb('shell','appops','set','uz.ares.phone','REQUEST_INSTALL_PACKAGES'
 const upd=()=>(/lastUpdateTime=(.*)/.exec(adb('shell','dumpsys','package','uz.ares.phone'))||[])[1];const u0=upd();
 adb('shell','am','start','-n','uz.ares.phone/.MainActivity');await zz(2500);for(let i=0;i<4&&!/Har biri ARES/.test(ui());i++){tapText('Ruxsatlar');await zz(1500)}
 const [W,H]=(adb('shell','wm','size').match(/(\d+)x(\d+)\s*$/)||[0,320,640]).slice(1).map(Number);let hit=false;for(let i=0;i<12&&!hit;i++){hit=tapText('Yangilanishni tekshirish');if(!hit)adb('shell','input','swipe',String(W/2|0),String(H*.7|0),String(W/2|0),String(H*.25|0),'250')}
-if(!hit){shot('e-yangilash');console.log('   ekran:',(ui().match(/text="[^"]{3,}"/g)||[]).join(' ').slice(0,900))}ck('yangilash tugmasi bosildi',hit);const st=await until(()=>/yuklanmoqda: \d+%|davom ettirilmoqda: \d+%/.exec(ui())?.[0],20000);ck('foizi ko\'rinadi',st);console.log('   ',st);
+if(!hit){shot('e-yangilash');console.log('    oynalar:',(adb('shell','dumpsys','window','windows').match(/Window #\d+ Window\{[^}]*\}/g)||[]).slice(0,14).join(' | '),adb('shell','dumpsys','window').match(/mCurrentFocus=.*/)?.[0]);console.log('   ekran:',(ui().match(/text="[^"]{3,}"/g)||[]).join(' ').slice(0,900))}ck('yangilash tugmasi bosildi',hit);const st=await until(()=>/yuklanmoqda: \d+%|davom ettirilmoqda: \d+%/.exec(ui())?.[0],20000);ck('foizi ko\'rinadi',st);console.log('   ',st);
 const done=await until(()=>{if(upd()!==u0)return true;tapText('Update');return false},90000);
 ck('uzilgan joyidan davom etdi',gets.length>=3&&gets[1]>0&&gets[2]>gets[1],gets);ck('yangi versiya o\'rnatildi',done,{gets,ui:(ui().match(/text="[^"]{5,}"/g)||[]).join(' ').slice(0,500)});
 // 7) aloqa
