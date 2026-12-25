@@ -187,8 +187,8 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
     class Event(val mine: Boolean, val phrase: String, val score: Float)
 
     companion object {
-        /** Sezgirlik 0..4: ibora ehtimoli chegarasi */
-        val PHRASE = floatArrayOf(0.97f, 0.93f, 0.85f, 0.7f, 0.5f)
+        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/orgat.py) */
+        val PHRASE = floatArrayOf(0.85f, 0.6f, 0.3f, 0.15f, 0.08f)
         /** Sezgirlik 0..4: ovoz egasi chegarasi. O'lchovda begonalarning 0.1 / 0.5 / 1 / 1.5 / 2 foizi o'tadi */
         private val OWN = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)
 
