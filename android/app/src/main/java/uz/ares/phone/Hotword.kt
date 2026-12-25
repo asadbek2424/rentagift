@@ -77,6 +77,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
             val owner = Owner.load(ctx) ?: throw IllegalStateException("ovozingiz o'rgatilmagan")
             val spot = PhraseSpotter(ctx, Prefs.phrases(ctx))
             val who = SpeakerId(ctx)
+            Log.i(AresService.TAG, "tinglagich tayyor")
             mic = Mic.open(ctx)
             val S = PhraseSpotter.STEP
             val ring = ArrayDeque<ShortArray>() // oxirgi ~3 s, faqat xotirada
@@ -84,6 +85,8 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
             var hang = 0
             var peak = 0f
             var name = ""
+            var top = 0f
+            var topName = ""
             var after = -1
             while (loop === me && !paused) {
                 val b = ShortArray(S)
@@ -98,11 +101,15 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                 noise = if (loud) noise * 0.997 + level * 0.003 else noise * 0.95 + level * 0.05
                 val was = hang > 0
                 if (loud) hang = 20 else if (hang > 0) hang--
-                if (hang == 0) { peak = 0f; after = -1; continue }
+                if (hang == 0) {
+                    if (top > 0.02f) Log.i(AresService.TAG, "gap: «$topName» %.2f".format(top))
+                    top = 0f; peak = 0f; after = -1; continue
+                }
                 var p: Pair<Float, String> = 0f to ""
                 if (!was) { spot.reset(); for (r in ring) p = spot.push(r) } else p = spot.push(b)
                 val sens = Prefs.sens(ctx)
-                val th = PHRASE[sens]
+                val th = PHRASE[p.second]?.get(sens) ?: 1f
+                if (p.first > top) { top = p.first; topName = p.second }
                 if (p.first > th) {
                     if (p.first > peak) { peak = p.first; name = p.second }
                     if (after < 0) after = 0
@@ -188,7 +195,11 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
 
     companion object {
         /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/orgat.py) */
-        val PHRASE = floatArrayOf(0.85f, 0.6f, 0.3f, 0.15f, 0.08f)
+        val PHRASE = mapOf(
+            "salom" to floatArrayOf(0.85f, 0.6f, 0.3f, 0.15f, 0.08f),
+            "hey" to floatArrayOf(0.97f, 0.93f, 0.7f, 0.4f, 0.2f),
+            "privet" to floatArrayOf(0.985f, 0.97f, 0.94f, 0.8f, 0.5f),
+        )
         /** Sezgirlik 0..4: ovoz egasi chegarasi. O'lchovda begonalarning 0.1 / 0.5 / 1 / 1.5 / 2 foizi o'tadi */
         private val OWN = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)
 

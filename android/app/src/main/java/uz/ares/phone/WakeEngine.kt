@@ -77,6 +77,7 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
         System.arraycopy(e, 0, feats, feats.size - 96, 96)
         if (warm < 26) return 0f to ""
         var best = 0f
+        var rel = 0f
         var who = ""
         heads.forEachIndexed { i, h ->
             val z = Models.run(h, feats, 1, 16, 96) // [0] — umumiy javob, qolgani — belgi
@@ -85,7 +86,9 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
             var s = w[64]
             for (k in 0 until 64) s += w[k] * last[i][k]
             val p = 1f / (1f + exp(-s))
-            if (p > best) { best = p; who = phrases[i] }
+            // iboralar chegarasi har xil: chegarasiga nisbatan eng kuchlisi
+            val r = p / (Hotword.PHRASE[phrases[i]]?.get(2) ?: 1f)
+            if (r > rel) { rel = r; best = p; who = phrases[i] }
         }
         return best to who
     }
