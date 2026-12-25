@@ -20,9 +20,13 @@ def job(q):
     if len(need-vc)>1:return n,o,'harf yoq '+''.join(sorted(need-vc))
     for k in T:
         for tx in T[k]:
-            for j in range(26 if k!='xato' else 7):
+            for j in range(26 if k!='xato' else 5):
                 torch.manual_seed(R.randrange(1<<30));m.speaking_rate=R.uniform(.75,1.3);m.noise_scale=R.uniform(.45,.85);m.noise_scale_duration=R.uniform(.6,1.)
-                with torch.no_grad():w=m(**K(tx,return_tensors='pt')).waveform[0].numpy()
+                
+                try:
+                    with torch.no_grad():w=m(**K(tx,return_tensors='pt')).waveform[0].numpy()
+                except Exception:continue
+                if len(w)<3000:continue
                 f=int(16000*R.uniform(.82,1.2)) if R.random()<.75 else 16000;g=np.gcd(f,SR);w=resample_poly(w,SR//g,f//g)
                 a=trim((w/(np.abs(w).max()+1e-9)*.5*32767).astype(np.int16))
                 if a is not None and .3*SR<len(a)<2.6*SR:o.append((k,a,who,tx))
