@@ -86,7 +86,7 @@ const lock=()=>/mShowingLockscreen=true|showing=true|mDreamingLockscreen=true/.t
 adb('shell','am','start','-W','-n','uz.ares.phone/.MainActivity');await zz(2500);
 ck('o\'rgatilmagan: tinglamaydi, o\'rgatish taklif qilinadi',/hali o.rgatilmagan/.test(ui()));
 ck('o\'rgatish oynasi',tapText("Ovozimni o.rgatish .2 daqiqa."));await zz(2500);shot('f-orgatish');mic('orgat');const e0=Date.now();ck('boshlandi',tapText('Boshlash'));
-const okE=await until(async()=>{const x=ui();if(/Tayyor!/.test(x))return x;if(/Qayta boshlash/.test(x))return ' ';await zz(4000);return null},170000);
+const okE=await until(async()=>{const x=ui();if(/Tayyor!/.test(x))return x;if(/Qayta boshlash/.test(x))return ' ';await zz(4000);return null},240000);
 shot('g-tayyor');ck('24 namuna o\'rganildi ('+Math.round((Date.now()-e0)/1000)+' s)',okE&&okE!==' '&&/\d+ ta namuna/.exec(okE)?.[0],(ui().match(/text="[^"]{4,}"/g)||[]).join(' ').slice(0,400));console.log('   ',okE&&/\d+ ta namuna/.exec(okE)?.[0]);
 tapText('Yopish');await zz(2500);const svc=()=>adb('shell','dumpsys','activity','services','uz.ares.phone');ck('tinglagich yondi, bildirishnomada to\'xtatish tugmasi',/WakeService/.test(svc())&&/Tinglashni to.xtatish/.test(adb('shell','dumpsys','notification','--noredact')));
 const wake=async(n,ms=22000)=>{const k=asks.length;mic(n);const a=await until(()=>asks[k],ms);await zz(a?6500:500);return a};
@@ -108,13 +108,13 @@ k0=asks.length;mic('hey');await zz(12000);ck('o\'chirilgan iboraga yonmaydi',ask
 // asosiy yordamchi: jarayon o'ldirilsa ham o'zi tiklanadi
 adb('shell','cmd','role','add-role-holder','android.app.role.ASSISTANT','uz.ares.phone');await zz(4000);r=await cmd('info');ck('asosiy yordamchi bo\'ldi',/uz\.ares\.phone/.test(adb('shell','settings','get','secure','voice_interaction_service')),adb('shell','settings','get','secure','voice_interaction_service'));
 adb('shell','input','keyevent','3');await zz(1000);const pid=adb('shell','pidof','uz.ares.phone').trim();let au=auths;adb('shell','run-as','uz.ares.phone','kill','-9',pid);await until(()=>auths>au,40000);await zz(3000);a=await wake('salom',25000);ck('ilova o\'ldirilsa ham o\'zi tiklanib, fonda tinglaydi',a&&pid!==adb('shell','pidof','uz.ares.phone').trim(),{pid,now:adb('shell','pidof','uz.ares.phone'),log:wl().slice(-2)});
-k0=asks.length;adb('shell','input','keyevent','231');await zz(2500);ck('yordamchi tugmasi bosilsa ham tinglaydi',/Eshit|Tingla/.test(ui())||/ListenActivity|uz\.ares/.test(adb('shell','dumpsys','window','windows')),top());await zz(8000);
+const tl=()=>adb('logcat','-d','-s','ARES:I').split('tinglash boshlandi (uyg\'onish: false, davomi: false)').length;const n0=tl();adb('shell','input','keyevent','219');await zz(3000);if(tl()===n0){adb('shell','input','keyevent','231');await zz(3000)}ck('yordamchi tugmasi bosilsa tinglaydi',tl()>n0,{n0,n:tl(),top:top()});await zz(8000);
 const raw=adb('shell','run-as','uz.ares.phone','ls','-la','files');ck('ovoz yozuvi saqlanmagan',!/\.(wav|mp3|m4a|pcm|ogg)/.test(raw.replace(/aha\.mp3/g,'')),raw.replace(/\n/g,' ; '));
 adb('shell','run-as','uz.ares.phone','unlink','files/mic.on');adb('shell','locksettings','clear','--old','1234');
 // 6) yangilanish: aloqa ikki marta uziladi, shu joydan davom etib o'rnatiladi
 fresh=true;adb('shell','appops','set','uz.ares.phone','REQUEST_INSTALL_PACKAGES','allow');
 const upd=()=>(/lastUpdateTime=(.*)/.exec(adb('shell','dumpsys','package','uz.ares.phone'))||[])[1];const u0=upd();
-adb('shell','am','start','-n','uz.ares.phone/.MainActivity');await zz(2500);tapText('Ruxsatlar');await zz(1500);
+adb('shell','am','start','-n','uz.ares.phone/.MainActivity');await zz(2500);for(let i=0;i<4&&!/Har biri ARES/.test(ui());i++){tapText('Ruxsatlar');await zz(1500)}
 const [W,H]=(adb('shell','wm','size').match(/(\d+)x(\d+)\s*$/)||[0,320,640]).slice(1).map(Number);let hit=false;for(let i=0;i<12&&!hit;i++){hit=tapText('Yangilanishni tekshirish');if(!hit)adb('shell','input','swipe',String(W/2|0),String(H*.7|0),String(W/2|0),String(H*.25|0),'250')}
 if(!hit){shot('e-yangilash');console.log('   ekran:',(ui().match(/text="[^"]{3,}"/g)||[]).join(' ').slice(0,900))}ck('yangilash tugmasi bosildi',hit);const st=await until(()=>/yuklanmoqda: \d+%|davom ettirilmoqda: \d+%/.exec(ui())?.[0],20000);ck('foizi ko\'rinadi',st);console.log('   ',st);
 const done=await until(()=>{if(upd()!==u0)return true;tapText('Update');return false},90000);

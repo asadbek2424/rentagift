@@ -119,46 +119,53 @@ class EnrollActivity : Activity() {
             val got = ArrayList<FloatArray>()
             val belgi = HashMap<String, ArrayList<FloatArray>>()
             Personal.clear(this) // moslash umumiy modeldan boshlanadi
+            val calc = java.util.concurrent.Executors.newSingleThreadExecutor()
             val mic = Mic.open(this)
             try {
                 steps.forEachIndexed { i, s ->
-                    var tries = 0
                     pass = false
+                    ui { info.text = "${i + 1} / ${steps.size}" }
                     while (!stop && !pass) {
                         val name = Prefs.ALL.first { it.first == s.phrase }.second
-                        ui { big.text = "«$name»"; how.text = s.how; if (tries == 0) info.text = "${i + 1} / ${steps.size}"; Fx.mode = Fx.Mode.LISTEN }
+                        ui { big.text = "«$name»"; how.text = s.how; Fx.mode = Fx.Mode.LISTEN }
                         val a = utter(mic) ?: continue
                         val why0 = when {
                             a.size < 16000 * 5 / 10 -> "Juda qisqa eshitildi"
                             a.size > 16000 * 28 / 10 -> "Uzun gap bo'lib ketdi. Faqat «$name» deng"
                             else -> null
                         }
-                        val m = if (why0 == null) marks(a, s.phrase, 0f) else null
-                        val why = why0 ?: if (tries == 0 && m!!.first < 0.02f) "«$name» aniq eshitilmadi" else null // talaffuzga keyin moslashadi, shuning uchun qattiq so'ralmaydi
-                        val e = if (why == null) id.embed(a) else null
-                        if (e != null) {
-                            got += e
-                            belgi.getOrPut(s.phrase) { ArrayList() }.apply { addAll(m!!.second.take(3)); addAll(marks(a, s.phrase, 0.3f).second.take(2)) }
+                        if (why0 == null) {
+                            // hisob orqa fonda: keyingi iborani kutmasdan aytish mumkin
+                            calc.execute {
+                                val e = id.embed(a)
+                                val m = marks(a, s.phrase, 0f)
+                                if (e != null && m.first > 0.003f) {
+                                    got += e
+                                    belgi.getOrPut(s.phrase) { ArrayList() }.apply { addAll(m.second.take(3)); addAll(marks(a, s.phrase, 0.3f).second.take(2)) }
+                                }
+                            }
                             ui { info.text = "✓  ${i + 1} / ${steps.size}" }
                             Sound.chime(true)
                             break
                         }
-                        tries++
-                        ui { info.text = "${why ?: "Eshitilmadi"}. Yana bir marta ayting" }
+                        ui { info.text = "$why0. Yana bir marta ayting" }
                     }
                     if (stop) return
                 }
             } finally {
                 mic.close()
+                calc.shutdown()
                 Fx.level = 0f
                 Fx.mode = Fx.Mode.SHOW
             }
+            ui { big.text = "Hisoblanmoqda…"; how.text = "Ovozingizga moslayapman"; info.text = ""; skip.visibility = android.view.View.INVISIBLE }
+            calc.awaitTermination(3, java.util.concurrent.TimeUnit.MINUTES)
+            if (stop) return
             if (got.size < 18) return again("Namunalar yetmadi (${got.size} ta). Tinchroq joyda qayta urinib ko'ring.")
             // boshqalariga o'xshamagan namuna (yo'tal, begona ovoz) chiqariladi
             var l: List<FloatArray> = got
             repeat(2) { val o = Owner(l); l = l.filter { o.score(it) > o.self - 0.2f } }
             if (l.size < 16) return again("Namunalar bir-biriga o'xshamadi. Yoningizda boshqa odam gapirmasin, qayta urinib ko'ring.")
-            ui { big.text = "Hisoblanmoqda…"; how.text = "Ovozingizga moslayapman"; info.text = "" }
             for ((p, x) in belgi) Personal.adapt(this, p, x)
             Owner.save(this, l)
             Prefs.resetStats(this)
