@@ -1,0 +1,100 @@
+package uz.ares.phone
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.NoiseSuppressor
+import android.os.SystemClock
+import java.io.File
+
+/** Mikrofon: 16 kHz, mono. O'rgatish, tinglash va buyruq uchun bir xil manba. */
+interface Mic {
+    /** To'liq o'qiydi; false — mikrofon uzildi */
+    fun read(b: ShortArray): Boolean
+    fun close()
+
+    companion object {
+        const val RATE = 16000
+
+        fun open(c: Context): Mic = (if (c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) TestMic.make(c) else null) ?: Real(c)
+    }
+
+    @SuppressLint("MissingPermission")
+    private class Real(c: Context) : Mic {
+        private val fx = ArrayList<AudioEffect>()
+        private val ar: AudioRecord
+
+        init {
+            val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            ar = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2))
+            if (ar.state != AudioRecord.STATE_INITIALIZED) { ar.release(); throw IllegalStateException("mikrofon band") }
+            if (Prefs.echoGuard(c)) {
+                try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(ar.audioSessionId)?.let { it.enabled = true; fx += it } } catch (_: Exception) {}
+                try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(ar.audioSessionId)?.let { it.enabled = true; fx += it } } catch (_: Exception) {}
+            }
+            ar.startRecording()
+            if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) { close(); throw IllegalStateException("mikrofon band") }
+        }
+
+        override fun read(b: ShortArray): Boolean {
+            var n = 0
+            while (n < b.size) {
+                val k = ar.read(b, n, b.size - n)
+                if (k <= 0) return false
+                n += k
+            }
+            return true
+        }
+
+        override fun close() {
+            for (f in fx) try { f.release() } catch (_: Exception) {}
+            fx.clear()
+            try { ar.stop() } catch (_: Exception) {}
+            ar.release()
+        }
+    }
+}
+
+/** Faqat debug yig'mada (emulyator sinovi): mikrofon o'rniga fayldagi ovoz, haqiqiy vaqt tezligida */
+private class TestMic : Mic {
+    private var at = SystemClock.elapsedRealtime()
+
+    override fun read(b: ShortArray): Boolean {
+        val need = at + b.size * 1000L / Mic.RATE
+        val w = need - SystemClock.elapsedRealtime()
+        if (w > 0) try { Thread.sleep(w) } catch (_: InterruptedException) { return false }
+        load()
+        val off = ((at - t0) * Mic.RATE / 1000).toInt()
+        for (i in b.indices) b[i] = if (off + i in data.indices) data[off + i] else ((i * 7919 + off) % 23 - 11).toShort()
+        at = need
+        return true
+    }
+
+    override fun close() {}
+
+    companion object {
+        private var data = ShortArray(0)
+        private var t0 = 0L
+        private lateinit var file: File
+
+        fun make(c: Context): Mic? {
+            file = File(c.filesDir, "mic.pcm")
+            return if (File(c.filesDir, "mic.on").exists()) TestMic() else null
+        }
+
+        @Synchronized
+        private fun load() {
+            if (!file.exists()) return
+            val b = file.readBytes()
+            if (b.size < 2 || !file.delete()) return
+            val s = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            data = ShortArray(s.remaining()).also { s.get(it) }
+            t0 = SystemClock.elapsedRealtime()
+        }
+    }
+}

@@ -8,6 +8,7 @@
  * Telegram ovozlari (OGG/Opus) va dumaloq videolar (MP4) to'g'ridan-to'g'ri yuboriladi — ffmpeg kerak emas.
  * Natija bazada keshlanadi: bir xabar ikki marta pul/limit sarflamaydi.
  */
+import { kvGet, kvSet } from "../db.js";
 import { uzSpeech } from "./uzspeech.js";
 import type { Bot } from "grammy";
 import type { Message } from "grammy/types";
@@ -156,12 +157,28 @@ export function speechText(t: string, max = Number(process.env.ELEVENLABS_TTS_MA
   return s;
 }
 
+/** Egasi botda tanlagan ovoz (/uygotish → Ovozi) */
+export const voiceId = async () => (await kvGet<string | null>("ares_voice", null).catch(() => null)) || process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+export const setVoice = (id: string) => kvSet("ares_voice", id);
+export async function listVoices(): Promise<{ id: string; name: string }[]> {
+  if (!ELEVEN) return [];
+  try {
+    const r = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": ELEVEN }, signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new Error(String(r.status));
+    const j = (await r.json()) as { voices?: { voice_id: string; name: string }[] };
+    if (j.voices?.length) return j.voices.slice(0, 20).map((v) => ({ id: v.voice_id, name: v.name.slice(0, 24) }));
+  } catch {
+    /* kalitda ro'yxatni o'qish ruxsati yo'q — doim bor ovozlar */
+  }
+  return [["EXAVITQu4vr4xnSDxMaL", "Sarah"], ["JBFqnCBsd6RMkjVDRZzb", "George"], ["Xb7hH8MSUJpSbSDYk0k2", "Alice"], ["XrExE9yKIg1WjnnlVkGX", "Matilda"]].map(([id, name]) => ({ id, name }));
+}
+
 /**
  * ElevenLabs TTS → mp3. O'zbek tilini eleven_v3 modeli qo'llaydi.
  * ELEVENLABS_VOICE_ID — ovoz (ElevenLabs → Voices → ID), ELEVENLABS_TTS_MODEL — model.
  */
 export async function synthesize(text: string, opts: { voice?: string; model?: string } = {}): Promise<Buffer> {
-  const voice = opts.voice || process.env.ELEVENLABS_VOICE_ID || "JBFqnCBsd6RMkjVDRZzb";
+  const voice = opts.voice || (await voiceId());
   const model = opts.model || process.env.ELEVENLABS_TTS_MODEL || "eleven_v3";
   const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_64`, {
     method: "POST",

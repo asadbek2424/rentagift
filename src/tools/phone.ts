@@ -13,6 +13,7 @@ import { untrusted } from "../security.js";
 import { resolveDeliverable } from "./files.js";
 import { phoneFromText, recentNotifications, savePhoneFile } from "../phone/hub.js";
 import * as hub from "../phone/hub.js";
+import { changeWake, parsePhrases, PHRASES } from "../phone/wake.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
 const fail = (e: any) => ({ content: [{ type: "text" as const, text: `Xato: ${e?.message ?? e}` }], isError: true });
@@ -37,6 +38,17 @@ export function createPhoneServer(workspace: string, ownerText = "") {
         device = d.id;
         return ok(`Tanlandi: ${d.name}`);
       }),
+      tool(
+        "phone_wake",
+        "«Salom Ares» uyg'otish sozlamasi: qaysi iboralarga yonishi, sezgirlik, qulfda tinglash, ekran nuri, yoqish/to'xtatish. Egasi «hey ares desam ham yonsin», «tinglashni to'xtat», «o'zi yonib ketyapti» desa shu.",
+        { phrases: z.string().max(200).optional().describe("Qoladigan iboralarning TO'LIQ ro'yxati, vergul bilan: salom ares, hey ares, privet ares"), sens: z.number().int().min(0).max(4).optional().describe("0 — juda qattiq, 2 — o'rtacha, 4 — juda yumshoq"), on: z.boolean().optional(), locked: z.boolean().optional(), glow: z.boolean().optional() },
+        async ({ phrases, ...o }) => {
+          const p = phrases ? parsePhrases(phrases) : null;
+          if (p && (p.bad.length || !p.ids.length)) return fail(`Telefon faqat shularni taniydi: ${Object.values(PHRASES).join(", ")}. Tanilmadi: ${p.bad.join(", ") || phrases}`);
+          const r = await changeWake({ ...o, ...(p ? { phrases: p.ids } : {}) }, "suhbat");
+          return ok(r.sent ? "Telefonga yuborildi." : "Saqlandi. Telefon hozir ulanmagan, ulanganda qo'llanadi.");
+        }
+      ),
       tool("phone_status", "Telefon holati: ulanganmi, batareya, internet, ilova versiyasi, qaysi ruxsatlar yoqilgan.", {}, async () => {
         
         try {

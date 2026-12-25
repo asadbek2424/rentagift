@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
@@ -61,18 +63,54 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".EnrollActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".TestActivity" android:exported="false" android:screenOrientation="portrait" android:configChanges="orientation|screenSize" />
+
+        <!-- Barmoq izi bilan tasdiqlash -->
         <activity
-            android:name=".ConfirmActivity"
+            android:name=".FingerActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.DeviceDefault.Dialog.NoActionBar" />
+            android:taskAffinity="uz.ares.phone.finger"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Qulf ekrani ustidagi oyna: miya, nur, javob -->
+        <activity
+            android:name=".ListenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="uz.ares.phone.listen"
+            android:showOnLockScreen="true"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Asosiy yordamchi (Sozlamalar → Standart ilovalar → Raqamli yordamchi) -->
+        <service
+            android:name=".AresAssistant"
+            android:exported="true"
+            android:label="ARES"
+            android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService" />
+            </intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/assistant" />
+        </service>
+        <service android:name=".AresSessionService" android:exported="true" android:permission="android.permission.BIND_VOICE_INTERACTION" />
+        <service android:name=".AresRecognition" android:exported="true" android:label="ARES">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.speech" android:resource="@xml/recognition" />
+        </service>
 
         <service
             android:name=".AresService"
             android:exported="false"
             android:foregroundServiceType="microphone|dataSync|location" />
 
-        <!-- «Hey ARES» tinglagichi: alohida xizmat, o'z bildirishnomasi bilan (mikrofon doim ko'rinib turadi) -->
+        <!-- «Salom Ares» tinglagichi: alohida xizmat, o'z bildirishnomasi bilan (mikrofon doim ko'rinib turadi) -->
         <service
             android:name=".WakeService"
             android:exported="false"

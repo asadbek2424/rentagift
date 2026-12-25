@@ -75,6 +75,7 @@ import { migrateStickersModule, registerStickersOwner, startStickers } from "./s
 import { migratePcModule, registerPcOwner, startPc } from "./pc/index.js";
 import { migratePhone, startPhone } from "./phone/hub.js";
 import { registerPhoneOwner } from "./phone/telegram.js";
+import { registerWake } from "./phone/wake.js";
 import { registerRoomsEarly, registerRoomsOwner, roomOf } from "./rooms.js";
 import { startCs2 } from "./cs2/cs2.js";
 import { migrateNeural } from "./neural/model.js";
@@ -243,6 +244,7 @@ registerStickersOwner(bot); // /stiker: matndan animatsiya, rasmdan video stiker
 startStickers();
 registerPcOwner(bot); // /kompyuter, /ochish, /ekran — Windows kompyuterdagi ARES Agent
 startPc(bot);
+registerWake(bot, OWNER_ID); // /uygotish — «Salom Ares» sozlamalari
 registerPhoneOwner(bot); // /telefon — Android ilova: ulash, holat
 startPhone(core, bot, OWNER_ID, (id, name, ip) => void announce("phone", id, name, ip), (id, name) => void cameOnline("phone", id, name));
 registerDevices(bot, OWNER_ID, (t) => enqueue(OWNER_ID, t), (via) => void stopEverything(core, via)); // ulash, tasdiq, navbat, qoidalar
@@ -664,6 +666,7 @@ await bot.api.setMyCommands([
   { command: "start", description: "Boshlash" },
   { command: "ulash", description: "🔗 Qurilma ulash" },
   { command: "qurilmalar", description: "📟 Ulangan qurilmalar" },
+  { command: "uygotish", description: "🎙 «Salom Ares» sozlamalari" },
   { command: "holat", description: "🧠 Hozir nima qilyapti" },
   { command: "vazifalar", description: "📌 Vazifa va eslatmalar" },
   { command: "xotira", description: "🗂 Nimalarni biladi" },

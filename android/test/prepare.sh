@@ -34,4 +34,9 @@ X
 mk uz.sinov.hamyonbank "Sinov Bank" "Hisobingiz 1250000"
 mk uz.sinov.kodli "Kodli oyna" "Kirish kodi 482913"
 mk uz.sinov.yubor "Sinov oyna" "Yuborish tugmasi"
+# sinov ovozlari: «egasi» (ayol), begona ikki kishi — o'rgatishda ishlatilmagan ovozlar
+V=$T/v; mkdir -p "$V"; B=https://huggingface.co/rhasspy/piper-voices/resolve/main
+for v in ru/ru_RU/irina/medium ru/ru_RU/dmitri/medium tr/tr_TR/dfki/medium; do IFS=/ read -r a b c d <<< "$v"; for e in onnx onnx.json; do curl -sSfLo "$V/$c.$e" "$B/$v/$b-$c-$d.$e"; done; done
+pip install -q piper-tts scipy numpy 2>/dev/null || pip install -q --break-system-packages piper-tts scipy numpy
+python3 test/ovoz.py "$T"
 ls "$T"

@@ -41,7 +41,7 @@ class AresAccessibility : AccessibilityService() {
         if (!Prefs.background(this)) return
         try {
             if (AresService.instance == null) AresService.start(this)
-            // tinglagich kerak, lekin ishlamayapti — mikrofonni fonda o'zimiz yoqmaymiz, egasiga ochiq bildirishnoma
+            // tinglagich kerak, lekin ishlamayapti: asosiy yordamchi bo'lsa qayta yoqiladi, bo'lmasa egasiga bildirishnoma
             if (WakeService.want(this) && WakeService.instance == null) WakeService.notifyStoppedOnce(this)
         } catch (_: Exception) {
         }
@@ -144,8 +144,9 @@ class AresAccessibility : AccessibilityService() {
         val label = labelOf(target).trim()
         val pkg = rootInActiveWindow?.packageName?.toString() ?: ""
         if (SEND.containsMatchIn(label.lowercase())) {
-            val ok = ConfirmActivity.ask(this, "ARES «${label.take(60)}» tugmasini bosmoqchi", "Ilova: ${appName(pkg)}\n\nRuxsat berasizmi?")
+            val ok = FingerActivity.ask(this, "ARES «${label.take(60)}» tugmasini bosmoqchi", "Ilova: ${appName(pkg)}")
             if (!ok) throw SecurityException("Egasi rad etdi — bosilmadi")
+            Thread.sleep(500) // barmoq izi oynasi yopilsin
         }
         Halt.check()
         val done = target.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK) || gestureTap(target, long)

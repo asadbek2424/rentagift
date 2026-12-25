@@ -1,57 +1,31 @@
 package uz.ares.phone
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.media.AudioFormat
-import android.media.AudioManager
-import android.media.AudioRecord
-import android.media.MediaRecorder
-import android.media.audiofx.AcousticEchoCanceler
-import android.media.audiofx.AudioEffect
-import android.media.audiofx.NoiseSuppressor
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import org.json.JSONObject
-import org.vosk.Model
-import org.vosk.Recognizer
-import java.io.File
-import java.util.zip.ZipInputStream
-import kotlin.concurrent.thread
 import kotlin.math.abs
 
 /**
- * «Hey ARES» so'zini oflayn tinglash (Vosk, kichik rus modeli — telefon ichida ishlaydi, ovoz hech qayerga ketmaydi).
- * Model birinchi marta ~45 MB yuklab olinadi (alphacephei.com) va telefonda saqlanadi.
- *
- * Noto'g'ri uyg'onishdan himoya:
- *  - jimlikda tanib olish ishlamaydi (VAD) — protsessor ham tejaladi;
- *  - so'z ishonchliligi (confidence) chegaradan past bo'lsa — uyg'onmaydi;
- *  - video/musiqa ijro etilayotganda faqat aniq «Hey ARES» va qisqa ibora qabul qilinadi;
- *  - uyg'ongandan keyin va ARES o'zi gapirgandan keyin qisqa vaqt qayta uyg'onmaydi;
- *  - imkon bo'lsa shovqin pasaytirish (NS) va aks-sado o'chirish (AEC) yoqiladi.
+ * Uyg'otish iborasini tinglash. Hammasi telefon ichida: ovoz diskka yozilmaydi va internetga chiqmaydi.
+ *  1) jimlikda hech narsa hisoblanmaydi (batareya);
+ *  2) ovoz bo'lsa — ibora modeli har 80 ms tekshiradi;
+ *  3) ibora topilsa — ovoz egasi tekshiriladi, begona bo'lsa yonmaydi.
  */
-class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
-    private var model: Model? = null
+class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var loop: Thread? = null
     @Volatile var running = false
         private set
     @Volatile private var paused = false
-    /** Shu vaqtgacha uyg'onmaymiz (uyg'ongandan keyin, ARES gapirgandan keyin) */
     @Volatile private var quietUntil = 0L
     @Volatile private var quietIsEcho = false
-    /** Tinglagich «tirikmi»: har 100 ms yangilanadi */
-    @Volatile var beat = 0L
-        private set
+    /** Tinglagich «tirikmi»: har 80 ms yangilanadi */
+    @Volatile private var beat = 0L
 
-    /** Ishlashi kerak, lekin 20 s dan beri ovoz o'qilmayapti yoki to'xtagan */
-    fun stuck(): Boolean = !paused && model != null && (!running || SystemClock.elapsedRealtime() - beat > 20_000)
+    fun stuck(): Boolean = !paused && (!running || SystemClock.elapsedRealtime() - beat > 20_000)
 
-    /** Mikrofonni qaytadan ochish (uyqudan keyin) */
     fun restart() {
         main.post {
             stopLoop()
@@ -59,37 +33,21 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
         }
     }
 
-    fun start() {
-        thread(name = "ares-hotword-init") {
-            try {
-                val dir = ensureModel(ctx)
-                model = Model(dir.absolutePath)
-                main.post { if (!paused) listen() }
-            } catch (e: Exception) {
-                Log.w(AresService.TAG, "hotword: ${e.message}")
-                state = "Tinglash ishga tushmadi: ${e.message}"
-                MainActivity.refresh()
-            }
-        }
-    }
+    fun start() { main.post { if (!paused) listen() } }
 
     /** Uyg'onishni vaqtincha cheklash. echo=true — ARES o'z ovozidan keyin */
     fun quiet(ms: Long, echo: Boolean = false) {
         val until = SystemClock.elapsedRealtime() + ms
-        if (until > quietUntil) {
-            quietUntil = until
-            quietIsEcho = echo
-        }
+        if (until > quietUntil) { quietUntil = until; quietIsEcho = echo }
     }
 
     private fun listen() {
-        val m = model ?: return
         if (loop != null) return
-        val t = Thread({ runLoop(m) }, "ares-hotword")
+        val t = Thread({ runLoop() }, "ares-hotword")
         loop = t
         running = true
         beat = SystemClock.elapsedRealtime()
-        state = "«Hey ARES» deb chaqirishingizni kutyapman"
+        state = "${Prefs.names(ctx)} deyishingizni kutyapman"
         t.start()
         MainActivity.refresh()
     }
@@ -101,238 +59,162 @@ class Hotword(private val ctx: Context, private val onWake: () -> Unit) {
         if (t != null && t !== Thread.currentThread()) try { t.join(600) } catch (_: InterruptedException) {}
     }
 
-    /** Buyruq yozilayotganda mikrofonni bo'shatamiz (qaytguncha kutamiz — yozuv bilan to'qnashmasin) */
-    fun pause() {
-        paused = true
-        stopLoop()
-    }
+    /** Buyruq yozilayotganda mikrofonni bo'shatamiz */
+    fun pause() { paused = true; stopLoop() }
 
     fun resume() {
         paused = false
-        if (model != null && loop == null) main.postDelayed({ if (!paused && loop == null) listen() }, 300)
+        if (loop == null) main.postDelayed({ if (!paused && loop == null) listen() }, 250)
     }
 
-    fun stop() {
-        pause()
-        model?.close()
-        model = null
-        state = "O'chirilgan"
-    }
+    fun stop() { pause(); state = "O'chirilgan" }
 
-    @SuppressLint("MissingPermission")
-    private fun runLoop(m: Model) {
+    private fun runLoop() {
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         val me = Thread.currentThread()
-        var rec: Recognizer? = null
-        var ar: AudioRecord? = null
-        val fx = ArrayList<AudioEffect>()
+        var mic: Mic? = null
         try {
-            rec = Recognizer(m, RATE.toFloat(), GRAMMAR).apply { setWords(true) }
-            val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            ar = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2))
-            if (ar.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("mikrofon band")
-            if (Prefs.echoGuard(ctx)) {
-                // telefon qo'llasa: shovqin pasaytirish va aks-sado o'chirish
-                try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(ar.audioSessionId)?.let { it.enabled = true; fx += it } } catch (_: Exception) {}
-                try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(ar.audioSessionId)?.let { it.enabled = true; fx += it } } catch (_: Exception) {}
-            }
-            effects = fx.size
-            ar.startRecording()
-            if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("mikrofon band")
-            val buf = ShortArray(RATE / 10) // 100 ms
-            val pre = ArrayDeque<ShortArray>()
-            // shu gapning ovozi (ikkinchi tekshiruv uchun, ko'pi bilan 4 s)
-            val seg = ArrayDeque<ShortArray>()
+            val owner = Owner.load(ctx) ?: throw IllegalStateException("ovozingiz o'rgatilmagan")
+            val spot = PhraseSpotter(ctx, Prefs.phrases(ctx))
+            val who = SpeakerId(ctx)
+            Log.i(AresService.TAG, "tinglagich tayyor")
+            mic = Mic.open(ctx)
+            val S = PhraseSpotter.STEP
+            val ring = ArrayDeque<ShortArray>() // oxirgi ~3 s, faqat xotirada
             var noise = 150.0
-            var active = false
             var hang = 0
+            var peak = 0f
+            var name = ""
+            var top = 0f
+            var topName = ""
+            var after = -1
             while (loop === me && !paused) {
-                val n = ar.read(buf, 0, buf.size)
-                if (n < 0) throw IllegalStateException("mikrofon xatosi $n")
-                if (n == 0) continue
+                val b = ShortArray(S)
+                if (!mic.read(b)) throw IllegalStateException("mikrofon uzildi")
                 beat = SystemClock.elapsedRealtime()
+                ring.addLast(b)
+                if (ring.size > 38) ring.removeFirst()
                 var sum = 0L
-                for (i in 0 until n) sum += abs(buf[i].toInt())
-                val level = sum.toDouble() / n
-                val loud = level > maxOf(MIN_LEVEL, noise * 1.8)
-                // fon shovqinini sekin o'lchab boramiz (gap paytida deyarli o'zgarmaydi)
-                noise = if (loud) noise * 0.998 + level * 0.002 else noise * 0.95 + level * 0.05
-                if (loud) {
-                    if (!active) {
-                        active = true
-                        for (f in pre) { rec.acceptWaveForm(f, f.size); seg.addLast(f) } // gapning boshi yo'qolmasin
-                        pre.clear()
-                    }
-                    hang = 8
+                for (v in b) sum += abs(v.toInt())
+                val level = sum.toDouble() / S
+                val loud = level > maxOf(60.0, noise * 1.5)
+                noise = if (loud) noise * 0.997 + level * 0.003 else noise * 0.95 + level * 0.05
+                val was = hang > 0
+                if (loud) hang = 20 else if (hang > 0) hang--
+                if (hang == 0) {
+                    if (top > 0.02f) Log.i(AresService.TAG, "gap: «$topName» %.2f".format(top))
+                    top = 0f; peak = 0f; after = -1; continue
                 }
-                if (active) {
-                    seg.addLast(buf.copyOf(n))
-                    while (seg.size > 40) seg.removeFirst()
-                    if (rec.acceptWaveForm(buf, n)) { decide(rec.result, m, seg.toList()); seg.clear() }
-                    else if (Prefs.sensitivity(ctx) == 2 && !videoPlaying()) partial(rec.partialResult)
-                    if (!loud && --hang <= 0) {
-                        active = false
-                        decide(rec.finalResult, m, seg.toList())
-                        seg.clear()
-                    }
-                } else {
-                    pre.addLast(buf.copyOf(n))
-                    if (pre.size > 4) pre.removeFirst()
+                var p: Pair<Float, String> = 0f to ""
+                if (!was) { spot.reset(); for (r in ring) p = spot.push(r) } else p = spot.push(b)
+                val sens = Prefs.sens(ctx)
+                val th = PHRASE[p.second]?.get(sens) ?: 1f
+                if (p.first > top) { top = p.first; topName = p.second }
+                if (p.first > th) {
+                    if (p.first > peak) { peak = p.first; name = p.second }
+                    if (after < 0) after = 0
                 }
+                if (after < 0) continue
+                // ibora oxirigacha eshitilsin: cho'qqidan keyin yana 160 ms
+                if (++after < 3 && p.first > th) continue
+                after = -1
+                val seg = tail(ring, S)
+                val e = who.embed(seg)
+                val sv = if (e == null) -9f else owner.rank(ctx, e)
+                val need = OWN[sens]
+                Log.i(AresService.TAG, "wake «$name» ibora=%.2f egasi=%.2f chegara=%.2f".format(peak, sv, need))
+                val pr = probe
+                val mine = sv >= need
+                val quiet = SystemClock.elapsedRealtime() < quietUntil
+                peak = 0f
+                if (pr != null) { // «Sinov» bo'limi: faqat sanaymiz
+                    pr(Event(mine, name, sv))
+                    spot.reset(); ring.clear(); hang = 0
+                    continue
+                }
+                when {
+                    quiet -> if (quietIsEcho) Prefs.bump(ctx, "echo")
+                    !mine -> Prefs.bump(ctx, "begona")
+                    else -> {
+                        Prefs.bump(ctx, "wake")
+                        quiet(3000)
+                        fire(mic, me)
+                        return
+                    }
+                }
+                spot.reset(); ring.clear(); hang = 0
             }
         } catch (e: Exception) {
-            Log.w(AresService.TAG, "hotword loop: ${e.message}")
+            Log.w(AresService.TAG, "hotword: ${e.message}")
             running = false
-            state = "Mikrofon band yoki ruxsat yo'q — qayta urinilmoqda"
+            state = if (Owner.ready(ctx)) "Mikrofon band yoki ruxsat yo'q. Qayta urinilmoqda" else "Avval ovozingizni o'rgating"
             MainActivity.refresh()
             main.postDelayed({ if (!paused && loop === me) { loop = null; listen() } }, 3000)
         } finally {
-            for (f in fx) try { f.release() } catch (_: Exception) {}
-            try { ar?.stop() } catch (_: Exception) {}
-            ar?.release()
-            try { rec?.close() } catch (_: Exception) {}
+            mic?.close()
         }
     }
 
-    private fun videoPlaying(): Boolean = try {
-        Prefs.videoMode(ctx) && ctx.getSystemService(AudioManager::class.java).isMusicActive
-    } catch (_: Exception) {
-        false
-    }
-
-    /** Yakuniy natija: so'z, ishonchlilik va kontekst bo'yicha qaror */
     /**
-     * Qaror (3 bosqich):
-     *  1) cheklangan lug'at «ARES»ga o'xshash so'z topdi — ishonchlilik va davomiylik tekshiriladi;
-     *  2) shu ovoz to'liq lug'atli tanigichdan qayta o'tkaziladi — shovqin/boshqa gap «ARES» bo'lib chiqmaydi;
-     *  3) ketma-ket noto'g'ri uyg'onishlardan keyin 30 daqiqa faqat «Hey ARES» qabul qilinadi.
+     * Yondi. «Salom Ares, Chrome och» deb to'xtamay aytilgan bo'lsa — shu gapning o'zi buyruq bo'ladi;
+     * to'xtab turilgan bo'lsa — signal chiqadi va buyruq kutiladi.
      */
-    private fun decide(json: String?, m: Model, frames: List<ShortArray>) {
-        val o = try { JSONObject(json ?: return) } catch (_: Exception) { return }
-        val arr = o.optJSONArray("result") ?: return
-        val items = (0 until arr.length()).map { arr.getJSONObject(it) }
-        val words = items.map { it.optString("word").lowercase() to it.optDouble("conf", 0.0) }
-        val i = words.indexOfFirst { WAKE_WORD.matches(it.first) }
-        if (i < 0) return
-        val conf = words[i].second
-        val dur = items[i].optDouble("end", 0.0) - items[i].optDouble("start", 0.0)
-        val hey = i > 0 && words[i - 1].first in HEY && words[i - 1].second >= 0.7
-        val video = videoPlaying()
-        val sens = Prefs.sensitivity(ctx)
-        val strict = SystemClock.elapsedRealtime() < strictUntil
-        val need = when {
-            video || sens == 0 -> 0.9
-            sens == 1 -> if (hey) 0.6 else 0.7
-            else -> 0.6
-        }
-        if (SystemClock.elapsedRealtime() < quietUntil) {
-            if (quietIsEcho) Prefs.bump(ctx, "echo")
-            return
-        }
-        when {
-            // video: faqat aniq «Hey ARES» va qisqa ibora (uzun gap ichidagi tasodifiy so'z emas)
-            video && (!hey || conf < need || words.size > 4) -> { Prefs.bump(ctx, "video"); return }
-            (sens == 0 || strict) && !hey -> { Prefs.bump(ctx, "low"); return }
-            conf < need -> { Prefs.bump(ctx, "low"); return }
-            // «ARES» so'zi 0.15–1.8 s davom etadi; qisqa «chirt» yoki cho'zilgan shovqin — emas
-            sens < 2 && (dur < 0.15 || dur > 1.8) -> { Prefs.bump(ctx, "low"); return }
-        }
-        // 2-bosqich: to'liq lug'at bilan qayta tekshirish (yuqori sezgirlikda o'tkazib yuboriladi)
-        // «Hey» + «ARES» birga aniq eshitilsa — ikkinchi tekshiruv shart emas (tezroq va ishonchliroq)
-        if (sens < 2 && !(hey && conf >= 0.7) && !verify(m, frames)) {
-            Prefs.bump(ctx, "verify")
-            return
-        }
-        fire()
-    }
-
-    /** Shu ovozni cheklanmagan tanigichdan o'tkazamiz: matnda «арес»ga o'xshash narsa bo'lishi shart */
-    private fun verify(m: Model, frames: List<ShortArray>): Boolean {
-        if (frames.isEmpty()) return false
-        var r: Recognizer? = null
-        return try {
-            r = Recognizer(m, RATE.toFloat())
-            for (f in frames) r.acceptWaveForm(f, f.size)
-            val text = JSONObject(r.finalResult).optString("text").lowercase()
-            val joined = text.replace(" ", "")
-            Log.i(AresService.TAG, "wake tekshiruv: «$text»")
-            VERIFY.containsMatchIn(joined) || text.contains("ares")
+    private fun fire(mic: Mic, me: Thread) {
+        paused = true
+        loop = null
+        running = false
+        main.post { Overlay.listening(ctx) } // darhol ko'rinsin
+        var cmd: ByteArray? = null
+        try {
+            val gate = SpeechGate(ctx)
+            val head = ShortArray(512 * 16)
+            val b = ShortArray(512)
+            var talk = 0
+            for (i in 0 until 16) {
+                if (!mic.read(b)) break
+                System.arraycopy(b, 0, head, i * 512, 512)
+                if (gate.prob(b, 0) > 0.5f && i >= 4) talk++
+            }
+            if (talk >= 7) cmd = Recorder.record(ctx, mic, head)
         } catch (e: Exception) {
-            Log.w(AresService.TAG, "verify: ${e.message}")
-            true // tekshiruv ishlamasa — eski qoidaga tayanamiz
-        } finally {
-            try { r?.close() } catch (_: Exception) {}
+            Log.w(AresService.TAG, "fire: ${e.message}")
         }
+        mic.close()
+        main.post { onWake(cmd) }
     }
 
-    /** Yuqori sezgirlik: oraliq natijada ham (tezroq, lekin ishonchlilik tekshirilmaydi) */
-    private fun partial(json: String?) {
-        val t = try { JSONObject(json ?: return).optString("partial").lowercase() } catch (_: Exception) { return }
-        if (t.isNotBlank() && WAKE.containsMatchIn(t) && SystemClock.elapsedRealtime() >= quietUntil) fire()
+    /** Iboraning o'zi: oxirgi ~1.7 s, boshidagi jimliksiz */
+    private fun tail(ring: ArrayDeque<ShortArray>, s: Int): ShortArray {
+        val l = ring.toList().takeLast(21)
+        val a = ShortArray(l.size * s)
+        l.forEachIndexed { i, x -> System.arraycopy(x, 0, a, i * s, s) }
+        return trim(a)
     }
 
-    private fun fire() {
-        // uyg'ongandan keyin 4 s qayta uyg'onmaymiz
-        quiet(4000)
-        Prefs.bump(ctx, "wake")
-        main.post { onWake() }
-    }
+    class Event(val mine: Boolean, val phrase: String, val score: Float)
 
     companion object {
-        // «ARES» rus modelida turlicha chiqishi mumkin: арес, арест, орес, орест, арис, арэс.
-        // Lug'atda yo'q so'zlarni Vosk o'zi tashlab yuboradi — shuning uchun bir nechta yaqin variant.
-        private const val GRAMMAR = "[\"эй арес\", \"хэй арес\", \"хей арес\", \"эй арас\", \"арес\", \"арест\", \"орес\", \"орест\", \"арис\", \"арэс\", \"арас\", \"орас\", \"эрес\", \"эрас\", \"ares\", \"hey\", \"эй\", \"хэй\", \"хей\", \"салам\", \"салом\", \"привет\", \"[unk]\"]"
-        private val WAKE = Regex("(^|\\s)((а|о|э)р(а|е|э|и)ст?|ares)(\\s|$)")
-        private val WAKE_WORD = Regex("^((а|о|э)р(а|е|э|и)ст?|ares)$")
-        private val HEY = setOf("эй", "хэй", "хей", "hey")
-        /** To'liq lug'atli matnda (bo'shliqlarsiz): арес, орес, арис, арэс, арест, эрес … */
-        private val VERIFY = Regex("[аоэ]р[аеэиы]с")
-        /** Shu vaqtgacha faqat «Hey ARES» (ketma-ket noto'g'ri uyg'onishlardan keyin) */
-        @Volatile var strictUntil = 0L
-        private val falseTimes = ArrayDeque<Long>()
+        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/orgat.py) */
+        val PHRASE = mapOf(
+            "salom" to floatArrayOf(0.9f, 0.7f, 0.35f, 0.2f, 0.1f),
+            "hey" to floatArrayOf(0.97f, 0.9f, 0.5f, 0.3f, 0.15f),
+            "privet" to floatArrayOf(0.98f, 0.96f, 0.88f, 0.7f, 0.4f),
+        )
+        /** Sezgirlik 0..4: ovoz egasi chegarasi. O'lchovda begonalarning 0.1 / 0.5 / 1 / 1.5 / 2 foizi o'tadi */
+        private val OWN = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)
 
-        /** Buyruqsiz uyg'onish: 10 daqiqada 2 marta bo'lsa — 30 daqiqa qattiq rejim */
-        @Synchronized
-        fun falseWake() {
-            val now = SystemClock.elapsedRealtime()
-            falseTimes.addLast(now)
-            while (falseTimes.isNotEmpty() && now - falseTimes.first() > 10 * 60_000) falseTimes.removeFirst()
-            if (falseTimes.size >= 2) strictUntil = now + 30 * 60_000
-        }
-        private const val RATE = 16000
-        private const val MIN_LEVEL = 110.0
-        /** Ulangan audio effektlar soni (NS/AEC) — sozlamalarda ko'rsatiladi */
-        @Volatile var effects = 0
-        private const val MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip"
+        /** Sinov bo'limi ochiq: yonish o'rniga faqat hodisa beriladi */
+        @Volatile var probe: ((Event) -> Unit)? = null
         @Volatile var state: String = "O'chiq"
 
-        fun modelDir(c: Context) = File(c.filesDir, "vosk-ru")
-        fun modelReady(c: Context) = File(modelDir(c), "ready").exists()
-
-        @Synchronized
-        fun ensureModel(c: Context): File {
-            val dir = modelDir(c)
-            if (modelReady(c)) return dir
-            state = "Tinglash modeli yuklanmoqda (~45 MB, bir marta)…"
-            MainActivity.refresh()
-            dir.deleteRecursively()
-            dir.mkdirs()
-            val resp = OkHttpClient().newCall(Request.Builder().url(MODEL_URL).build()).execute()
-            if (!resp.isSuccessful) throw IllegalStateException("model yuklanmadi (${resp.code})")
-            ZipInputStream(resp.body!!.byteStream()).use { zip ->
-                while (true) {
-                    val e = zip.nextEntry ?: break
-                    // birinchi papka nomini olib tashlaymiz: vosk-model-small-ru-0.22/am/... → am/...
-                    val rel = e.name.substringAfter('/', "")
-                    if (rel.isEmpty() || rel.contains("..")) continue
-                    val out = File(dir, rel)
-                    if (e.isDirectory) out.mkdirs() else {
-                        out.parentFile?.mkdirs()
-                        out.outputStream().use { zip.copyTo(it) }
-                    }
-                }
-            }
-            File(dir, "ready").writeText("ok")
-            return dir
+        fun trim(a: ShortArray): ShortArray {
+            val w = 320
+            var m = 1.0
+            val e = DoubleArray(a.size / w) { k -> var s = 0L; for (i in 0 until w) s += abs(a[k * w + i].toInt()); (s.toDouble() / w).also { if (it > m) m = it } }
+            val th = m * 0.12
+            val f = maxOf(0, e.indexOfFirst { it > th } - 2)
+            val t = minOf(e.size - 1, e.indexOfLast { it > th } + 3)
+            return if (t - f < 20) a else a.copyOfRange(f * w, minOf(a.size, (t + 1) * w))
         }
     }
 }

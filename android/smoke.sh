@@ -52,7 +52,7 @@ adb logcat -d > smoke/logcat2.txt
 if grep -E "FATAL EXCEPTION" smoke/logcat2.txt; then
   echo "❌ tinglash yoqilganda quladi"; grep -A30 "FATAL EXCEPTION" smoke/logcat2.txt | head -60; exit 1
 fi
-grep -q "WakeService" smoke/services2.txt || { echo "❌ WakeService ishlamayapti"; exit 1; }
+if grep -A3 "WakeService" smoke/services2.txt | grep -q "isForeground=true"; then echo "❌ ovoz o'rgatilmasdan tinglayapti"; exit 1; fi
 adb shell dumpsys notification --noredact | grep -E "Hey ARES" | head -3 || true
 # dizaynni tekshirish uchun kichraytirilgan skrinshotlar (logda base64)
 shot() {

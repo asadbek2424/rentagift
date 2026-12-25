@@ -32,7 +32,9 @@ import android.widget.TextView
 object Overlay {
     private val main = Handler(Looper.getMainLooper())
     private var root: LinearLayout? = null
-    private var orb: OrbView? = null
+    private var orb: BrainView? = null
+    private var glow: GlowView? = null
+    private var app: Context? = null
     private var label: TextView? = null
     private var panel: LinearLayout? = null
     private var wm: WindowManager? = null
@@ -55,7 +57,7 @@ object Overlay {
 
     /** Ovoz o'qilayotganda panel yopilib qolmasin */
     fun keep(ms: Long) = main.post {
-        if (root == null) return@post
+        if (root == null && !ListenActivity.open) return@post
         main.removeCallbacks(hide)
         main.postDelayed(hide, ms)
     }
@@ -63,13 +65,22 @@ object Overlay {
     private fun dp(c: Context, v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics).toInt()
 
     private fun show(c: Context, text: String, mode: Mode, ms: Long) = main.post {
+        app = c.applicationContext
+        Fx.mode = when { mode == Mode.LISTEN -> Fx.Mode.LISTEN; mode == Mode.THINK -> Fx.Mode.THINK; AresService.speaking -> Fx.Mode.SPEAK; else -> Fx.Mode.SHOW }
+        // qulf yoki o'chiq ekran: qulf ustidagi to'liq oyna
+        if (ListenActivity.open || ListenActivity.locked(c) || ListenActivity.dark(c)) {
+            drop()
+            ListenActivity.show(c, text)
+            main.removeCallbacks(hide)
+            main.postDelayed(hide, ms)
+            return@post
+        }
         try {
             ensure(c)
             this.mode = mode
             fullText = text
             label?.text = text
             label?.setTextColor(if (text.startsWith("⚠")) Color.parseColor("#ff8a8a") else Color.WHITE)
-            orb?.mode = when (mode) { Mode.LISTEN -> OrbView.Mode.LISTEN; Mode.THINK -> OrbView.Mode.THINK; else -> OrbView.Mode.IDLE }
             if (expanded) label?.maxLines = 10
             main.removeCallbacks(hide)
             main.postDelayed(hide, if (expanded) maxOf(ms, 30_000) else ms)
@@ -135,7 +146,7 @@ object Overlay {
             setPadding(dp(c, 8), 0, dp(c, 8), dp(c, 4))
             setOnClickListener { if (!expanded) expand(c) }
         }
-        val o = OrbView(c).apply { layoutParams = LinearLayout.LayoutParams(dp(c, 210), dp(c, 72)) }
+        val o = BrainView(c).apply { layoutParams = LinearLayout.LayoutParams(dp(c, 170), dp(c, 128)) }
         val t = TextView(c).apply {
             textSize = 14f
             setTextColor(Color.WHITE)
@@ -181,6 +192,19 @@ object Overlay {
         }
         // ekranning boshqa joyiga bosilsa — panel yopiladi (bosish o'sha joyga ham o'tadi)
         box.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) remove(); false }
+        if (Prefs.glow(c)) try {
+            val g = GlowView(c)
+            w.addView(g, WindowManager.LayoutParams(-1, -1, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT).apply {
+                if (android.os.Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                // Android 12+: boshqa ilova ustidagi oyna 0.8 dan xiraroq bo'lsagina bosishlar ostidagi ilovaga o'tadi
+                if (type == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY) alpha = 0.78f
+            })
+            glow = g
+        } catch (_: Exception) {
+        }
         w.addView(box, p)
         wm = w
         lp = p
@@ -191,7 +215,14 @@ object Overlay {
     }
 
     fun remove() = main.post {
-        val r = root ?: return@post
+        ListenActivity.close()
+        drop()
+    }
+
+    private fun drop() {
+        glow?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
+        glow = null
+        val r = root ?: return
         try {
             wm?.removeView(r)
         } catch (_: Exception) {
@@ -203,115 +234,5 @@ object Overlay {
         wm = null
         lp = null
         expanded = false
-    }
-
-    // ------------------------------------------------------------ tasdiq («Ha, yubor» / «Yo'q»)
-    private var askBox: LinearLayout? = null
-    private var askWm: WindowManager? = null
-    private var askCb: ((Boolean) -> Unit)? = null
-
-    /**
-     * Har qanday ekran ustida tasdiq so'rash (Maxsus imkoniyatlar oynasi — Xiaomi fon cheklovi unga ta'sir qilmaydi).
-     * Tashqariga bosish yoki 60 s javobsiz — «Yo'q». Tasdiq faqat «Ha» tugmasi bilan.
-     * Oyna ochilmasa false qaytaradi.
-     */
-    fun confirm(title: String, body: String, cb: (Boolean) -> Unit): Boolean {
-        val a = AresAccessibility.instance ?: return false
-        val latch = java.util.concurrent.CountDownLatch(1)
-        var ok = false
-        main.post {
-            try {
-                answer(false)
-                val c: Context = a
-                val w = c.getSystemService(WindowManager::class.java)
-                val box = LinearLayout(c).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(c, 20), dp(c, 16), dp(c, 20), dp(c, 14))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(c, 24).toFloat()
-                        setColor(Color.argb(245, 8, 12, 22))
-                        setStroke(dp(c, 1), Color.parseColor("#3d8bff"))
-                    }
-                    elevation = dp(c, 12).toFloat()
-                }
-                box.addView(OrbView(c).apply {
-                    layoutParams = LinearLayout.LayoutParams(-1, dp(c, 56))
-                })
-                box.addView(TextView(c).apply {
-                    text = title
-                    textSize = 16f
-                    setTextColor(Color.parseColor("#8fd3ff"))
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(c, 6), 0, 0)
-                })
-                box.addView(TextView(c).apply {
-                    text = body
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    gravity = Gravity.CENTER
-                    maxLines = 4
-                    ellipsize = TextUtils.TruncateAt.END
-                    setPadding(0, dp(c, 6), 0, dp(c, 12))
-                })
-                val row = LinearLayout(c).apply { gravity = Gravity.CENTER }
-                fun btn(t: String, fill: Int, fg: Int, v: Boolean) = Button(c).apply {
-                    text = t
-                    isAllCaps = false
-                    setTextColor(fg)
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(c, 16).toFloat()
-                        setColor(fill)
-                    }
-                    layoutParams = LinearLayout.LayoutParams(0, dp(c, 48), 1f).apply { marginStart = dp(c, 5); marginEnd = dp(c, 5) }
-                    setOnClickListener { answer(v) }
-                }
-                row.addView(btn("Yo'q", Color.parseColor("#1b2336"), Color.WHITE, false))
-                row.addView(btn("Ha, bajar", Color.parseColor("#2f8bff"), Color.WHITE, true))
-                box.addView(row)
-                box.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) answer(false); false }
-                val lp = WindowManager.LayoutParams(
-                    dp(c, 330).coerceAtMost(c.resources.displayMetrics.widthPixels - dp(c, 24)),
-                    WindowManager.LayoutParams.WRAP_CONTENT,
-                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.CENTER
-                }
-                w.addView(box, lp)
-                askBox = box
-                askWm = w
-                askCb = cb
-                main.postDelayed(askTimeout, 60_000)
-                ok = true
-            } catch (_: Exception) {
-                ok = false
-            }
-            latch.countDown()
-        }
-        latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
-        return ok
-    }
-
-    /** «To'xtat»: ochiq savol yopiladi, javob «Yo'q» */
-    fun dismissAsk() {
-        main.post { answer(false) }
-        main.postDelayed({ answer(false) }, 400) // shu lahzada ochilayotgani ham
-    }
-
-    private val askTimeout = Runnable { answer(false) }
-
-    private fun answer(v: Boolean) {
-        main.removeCallbacks(askTimeout)
-        val b = askBox
-        val cb = askCb
-        askBox = null
-        askCb = null
-        if (b != null) try {
-            askWm?.removeView(b)
-        } catch (_: Exception) {
-        }
-        askWm = null
-        cb?.invoke(v)
     }
 }

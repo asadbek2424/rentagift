@@ -203,16 +203,8 @@ object Messaging {
             .apply { if (!sent) put("note", "Bosildi, lekin matn maydonda qoldi — ekranni tekshiring") }
     }
 
-    private fun confirm(c: Context, title: String, body: String): Boolean {
-        Halt.check()
-        val latch = CountDownLatch(1)
-        val res = booleanArrayOf(false)
-        if (Overlay.confirm(title, body) { v -> res[0] = v; latch.countDown() }) {
-            latch.await(65, TimeUnit.SECONDS)
-            return res[0]
-        }
-        return ConfirmActivity.ask(c, title, body)
-    }
+    private fun confirm(c: Context, title: String, body: String): Boolean =
+        FingerActivity.ask(c, title, body).also { if (it) SystemClock.sleep(700) }
 
     private fun waitInput(acc: AresAccessibility, pkg: String, ms: Long): AccessibilityNodeInfo? {
         val end = SystemClock.uptimeMillis() + ms

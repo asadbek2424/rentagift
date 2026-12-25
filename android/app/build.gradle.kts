@@ -49,7 +49,6 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // Oflayn «ARES» so'zini tinglash (Vosk)
-    implementation("com.alphacephei:vosk-android:0.3.47")
-    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    // «Salom Ares» va ovoz egasi: telefon ichida (ONNX)
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 }

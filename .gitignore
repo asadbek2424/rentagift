@@ -13,3 +13,4 @@ pc-agent/ares-agent.exe
 android/test/tmp/
 android/test/node_modules/
 android/app/src/debug/
+android/test/wake/__pycache__/

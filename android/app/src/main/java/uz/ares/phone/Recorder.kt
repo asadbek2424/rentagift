@@ -1,79 +1,69 @@
 package uz.ares.phone
 
-import android.annotation.SuppressLint
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
-import java.io.ByteArrayOutputStream
+import android.content.Context
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
+import kotlin.math.min
 
-/** Buyruqni yozish: gap boshlanishini kutadi, ~1.3 s jimlikdan keyin to'xtaydi (ko'pi bilan 15 s). Natija — WAV. */
+/**
+ * Buyruqni yozish. Gap boshlanishini kutadi, gap tugaganini o'zi sezadi (Silero VAD: musiqa va shovqin gap hisoblanmaydi).
+ * Yozuv faqat xotirada; natija — WAV (faqat uyg'ongandan keyin).
+ */
 object Recorder {
-    private const val RATE = 16000
+    private const val F = 512 // 32 ms
 
-    @SuppressLint("MissingPermission")
-    /** strict=true (suhbat davomi): gap aniqlanmasa — hech narsa yuborilmaydi; waitMs — gap boshlanishini kutish */
-    fun record(maxMs: Int = 15_000, strict: Boolean = false, waitMs: Int = 7000): ByteArray? {
-        val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val rec = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE))
-        val pcm = ByteArrayOutputStream()
-        val buf = ShortArray(RATE / 10) // 100 ms
-        val bytes = ByteBuffer.allocate(buf.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        var spoke = false
-        var silentMs = 0
+    /**
+     * head — uyg'onish iborasidan keyin to'xtamay davom etgan gapning boshi (bo'lsa, gap boshlangan hisoblanadi).
+     * strict — gap aniqlanmasa hech narsa qaytarmaydi.
+     */
+    fun record(c: Context, mic: Mic, head: ShortArray? = null, waitMs: Int = 6000, maxMs: Int = 25_000): ByteArray? {
+        val gate = SpeechGate(c)
+        val out = ArrayList<ShortArray>()
+        var spoke = 0
+        var silent = 0
         var total = 0
-        var noise = 120.0
-        var peakLevel = 0.0
-        try {
-            rec.startRecording()
-            while (total < maxMs) {
-                val n = rec.read(buf, 0, buf.size)
-                if (n <= 0) break
-                total += n * 1000 / RATE
-                var sum = 0L
-                for (i in 0 until n) sum += abs(buf[i].toInt())
-                val level = sum.toDouble() / n
-                if (!spoke && total < 500) noise = noise * 0.6 + level * 0.4 // fon shovqinini o'lchaymiz
-                if (level > peakLevel) peakLevel = level
-                // past ovozli mikrofonlar (Xiaomi va b.) uchun ham: shovqindan 1.8 baravar baland bo'lsa — gap
-                val loud = level > maxOf(180.0, noise * 1.8)
-                if (loud) { spoke = true; silentMs = 0 } else silentMs += n * 1000 / RATE
-                bytes.clear()
-                for (i in 0 until n) bytes.putShort(buf[i])
-                pcm.write(bytes.array(), 0, n * 2)
-                if (spoke && silentMs > 1300) break
-                if (!spoke && total > waitMs) break // 7 s hech narsa demadi
-            }
-        } finally {
-            try { rec.stop() } catch (_: Exception) {}
-            rec.release()
+        var first = -1
+        if (head != null) {
+            var i = 0
+            while (i + F <= head.size) { gate.prob(head, i); out += head.copyOfRange(i, i + F); i += F }
+            spoke = 400
+            first = 0
         }
-        val raw = pcm.toByteArray()
-        // ovoz aniqlanmasa ham, biror tovush bo'lsa — serverga yuboramiz (u yerda aniqroq tekshiriladi)
-        if (raw.size < RATE || (!spoke && (strict || peakLevel < 60))) return null
-        return wav(normalize(raw))
+        val b = ShortArray(F)
+        while (total < maxMs) {
+            if (Thread.currentThread().isInterrupted || !mic.read(b)) break
+            total += 32
+            var s = 0L
+            for (v in b) s += abs(v.toInt())
+            Fx.level = min(1f, s.toFloat() / F / 2600f)
+            out += b.copyOf()
+            val p = gate.prob(b, 0)
+            if (p > 0.5f || (p > 0.35f && silent == 0 && spoke > 0)) {
+                spoke += 32
+                silent = 0
+                if (first < 0) first = out.size
+            } else silent += 32
+            // qisqa gapdan keyin biroz ko'proq kutamiz: odam davomini o'ylayotgan bo'lishi mumkin
+            if (spoke >= 160 && silent >= if (spoke < 900) 1200 else 900) break
+            if (spoke < 160 && total > waitMs) break
+        }
+        Fx.level = 0f
+        if (spoke < 160) return null
+        val from = maxOf(0, first - 12)
+        return wav(out.subList(from, out.size))
     }
 
-    /** Past ovozni kuchaytirish (ko'pi bilan 8 baravar), cho'qqi ~90% */
-    private fun normalize(pcm: ByteArray): ByteArray {
-        val bb = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+    private fun wav(l: List<ShortArray>): ByteArray {
         var peak = 1
-        while (bb.remaining() >= 2) peak = maxOf(peak, abs(bb.short.toInt()))
-        val gain = (29000.0 / peak).coerceIn(1.0, 8.0)
-        if (gain < 1.2) return pcm
-        val out = ByteBuffer.allocate(pcm.size).order(ByteOrder.LITTLE_ENDIAN)
-        bb.rewind()
-        while (bb.remaining() >= 2) out.putShort((bb.short * gain).toInt().coerceIn(-32767, 32767).toShort())
-        return out.array()
-    }
-
-    private fun wav(pcm: ByteArray): ByteArray {
-        val h = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-        h.put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVE".toByteArray())
-        h.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16)
-        h.put("data".toByteArray()).putInt(pcm.size)
-        return h.array() + pcm
+        for (a in l) for (v in a) peak = maxOf(peak, abs(v.toInt()))
+        val gain = (29000f / peak).coerceIn(1f, 8f)
+        val n = l.sumOf { it.size } * 2
+        val h = ByteBuffer.allocate(44 + n).order(ByteOrder.LITTLE_ENDIAN)
+        h.put("RIFF".toByteArray()).putInt(36 + n).put("WAVE".toByteArray())
+        h.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(Mic.RATE).putInt(Mic.RATE * 2).putShort(2).putShort(16)
+        h.put("data".toByteArray()).putInt(n)
+        for (a in l) for (v in a) h.putShort((v * gain).toInt().coerceIn(-32767, 32767).toShort())
+        return h.array()
     }
 }

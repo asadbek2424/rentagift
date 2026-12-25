@@ -11,7 +11,7 @@ class AresApp : Application() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "ARES ishlayapti", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         nm.createNotificationChannel(NotificationChannel(CH_ALERT, "ARES xabarlari", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CH_MIC, "«Hey ARES» tinglash (mikrofon)", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+        nm.createNotificationChannel(NotificationChannel(CH_MIC, "«Salom Ares» tinglash (mikrofon)", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
     }
 
     companion object {
@@ -34,15 +34,26 @@ object Prefs {
     /** Fon rejimi: ilova yopiq bo'lsa ham ARES ishlab turadi (o'chiq — xizmatlar to'xtatiladi) */
     fun background(c: Context) = p(c).getBoolean("background", true)
     fun setBackground(c: Context, on: Boolean) = p(c).edit().putBoolean("background", on).apply()
-    /** Ekran o'chiq paytda ham «Hey ARES» tinglash (o'chiq — batareya tejaladi) */
+    /** Ekran o'chiq paytda ham «Salom Ares» tinglash (o'chiq — batareya tejaladi) */
     fun screenOffListen(c: Context) = p(c).getBoolean("screen_off_listen", true)
     fun setScreenOffListen(c: Context, on: Boolean) = p(c).edit().putBoolean("screen_off_listen", on).apply()
-    /** Uyg'otish sezgirligi: 0 — past (faqat «Hey ARES», aniq), 1 — o'rta, 2 — yuqori */
-    fun sensitivity(c: Context) = p(c).getInt("wake_sens", 1)
-    fun setSensitivity(c: Context, v: Int) = p(c).edit().putInt("wake_sens", v.coerceIn(0, 2)).apply()
-    /** Video rejimi: video/musiqa ijro etilayotganda faqat aniq «Hey ARES»ga uyg'onish, «Aha» ovozsiz */
-    fun videoMode(c: Context) = p(c).getBoolean("video_mode", true)
-    fun setVideoMode(c: Context, on: Boolean) = p(c).edit().putBoolean("video_mode", on).apply()
+    /** Uyg'otish sezgirligi: 0 (qattiq) … 4 (yumshoq), o'rtasi 2 */
+    fun sens(c: Context) = p(c).getInt("sens5", 2).coerceIn(0, 4)
+    fun setSens(c: Context, v: Int) = p(c).edit().putInt("sens5", v.coerceIn(0, 4)).apply()
+    /** Qaysi iboralarga yonadi: salom, hey, privet (botdan yoki ilovadan o'zgaradi) */
+    val ALL = listOf("salom" to "Salom Ares", "hey" to "Hey Ares", "privet" to "Privet Ares")
+    fun phrases(c: Context): List<String> = (p(c).getString("phrases", null)?.split(',') ?: ALL.map { it.first }).filter { x -> ALL.any { it.first == x } }.ifEmpty { listOf("salom") }
+    fun setPhrases(c: Context, l: List<String>) = p(c).edit().putString("phrases", l.filter { x -> ALL.any { it.first == x } }.ifEmpty { listOf("salom") }.joinToString(",")).apply()
+    fun names(c: Context) = ALL.filter { it.first in phrases(c) }.joinToString(", ") { "«${it.second}»" }
+    /** Ekran chetidagi nur va miya */
+    fun glow(c: Context) = p(c).getBoolean("glow", true)
+    fun setGlow(c: Context, on: Boolean) = p(c).edit().putBoolean("glow", on).apply()
+    /** Botdan kelgan sozlamaning raqami (eskisi yangisini bosib ketmasin) */
+    fun wakeRev(c: Context) = p(c).getLong("wake_rev", 0)
+    fun setWakeRev(c: Context, v: Long) = p(c).edit().putLong("wake_rev", v).apply()
+    /** Gaplashayotganda musiqa va video vaqtincha to'xtaydi, keyin o'zi davom etadi */
+    fun holdMusic(c: Context) = p(c).getBoolean("hold_music", true)
+    fun setHoldMusic(c: Context, on: Boolean) = p(c).edit().putBoolean("hold_music", on).apply()
     /** O'z ovozini tanish himoyasi: ARES gapirayotganda va undan keyin qisqa vaqt uyg'onmaslik, AEC/NS */
     fun echoGuard(c: Context) = p(c).getBoolean("echo_guard", true)
     fun setEchoGuard(c: Context, on: Boolean) = p(c).edit().putBoolean("echo_guard", on).apply()
@@ -50,13 +61,13 @@ object Prefs {
     fun stat(c: Context, k: String) = p(c).getInt("st_$k", 0)
     fun bump(c: Context, k: String) = synchronized(this) { p(c).edit().putInt("st_$k", stat(c, k) + 1).apply() }
     fun resetStats(c: Context) = p(c).edit().apply { for (k in STATS) remove("st_$k") }.apply()
-    val STATS = listOf("wake", "false", "low", "verify", "video", "echo")
-    /** Javobni ovoz bilan o'qish — standart: o'chiq (javob faqat ekranda) */
+    val STATS = listOf("wake", "false", "begona", "echo")
+    /** Yozib so'ralganda ham javobni ovozda o'qish (ovozli buyruqqa javob doim ovozda) */
     fun speak(c: Context) = p(c).getBoolean("speak_v2", false)
     fun setSpeak(c: Context, on: Boolean) = p(c).edit().putBoolean("speak_v2", on).apply()
-    /** «ARES» deganda qisqa «Aha» deb javob berish */
-    fun aha(c: Context) = p(c).getBoolean("aha", true)
-    fun setAha(c: Context, on: Boolean) = p(c).edit().putBoolean("aha", on).apply()
+    /** Yonganda signal o'rniga «Aha» deyish */
+    fun aha(c: Context) = p(c).getBoolean("aha2", false)
+    fun setAha(c: Context, on: Boolean) = p(c).edit().putBoolean("aha2", on).apply()
     /** Suhbat rejimi: javobdan keyin «ARES»siz yana tinglash */
     fun follow(c: Context) = p(c).getBoolean("follow", true)
     fun setFollow(c: Context, on: Boolean) = p(c).edit().putBoolean("follow", on).apply()
