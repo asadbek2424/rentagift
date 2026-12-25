@@ -56,6 +56,19 @@ Eski agent o'zi yangilanadi, qayta ulash shart emas.
    - **Barcha fayllar**: fayl topish va yuborish.
 6. «Maxsus imkoniyatlar» yoqilmasa: telefon sozlamalari → Ilovalar → ARES → uch nuqta → **Cheklangan sozlamalarga ruxsat berish**.
 
+**«Salom Ares» bilan yoqish (Android)**
+
+1. Ilovada **Ovozimni o'rgatish** ni bosing: 24 marta aytasiz, 2 daqiqa. Ovoz yozuvi saqlanmaydi.
+2. **Ruxsatlar → Asosiy yordamchi** da ARES'ni tanlang. Shunda ekran o'chiq bo'lsa ham, telefon qayta yonsa ham tinglaydi.
+3. Xiaomi bo'lsa: **Boshqa ruxsatlarni ochish** → «Qulf ekranida ko'rsatish» va «Fonda ishlaganda qalqib chiquvchi oynalar» ni yoqing.
+4. «Salom Ares» deng, signaldan keyin buyruq bering. To'xtamay «Salom Ares, ertaga ob-havo qanaqa» desangiz ham bo'ladi.
+
+- Botda `/uygotish`: qaysi iboralarga yonishi, sezgirligi, qulfda tinglashi va gapiradigan ovozi.
+- Yonmay qolsa, yumshoqroq qiling. O'zi yonib ketsa, qattiqroq.
+- Yuborish, o'chirish, o'rnatish va to'lovdan oldin barmoq izi yoki PIN so'raydi.
+- Naushnikda musiqa paytida telefon o'z mikrofoni bilan eshitadi. Telefon cho'ntakda bo'lsa, eshitmay qolishi mumkin.
+- **Sozlamalar → Sinov**: necha marta to'g'ri va yolg'on yonganini, batareya sarfini o'lchaydi.
+
 **Mac va iPhone:** hali tayyor emas.
 
 **Uzish:** `/qurilmalar` → «Uzish» yoki saytda qurilma shaklini bosib «Uzish».
@@ -95,6 +108,7 @@ Botga ham, saytga ham bir xil yozasiz. Ovozli xabar ham bo'ladi.
 |---|---|
 | `/ulash` | Qurilma qo'shish: Windows yoki Android. Kod 5 daqiqa ishlaydi, bir marta |
 | `/qurilmalar` | Ulangan qurilmalar va «Uzish» tugmasi |
+| `/uygotish` | «Salom Ares» sozlamalari |
 | `/holat` | Hozir nima qilyapti, navbat, sarf |
 | `/vazifalar` | Ochiq vazifa va eslatmalar |
 | `/xotira` | Nimalarni biladi. Qidirish: `/xotira Ali` |
