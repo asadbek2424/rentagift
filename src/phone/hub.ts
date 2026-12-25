@@ -408,6 +408,17 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
     return json(res, 200, { token: r.token, id: r.id });
   });
 
+  externalRoute("GET", /^\/phone\/app\/(version\.json|[0-9a-f]{64}\.apk)$/, async ({ req, res, params }) => {
+    if (!(await byToken(bearer(req)))) return json(res, 401, { error: "token" });
+    const app = await import("./app.js");
+    try {
+      if (params[0] === "version.json") return json(res, 200, await app.appMeta());
+      await app.sendApp(params[0].slice(0, 64), req.headers.range, res);
+    } catch (e: any) {
+      if (!res.headersSent) json(res, 502, { error: String(e?.message ?? e).slice(0, 200) });
+    }
+  });
+
   externalRoute("GET", /^\/phone\/file\/([\w-]{16,})$/, async ({ req, res, params }) => {
     if (!(await byToken(bearer(req)))) return json(res, 401, { error: "token" });
     const f = outbox.get(params[0]);
