@@ -46,6 +46,7 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
     private val mel = Models.get(c, "melspectrogram")
     private val emb = Models.get(c, "embedding_model")
     private val heads = phrases.map { Models.get(c, "${it}_ares") }
+    private val weights = phrases.map { Personal.weights(c, it) }
     private val raw = FloatArray(STEP + 480)
     private val mels = FloatArray(76 * 32)
     private val feats = FloatArray(16 * 96)
@@ -57,6 +58,9 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
     }
 
     init { reset() }
+
+    /** Oxirgi qadamda har ibora modelining 64 o'lchamli belgisi (moslash uchun) */
+    val last = Array(phrases.size) { FloatArray(64) }
 
     /** Natija: eng yuqori ehtimol va iborasi. Yetarli ovoz yig'ilmaguncha 0. */
     fun push(pcm: ShortArray): Pair<Float, String> {
@@ -75,7 +79,12 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
         var best = 0f
         var who = ""
         heads.forEachIndexed { i, h ->
-            val p = 1f / (1f + exp(-Models.run(h, feats, 1, 16, 96)[0]))
+            val z = Models.run(h, feats, 1, 16, 96) // [0] — umumiy javob, qolgani — belgi
+            System.arraycopy(z, 1, last[i], 0, 64)
+            val w = weights[i]
+            var s = w[64]
+            for (k in 0 until 64) s += w[k] * last[i][k]
+            val p = 1f / (1f + exp(-s))
             if (p > best) { best = p; who = phrases[i] }
         }
         return best to who
@@ -216,7 +225,57 @@ class Owner(val list: List<FloatArray>) {
             cached = Owner(l)
         }
 
-        fun clear(c: Context) { file(c).delete(); cached = null }
+        fun clear(c: Context) { file(c).delete(); Personal.clear(c); cached = null }
+    }
+}
+
+/**
+ * Ibora modelini egasining talaffuziga moslash (telefon ichida, ~1 s): umumiy modelning oxirgi qatlami
+ * uning namunalariga suriladi, minglab «yonmasin» misollari bilan ushlab turiladi.
+ */
+object Personal {
+    private fun floats(b: ByteArray) = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { f -> FloatArray(f.remaining()).also { f.get(it) } }
+    private fun asset(c: Context, n: String) = floats(c.assets.open("wake/$n").use { it.readBytes() })
+    private fun file(c: Context, p: String) = java.io.File(c.filesDir, "ibora_$p.bin")
+
+    fun weights(c: Context, p: String): FloatArray = try {
+        if (file(c, p).length() == 65L * 4) floats(file(c, p).readBytes()) else asset(c, "${p}_w.bin")
+    } catch (_: Exception) {
+        asset(c, "${p}_w.bin")
+    }
+
+    fun clear(c: Context) = Prefs.ALL.forEach { file(c, it.first).delete() }
+
+    fun adapt(c: Context, p: String, pos: List<FloatArray>) {
+        if (pos.size < 6) return
+        val w0 = asset(c, "${p}_w.bin")
+        val neg = asset(c, "${p}_neg.bin")
+        val n = neg.size / 64
+        val w = DoubleArray(65) { w0[it].toDouble() }
+        val g = DoubleArray(65)
+        for (it in 0 until 400) {
+            for (k in 0..64) g[k] = 0.02 * (w[k] - w0[k])
+            for (x in pos) {
+                var s = w[64]
+                for (k in 0 until 64) s += w[k] * x[k]
+                val e = (1 / (1 + exp(-s)) - 1) * 0.5 / pos.size
+                for (k in 0 until 64) g[k] += e * x[k]
+                g[64] += e
+            }
+            for (i in 0 until n) {
+                var s = w[64]
+                val o = i * 64
+                for (k in 0 until 64) s += w[k] * neg[o + k]
+                val e = 1 / (1 + exp(-s)) * 3 / n
+                if (e < 1e-9) continue
+                for (k in 0 until 64) g[k] += e * neg[o + k]
+                g[64] += e
+            }
+            for (k in 0..64) w[k] -= 0.05 * g[k]
+        }
+        val b = java.nio.ByteBuffer.allocate(65 * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (v in w) b.putFloat(v.toFloat())
+        file(c, p).writeBytes(b.array())
     }
 }
 

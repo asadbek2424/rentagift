@@ -22,12 +22,12 @@ import kotlin.math.min
 class EnrollActivity : Activity() {
     private class Step(val phrase: String, val how: String)
 
-    private val steps = List(8) { Step("salom", "Oddiy ovozda ayting") } +
-        List(4) { Step("salom", "Telefonni bir qadam uzoqroq qo'yib ayting") } +
-        List(3) { Step("salom", "Sekinroq, past ovozda ayting") } +
-        List(3) { Step("salom", "Tezroq ayting") } +
-        List(3) { Step("hey", "Endi boshqa ibora") } +
-        List(3) { Step("privet", "Oxirgi ibora") }
+    private val steps = List(5) { Step("salom", "Oddiy ovozda ayting") } +
+        List(3) { Step("salom", "Telefonni bir qadam uzoqroq qo'yib ayting") } +
+        List(2) { Step("salom", "Past ovozda ayting") } +
+        List(2) { Step("salom", "Tezroq ayting") } +
+        List(6) { Step("hey", if (it < 4) "Endi boshqa ibora. Oddiy ovozda" else "Uzoqroqdan ayting") } +
+        List(6) { Step("privet", if (it < 4) "Oxirgi ibora. Oddiy ovozda" else "Tezroq ayting") }
 
     private lateinit var big: TextView
     private lateinit var how: TextView
@@ -85,7 +85,7 @@ class EnrollActivity : Activity() {
 
     private fun intro() {
         big.text = "Ovozingizni o'rgatamiz"
-        how.text = "${steps.size} marta «Salom Ares» deysiz, 2 daqiqa. Shundan keyin ARES faqat sizning ovozingizga yonadi.\n\nTinch xonada boshlang."
+        how.text = "${steps.size} marta «Salom Ares», «Hey Ares» va «Privet Ares» deysiz, 2 daqiqa. Shundan keyin ARES faqat sizning ovozingizga yonadi.\n\nTinch xonada boshlang."
         info.text = "Ovoz yozuvi saqlanmaydi. Telefonda faqat raqamli belgisi qoladi."
         btn.text = "Boshlash"
         btn.setOnClickListener { begin() }
@@ -117,6 +117,8 @@ class EnrollActivity : Activity() {
             Thread.sleep(500) // tinglagich mikrofonni bo'shatsin
             val id = SpeakerId(this)
             val got = ArrayList<FloatArray>()
+            val belgi = HashMap<String, ArrayList<FloatArray>>()
+            Personal.clear(this) // moslash umumiy modeldan boshlanadi
             val mic = Mic.open(this)
             try {
                 steps.forEachIndexed { i, s ->
@@ -126,15 +128,17 @@ class EnrollActivity : Activity() {
                         val name = Prefs.ALL.first { it.first == s.phrase }.second
                         ui { big.text = "«$name»"; how.text = s.how; if (tries == 0) info.text = "${i + 1} / ${steps.size}"; Fx.mode = Fx.Mode.LISTEN }
                         val a = utter(mic) ?: continue
-                        val why = when {
+                        val why0 = when {
                             a.size < 16000 * 5 / 10 -> "Juda qisqa eshitildi"
                             a.size > 16000 * 28 / 10 -> "Uzun gap bo'lib ketdi. Faqat «$name» deng"
-                            phrase(a, s.phrase) < (if (tries < 3) 0.4f else 0.15f) -> "«$name» aniq eshitilmadi"
                             else -> null
                         }
+                        val m = if (why0 == null) marks(a, s.phrase, 0f) else null
+                        val why = why0 ?: if (m!!.first < (if (tries < 2) 0.3f else 0.03f)) "«$name» aniq eshitilmadi" else null
                         val e = if (why == null) id.embed(a) else null
                         if (e != null) {
                             got += e
+                            belgi.getOrPut(s.phrase) { ArrayList() }.apply { addAll(m!!.second.take(3)); addAll(marks(a, s.phrase, 0.3f).second.take(2)) }
                             ui { info.text = "✓  ${i + 1} / ${steps.size}" }
                             Sound.chime(true)
                             break
@@ -154,6 +158,8 @@ class EnrollActivity : Activity() {
             var l: List<FloatArray> = got
             repeat(2) { val o = Owner(l); l = l.filter { o.score(it) > o.self - 0.2f } }
             if (l.size < 16) return again("Namunalar bir-biriga o'xshamadi. Yoningizda boshqa odam gapirmasin, qayta urinib ko'ring.")
+            ui { big.text = "Hisoblanmoqda…"; how.text = "Ovozingizga moslayapman"; info.text = "" }
+            for ((p, x) in belgi) Personal.adapt(this, p, x)
             Owner.save(this, l)
             Prefs.resetStats(this)
             ui {
@@ -180,16 +186,21 @@ class EnrollActivity : Activity() {
         }
     }
 
-    private fun phrase(a: ShortArray, want: String): Float {
+    /** Ibora ehtimoli va eng kuchli paytlardagi belgilari. hiss — ustiga qo'shiladigan shovqin (ko'chaga chidamli bo'lsin) */
+    private fun marks(a: ShortArray, want: String, hiss: Float): Pair<Float, List<FloatArray>> {
         val s = PhraseSpotter(this, listOf(want))
         val x = ShortArray(16000 * 2 + a.size + 6400)
-        for (i in x.indices) x[i] = ((i * 31) % 17 - 8).toShort()
-        System.arraycopy(a, 0, x, 16000 * 2, a.size)
-        var best = 0f
+        var pw = 0.0
+        for (v in a) pw += v.toDouble() * v
+        val amp = 8 + hiss * kotlin.math.sqrt(pw / a.size)
+        val r = java.util.Random(a.size.toLong())
+        for (i in x.indices) x[i] = ((if (i - 32000 in a.indices) a[i - 32000].toInt() else 0) + r.nextGaussian() * amp).toInt().coerceIn(-32767, 32767).toShort()
+        val all = ArrayList<Pair<Float, FloatArray>>()
         val b = ShortArray(PhraseSpotter.STEP)
         var i = 0
-        while (i + b.size <= x.size) { System.arraycopy(x, i, b, 0, b.size); best = maxOf(best, s.push(b).first); i += b.size }
-        return best
+        while (i + b.size <= x.size) { System.arraycopy(x, i, b, 0, b.size); val p = s.push(b).first; if (p > 0f) all += p to s.last[0].copyOf(); i += b.size }
+        all.sortByDescending { it.first }
+        return (all.firstOrNull()?.first ?: 0f) to all.map { it.second }
     }
 
     /** Bitta aytilgan ibora: boshidan oxirigacha */
