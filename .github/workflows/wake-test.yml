@@ -28,3 +28,8 @@ jobs:
           for s in train test; do curl -sSfLo $s.tar.gz $H/datasets/google/fleurs/resolve/main/data/uz_uz/audio/$s.tar.gz || echo "YOQ fleurs $s"; done
           ls -la voices sv *.onnx *.gz | awk '{print $5,$9}'
       - run: python -u android/test/wake/egasi.py
+      - name: Modelni branch'ga qo'yish
+        run: |
+          mkdir -p android/app/src/main/assets/wake; cp out/speaker* android/app/src/main/assets/wake/
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android/app/src/main/assets/wake; git commit -qm "Ovoz egasi modeli"; git push -q origin "HEAD:$GITHUB_REF_NAME"
