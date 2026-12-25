@@ -95,14 +95,17 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
     }
 }
 
-/** Ovoz egasining belgisi: 80 polosali log-mel (Kaldi uslubi) → 192/256/512 o'lchamli vektor */
+/** Ovoz egasining belgisi: 80 polosali log-mel (Kaldi uslubi) → 120 o'lchamli vektor */
 class SpeakerId(c: Context) {
     private val net = Models.get(c, "speaker")
+    private val lda: FloatArray = java.nio.ByteBuffer.wrap(c.assets.open("wake/speaker_lda.bin").use { it.readBytes() }).order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { b -> FloatArray(b.remaining()).also { b.get(it) } }
 
     fun embed(pcm: ShortArray): FloatArray? {
         val f = fbank(pcm) ?: return null
-        val e = Models.run(net, f, 1, (f.size / MEL).toLong(), MEL.toLong())
-        return norm(e)
+        val e = norm(Models.run(net, f, 1, (f.size / MEL).toLong(), MEL.toLong()))
+        // qisqa iboraga moslash: odamni farqlaydigan yo'nalishlar kuchaytiriladi (o'rtacha + 120 qatorli matritsa)
+        val d = e.size
+        return norm(FloatArray(lda.size / d - 1) { r -> var v = 0f; val o = (r + 1) * d; for (i in 0 until d) v += (e[i] - lda[i]) * lda[o + i]; v })
     }
 
     companion object {
