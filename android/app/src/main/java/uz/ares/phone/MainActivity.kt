@@ -161,8 +161,11 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ ko'rinish
     private var lastSig = ""
+    private var renders = 0
 
     private fun render() {
+        renders++
+        if (renders % 20 == 0) android.util.Log.i(AresService.TAG, "chizildi: $renders")
         val y = scroll.scrollY
         col.removeAllViews()
         header()
