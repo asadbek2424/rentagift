@@ -10,7 +10,7 @@ def _e(q):
     a,s,_=q;x=u.wrap(a,s);pe=int(1.6*SR)+len(a);return u.emb(x).astype(np.float32),pe
 def H(k):return ort.InferenceSession(AS+f'{k}_ares.onnx',so)
 def win(E):return np.lib.stride_tricks.sliding_window_view(E,16,axis=0).transpose(0,2,1)
-def z(h,W):return np.concatenate([h.run(None,{'x':W[i:i+2048].astype(np.float32)})[0] for i in range(0,len(W),2048)])
+def z(h,W):return np.concatenate([h.run(None,{'x':np.ascontiguousarray(W[i:i+1],dtype=np.float32)})[0] for i in range(len(W))])
 # oyna i ning oxiri (namuna): mel 76+8*(i+15) kadr
 end=lambda i:(76+8*(i+15))*160+240
 with Pool(4) as p:
