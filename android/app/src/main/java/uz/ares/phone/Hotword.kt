@@ -113,8 +113,8 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                 after = -1
                 val seg = tail(ring, S)
                 val e = who.embed(seg)
-                val sv = if (e == null) 0f else owner.score(e)
-                val need = limit(owner, sens)
+                val sv = if (e == null) -9f else owner.rank(ctx, e)
+                val need = OWN[sens]
                 Log.i(AresService.TAG, "wake «$name» ibora=%.2f egasi=%.2f chegara=%.2f".format(peak, sv, need))
                 val pr = probe
                 val mine = sv >= need
@@ -189,12 +189,8 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
     companion object {
         /** Sezgirlik 0..4: ibora ehtimoli chegarasi */
         val PHRASE = floatArrayOf(0.97f, 0.93f, 0.85f, 0.7f, 0.5f)
-        /** Sezgirlik 0..4: ovoz egasi chegarasiga tuzatish */
-        private val OWN = floatArrayOf(0.08f, 0.04f, 0f, -0.05f, -0.1f)
-
-        fun limit(o: Owner, sens: Int): Float = (o.self - 0.1f).coerceIn(BASE - 0.05f, BASE + 0.15f) + OWN[sens]
-        /** O'lchovdan: begona ovozlarning ~1% i shu chegaradan o'tadi (android/test/wake) */
-        const val BASE = 0.5f
+        /** Sezgirlik 0..4: ovoz egasi chegarasi. O'lchovda begonalarning 0.1 / 0.5 / 1 / 1.5 / 2 foizi o'tadi */
+        private val OWN = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)
 
         /** Sinov bo'limi ochiq: yonish o'rniga faqat hodisa beriladi */
         @Volatile var probe: ((Event) -> Unit)? = null

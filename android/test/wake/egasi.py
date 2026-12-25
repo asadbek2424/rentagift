@@ -65,4 +65,4 @@ for dim in(60,100,160):
     for sh in(.05,.2):
         L=lda(dim,sh);ev(f'LDA {dim} {sh}',lambda x:(x-mu)@L.T);
 L=lda(120,.1);ev('LDA 120 .1',lambda x:(x-mu)@L.T);ev('LDA 120 .1 + snorm',lambda x:(x-mu)@L.T,True)
-os.makedirs('out',exist_ok=True);np.concatenate([mu.astype(np.float32),L.astype(np.float32).ravel()]).tofile('out/speaker_lda.bin');os.replace(g,'out/speaker.onnx');print('olcham',len(mu),L.shape)
+os.makedirs('out',exist_ok=True);np.concatenate([mu.astype(np.float32),L.astype(np.float32).ravel()]).tofile('out/speaker_lda.bin');np.stack([nz(nz((E[s]-mu)@L.T).mean(0)) for s in TR]).astype(np.float32).tofile('out/speaker_cohort.bin');os.replace(g,'out/speaker.onnx');print('olcham',len(mu),L.shape)

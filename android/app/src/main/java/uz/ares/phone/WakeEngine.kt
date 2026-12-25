@@ -204,9 +204,39 @@ class Owner(val list: List<FloatArray>) {
         SpeakerId.cos(c, list[k])
     }.sorted().let { it[it.size / 5] }
 
+    /** Oddiy o'xshashlik (−1..1) */
     fun score(e: FloatArray): Float = SpeakerId.cos(center, e)
 
+    @Volatile private var mine: Pair<Float, Float>? = null
+
+    /**
+     * Begonalarga nisbatan o'xshashlik: bu ovoz egasiga 339 xil odamga qaraganda qanchalik yaqin.
+     * O'lchovda 1.0 dan yuqorisini begonalarning ~1% i, egasining ~94% i oladi (android/test/wake/egasi.py).
+     */
+    fun rank(c: Context, e: FloatArray): Float {
+        val co = cohort(c)
+        val m = mine ?: top(co, center).also { mine = it }
+        val t = top(co, e)
+        val s = score(e)
+        return ((s - m.first) / m.second + (s - t.first) / t.second) / 2
+    }
+
+    private fun top(co: FloatArray, x: FloatArray): Pair<Float, Float> {
+        val d = x.size
+        val l = FloatArray(co.size / d) { r -> var s = 0f; for (i in 0 until d) s += co[r * d + i] * x[i]; s }
+        l.sortDescending()
+        val k = l.copyOf(minOf(60, l.size))
+        val a = k.average()
+        return a.toFloat() to (sqrt(k.sumOf { (it - a) * (it - a) } / k.size).toFloat() + 1e-6f)
+    }
+
     companion object {
+        private var co: FloatArray? = null
+
+        @Synchronized
+        private fun cohort(c: Context): FloatArray = co ?: java.nio.ByteBuffer.wrap(c.assets.open("wake/speaker_cohort.bin").use { it.readBytes() })
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { b -> FloatArray(b.remaining()).also { b.get(it) } }.also { co = it }
+
         private fun file(c: Context) = java.io.File(c.filesDir, "ovozim.bin")
         @Volatile private var cached: Owner? = null
         fun ready(c: Context) = file(c).exists()
