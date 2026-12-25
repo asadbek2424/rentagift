@@ -2,6 +2,8 @@ from umumiy import *
 import torch,torch.nn as nn
 from multiprocessing import Pool
 t0=time.time()
+tk=np.load('turkiy.npy',allow_pickle=True).item()
+for k in tk:mo[k]=mo[k]+tk[k]
 def bank1(a):return emb(clip(a[0]))
 def bank(X,times):
     with Pool(4) as p:return np.stack(p.map(_b,[(a,i) for i in range(times) for a in X],chunksize=64)).astype(np.float32)
@@ -11,9 +13,9 @@ def _b(q):
     if getattr(u,'_pid',0)!=os.getpid():
         u._pid=os.getpid();o=ort.SessionOptions();o.intra_op_num_threads=1;u.ms=ort.InferenceSession('melspectrogram.onnx',o);u.es=ort.InferenceSession('embedding_model.onnx',o);u.R=np.random.default_rng(os.getpid())
     return u.emb(u.clip(q[0]))
-F={}
+F={};NA={}
 for k in('salom','hey','privet','xato'):
-    F[k]=np.concatenate([bank(tr[k][0],2 if k!='xato' else 1),bank([x[0] for x in mo[k]],6 if k!='xato' else 4)]);print(k,F[k].shape,int(time.time()-t0),flush=True)
+    _a=bank(tr[k][0],2 if k!='xato' else 1);F[k]=np.concatenate([_a,bank([x[0] for x in mo[k]],4 if k!='xato' else 3)]);NA[k]=len(_a);print(k,F[k].shape,int(time.time()-t0),flush=True)
 # Yonmasligi kerak bo'lgan iboralar OQIM sifatida: model gapning yarmini eshitib qaror qilmasin («salom a…»)
 def _s(a):
     import umumiy as u
@@ -25,7 +27,7 @@ def streams(X):
     for l in L:i.append(np.arange(o,o+len(l)-15));o+=len(l)
     return torch.tensor(E),torch.tensor(np.concatenate(i))
 def cutx(a): # iboraning oxirgi so'zi aytib bo'linmagan holati
-    n=int(SR*np.random.uniform(.28,.5));return a[:max(4000,len(a)-n)]
+    n=int(SR*np.random.uniform(.36,.6));return a[:max(4000,len(a)-n)]
 NX={k:streams([x for x in tr[k][0]]+[x[0] for x in mo[k]]) for k in('xato','salom','hey','privet')}
 CX={k:streams([cutx(x) for x in tr[k][0][::2]]+[cutx(x[0]) for x in mo[k]]) for k in('salom','hey','privet')}
 print('oqimlar',{k:len(v[1]) for k,v in NX.items()},int(time.time()-t0),flush=True)
@@ -53,10 +55,10 @@ def train(k):
             hard=sc.topk(6000).indices
             with torch.no_grad():sb=torch.cat([m(B[bi[i:i+8192][:,None]+ix])[:,0] for i in range(0,len(bi),8192)])
             bh=bi[sb.topk(20000).indices];m.train()
-        p=P[torch.randint(len(P),(256,))]+torch.randn(256,16,96)*.6
+        p=P[torch.cat([torch.randint(NA[k],(110,)),torch.randint(NA[k],len(P),(146,))])]+torch.randn(256,16,96)*.6
         L=[p,A[torch.randint(len(A)-16,(512,))[:,None]+ix],O[torch.randint(len(O),(256,))],B[bi[torch.randint(len(bi),(512,))][:,None]+ix]]
         if hard is not None:L+=[A[hard[torch.randint(len(hard),(192,))][:,None]+ix],B[bh[torch.randint(len(bh),(384,))][:,None]+ix]]
-        x=torch.cat(L);y=torch.zeros(len(x));y[:256]=.98;w=torch.ones(len(x));w[256:]=1+1.5*s/T
+        x=torch.cat(L);y=torch.zeros(len(x));y[:256]=.98;w=torch.ones(len(x));w[:256]=2.5
         l=(nn.functional.binary_cross_entropy_with_logits(m(x)[:,0],y,reduction='none')*w).mean();o.zero_grad();l.backward();o.step();sch.step()
     return m.eval(),hard,B,bh
 def feat(m,E):
@@ -83,7 +85,7 @@ for k in('salom','hey','privet'):
     mx=lambda f,w,b:sg(f[:,1:]@w+b).max()
     who=[x[1] for x in te[k]];xw=[x[1] for x in te['xato']];tx=[x[2] for x in te['xato']]
     print(f'\n--- {k} ({int(time.time()-t0)} s)')
-    for th in(.5,.7,.85,.93,.97):
+    for th in(.15,.3,.5,.7,.85,.93,.97):
         s={c:np.array([mx(f,w,b) for f in G[c]]) for c in conds};xs=np.array([mx(f,w,b) for f in X])
         print(f"umumiy  {th}: "+' '.join(f"{c} {np.mean(s[c]>th)*100:.0f}%" for c in conds)+f" | yolgon {fires(sg(fs[:,1:]@w+b),th)/h:.2f}/soat | oxshash {np.mean(xs>th)*100:.0f}%")
     print('  qaysi oxshash gapga yonadi (0.85):',{t:f"{np.mean([x>.85 for x,q in zip(xs,tx) if q==t])*100:.0f}%" for t in dict.fromkeys(tx) if np.mean([x>.85 for x,q in zip(xs,tx) if q==t])>.1})
@@ -93,8 +95,8 @@ for k in('salom','hey','privet'):
         ii=[i for i,q in enumerate(who) if q==v];en=ii[:ne];ts=ii[ne:]
         P=np.concatenate([(lambda f:f[np.argsort(-f[:,0])[:3],1:])(G['toza'][i]) for i in en]+[(lambda f:f[np.argsort(-f[:,0])[:2],1:])(G['10dB'][i]) for i in en]).astype(np.float64)
         w2,b2=adapt(w,b,P,N.astype(np.float64))
-        for th in(.5,.7,.85,.93,.97):
+        for th in(.15,.3,.5,.7,.85,.93,.97):
             for c in conds:res.setdefault((th,c),[]).extend(mx(G[c][i],w2,b2)>th for i in ts)
             fa.setdefault(th,[]).append(fires(sg(fs[:,1:]@w2+b2),th)/h);xr.setdefault(th,[]).extend(mx(X[i],w2,b2)>th for i,q in enumerate(xw) if q==v)
         print(f"   {v:26} {np.mean([mx(G['10dB'][i],w,b)>.85 for i in ts])*100:.0f}% -> {np.mean([mx(G['10dB'][i],w2,b2)>.85 for i in ts])*100:.0f}%")
-    for th in(.5,.7,.85,.93,.97):print(f"moslash {th}: "+' '.join(f"{c} {np.mean(res[th,c])*100:.0f}%" for c in conds)+f" | yolgon {np.mean(fa[th]):.2f}/soat (eng komi {max(fa[th]):.2f}) | oxshash {np.mean(xr[th])*100:.0f}%",flush=True)
+    for th in(.15,.3,.5,.7,.85,.93,.97):print(f"moslash {th}: "+' '.join(f"{c} {np.mean(res[th,c])*100:.0f}%" for c in conds)+f" | yolgon {np.mean(fa[th]):.2f}/soat (eng komi {max(fa[th]):.2f}) | oxshash {np.mean(xr[th])*100:.0f}%",flush=True)

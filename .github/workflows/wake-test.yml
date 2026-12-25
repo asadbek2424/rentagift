@@ -32,6 +32,7 @@ jobs:
         with: { path: d, key: "ovoz-${{ hashFiles('android/test/wake/data.py') }}" }
       - if: steps.ovoz.outputs.cache-hit != 'true'
         run: python -u android/test/wake/data.py
+      - run: python -u android/test/wake/turkiy.py
       - run: python -u android/test/wake/orgat.py
       - name: Modellarni branch'ga qo'yish
         run: |

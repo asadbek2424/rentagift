@@ -23,7 +23,7 @@ def noise(n):
         f=np.fft.rfft(w);f/=np.maximum(1,np.arange(len(f)))**.5;return np.fft.irfft(f,n)
     i=R.integers(0,len(ntr)-n);j=R.integers(0,len(ntr)-n);return ntr[i:i+n].astype(np.float32)+ntr[j:j+n]
 def mix(a,snr):
-    a=a.astype(np.float32);b=noise(len(a));p=np.sqrt(np.mean(a[np.abs(a)>300]**2)+1);return a+b/np.sqrt(np.mean(b**2)+1e-9)*p/10**(snr/20)
+    a=a.astype(np.float32);b=noise(len(a));v=a[np.abs(a)>300];p=np.sqrt(np.mean(v**2)+1) if len(v) else 300.;return a+b/np.sqrt(np.mean(b**2)+1e-9)*p/10**(snr/20)
 def room(a):
     n=int(SR*R.uniform(.1,.45));h=R.standard_normal(n)*np.exp(-6.9*np.arange(n)/n)*R.uniform(.05,.35);h[0]=1
     return np.fft.irfft(np.fft.rfft(a,len(a)+n)*np.fft.rfft(h,len(a)+n))[:len(a)]
