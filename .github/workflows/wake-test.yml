@@ -32,4 +32,17 @@ jobs:
         with: { path: d, key: "ovoz-${{ hashFiles('android/test/wake/data.py') }}" }
       - if: steps.ovoz.outputs.cache-hit != 'true'
         run: python -u android/test/wake/data.py
-      - run: python -u android/test/wake/moslash.py
+      - uses: actions/cache@v4
+        id: turkiy
+        with: { path: turkiy.npy, key: "turkiy-${{ hashFiles('android/test/wake/turkiy.py') }}" }
+      - if: steps.turkiy.outputs.cache-hit != 'true'
+        run: python -u android/test/wake/turkiy.py
+      - run: python -u android/test/wake/orgat.py
+      - name: Modellarni branch'ga qo'yish
+        run: |
+          mkdir -p android/app/src/main/assets/wake
+          cp out/* melspectrogram.onnx embedding_model.onnx android/app/src/main/assets/wake/
+          curl -sSfLo android/app/src/main/assets/wake/silero_vad.onnx https://github.com/snakers4/silero-vad/raw/v5.1.2/src/silero_vad/data/silero_vad.onnx
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android/app/src/main/assets/wake; git commit -qm "Salom Ares: o'rgatilgan modellar"; git pull -q --rebase origin "$GITHUB_REF_NAME"; git push -q origin "HEAD:$GITHUB_REF_NAME"
+          ls -la android/app/src/main/assets/wake

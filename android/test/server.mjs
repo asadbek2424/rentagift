@@ -87,7 +87,7 @@ adb('shell','am','start','-W','-n','uz.ares.phone/.MainActivity');await zz(2500)
 ck('o\'rgatilmagan: tinglamaydi, o\'rgatish taklif qilinadi',/hali o.rgatilmagan/.test(ui()));
 ck('o\'rgatish oynasi',tapText("Ovozimni o.rgatish .2 daqiqa."));await zz(2500);shot('f-orgatish');mic('orgat');const e0=Date.now();ck('boshlandi',tapText('Boshlash'));
 const okE=await until(async()=>{const x=ui();if(/Tayyor!/.test(x))return x;if(/Qayta boshlash/.test(x))return ' ';await zz(4000);return null},240000);
-shot('g-tayyor');ck('24 namuna o\'rganildi ('+Math.round((Date.now()-e0)/1000)+' s)',okE&&okE!==' '&&/\d+ ta namuna/.exec(okE)?.[0],(ui().match(/text="[^"]{4,}"/g)||[]).join(' ').slice(0,400));console.log('   ',okE&&/\d+ ta namuna/.exec(okE)?.[0]);
+shot('g-tayyor');ck('24 namuna o\'rganildi ('+Math.round((Date.now()-e0)/1000)+' s)',okE&&okE!==' '&&/\d+ ta namuna/.exec(okE)?.[0],(ui().match(/text="[^"]{4,}"/g)||[]).join(' ').slice(0,400));console.log('   ',okE&&/\d+ ta namuna[^"]*/.exec(okE)?.[0]);
 tapText('Yopish');await zz(2500);const svc=()=>adb('shell','dumpsys','activity','services','uz.ares.phone');ck('tinglagich yondi, bildirishnomada to\'xtatish tugmasi',/WakeService/.test(svc())&&/Tinglashni to.xtatish/.test(adb('shell','dumpsys','notification','--noredact')));
 const wake=async(n,ms=22000)=>{const k=asks.length;mic(n);const a=await until(()=>asks[k],ms);await zz(a?13000:500);return a} // javobdan keyingi suhbat tinglashi ham tugasin;
 const ok1=l=>{const m=/egasi=(-?[\d.]+) chegara=(-?[\d.]+)/.exec(l);return m&&+m[1]>=+m[2]};const wavs=a=>a?Buffer.from(a.audio,'base64').length/32000:0;

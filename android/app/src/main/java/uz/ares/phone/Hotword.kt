@@ -196,9 +196,9 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
     companion object {
         /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/orgat.py) */
         val PHRASE = mapOf(
-            "salom" to floatArrayOf(0.9f, 0.7f, 0.45f, 0.25f, 0.1f),
-            "hey" to floatArrayOf(0.97f, 0.93f, 0.7f, 0.4f, 0.2f),
-            "privet" to floatArrayOf(0.985f, 0.97f, 0.94f, 0.8f, 0.5f),
+            "salom" to floatArrayOf(0.9f, 0.7f, 0.35f, 0.2f, 0.1f),
+            "hey" to floatArrayOf(0.97f, 0.9f, 0.5f, 0.3f, 0.15f),
+            "privet" to floatArrayOf(0.98f, 0.96f, 0.88f, 0.7f, 0.4f),
         )
         /** Sezgirlik 0..4: ovoz egasi chegarasi. O'lchovda begonalarning 0.1 / 0.5 / 1 / 1.5 / 2 foizi o'tadi */
         private val OWN = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)

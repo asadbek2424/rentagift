@@ -282,6 +282,13 @@ object Personal {
 
     fun clear(c: Context) = Prefs.ALL.forEach { file(c, it.first).delete() }
 
+    /** Moslashgandan keyin shu namuna o'rtacha sezgirlikda yonarmidi */
+    fun knows(c: Context, p: String, z: List<FloatArray>): Boolean {
+        val w = weights(c, p)
+        val th = Hotword.PHRASE[p]?.get(2) ?: 0.5f
+        return z.any { x -> var s = w[64]; for (k in 0 until 64) s += w[k] * x[k]; 1f / (1f + exp(-s)) > th }
+    }
+
     fun adapt(c: Context, p: String, pos: List<FloatArray>) {
         if (pos.size < 6) return
         val w0 = asset(c, "${p}_w.bin")

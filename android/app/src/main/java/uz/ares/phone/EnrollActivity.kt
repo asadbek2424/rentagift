@@ -117,6 +117,7 @@ class EnrollActivity : Activity() {
             Thread.sleep(500) // tinglagich mikrofonni bo'shatsin
             val id = SpeakerId(this)
             val got = ArrayList<FloatArray>()
+            val heard = HashMap<String, ArrayList<List<FloatArray>>>()
             val belgi = HashMap<String, ArrayList<FloatArray>>()
             Personal.clear(this) // moslash umumiy modeldan boshlanadi
             val calc = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -139,8 +140,9 @@ class EnrollActivity : Activity() {
                             calc.execute {
                                 val e = id.embed(a)
                                 val m = marks(a, s.phrase, 0f)
-                                if (e != null && m.first > 0.003f) {
+                                if (e != null) {
                                     got += e
+                                    heard.getOrPut(s.phrase) { ArrayList() } += m.second.take(4)
                                     belgi.getOrPut(s.phrase) { ArrayList() }.apply { addAll(m.second.take(3)); addAll(marks(a, s.phrase, 0.3f).second.take(2)) }
                                 }
                             }
@@ -167,12 +169,14 @@ class EnrollActivity : Activity() {
             repeat(2) { val o = Owner(l); l = l.filter { o.score(it) > o.self - 0.2f } }
             if (l.size < 16) return again("Namunalar bir-biriga o'xshamadi. Yoningizda boshqa odam gapirmasin, qayta urinib ko'ring.")
             for ((p, x) in belgi) Personal.adapt(this, p, x)
+            val known = Prefs.ALL.joinToString(", ") { (p, n) -> "$n ${heard[p]?.count { Personal.knows(this, p, it) } ?: 0}/${heard[p]?.size ?: 0}" }
+            android.util.Log.i(AresService.TAG, "o'rgatildi: $known")
             Owner.save(this, l)
             Prefs.resetStats(this)
             ui {
                 big.text = "Tayyor!"
                 how.text = "Endi ARES faqat sizning ovozingizga yonadi. «Salom Ares» deb ko'ring."
-                info.text = "${l.size} ta namuna o'rganildi"
+                info.text = "${l.size} ta namuna o'rganildi. Tanildi: $known"
                 skip.visibility = android.view.View.INVISIBLE
                 btn.text = "Yopish"
                 btn.setOnClickListener { finish() }
@@ -203,11 +207,19 @@ class EnrollActivity : Activity() {
         val r = java.util.Random(a.size.toLong())
         for (i in x.indices) x[i] = ((if (i - 32000 in a.indices) a[i - 32000].toInt() else 0) + r.nextGaussian() * amp).toInt().coerceIn(-32767, 32767).toShort()
         val all = ArrayList<Pair<Float, FloatArray>>()
+        val near = ArrayList<FloatArray>()
         val b = ShortArray(PhraseSpotter.STEP)
         var i = 0
-        while (i + b.size <= x.size) { System.arraycopy(x, i, b, 0, b.size); val p = s.push(b).first; if (p > 0f) all += p to s.last[0].copyOf(); i += b.size }
-        all.sortByDescending { it.first }
-        return (all.firstOrNull()?.first ?: 0f) to all.map { it.second }
+        while (i + b.size <= x.size) { System.arraycopy(x, i, b, 0, b.size); val p = s.push(b).first
+            i += b.size
+            if (p > 0f) {
+                all += p to s.last[0].copyOf()
+                if (i - (32000 + a.size) in 0..4 * PhraseSpotter.STEP) near += s.last[0].copyOf()
+            }
+        }
+        val best = all.maxOfOrNull { it.first } ?: 0f
+        // talaffuz modelga notanish bo'lsa: ibora tugagan paytdagi belgilar olinadi, model shularga moslashadi
+        return best to (if (best > 0.3f) all.sortedByDescending { it.first }.map { it.second } else near)
     }
 
     /** Bitta aytilgan ibora: boshidan oxirigacha */
