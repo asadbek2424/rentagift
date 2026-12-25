@@ -322,7 +322,7 @@ class MainActivity : Activity() {
             setOnClickListener { listen() }
         })
         col.addView(TextView(this).apply {
-            text = "Hey ARES"
+            text = "Salom ARES"
             textSize = 32f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
@@ -334,6 +334,7 @@ class MainActivity : Activity() {
             AresService.busy -> "O'ylayapman…" to CYAN
             wakeOn -> "Men tinglayapman…" to GREEN
             Prefs.wake(this) && WakeService.state == WakeService.State.RUNNING -> Hotword.state to CYAN
+            !Owner.ready(this) -> "Ovozingiz hali o'rgatilmagan" to Color.parseColor("#ffab40")
             !Prefs.wake(this) -> "Ovozli uyg'otish o'chiq — orbni bosing" to DIM
             else -> "Tinglash to'xtatilgan — Sozlamalarni oching" to Color.parseColor("#ffab40")
         }
@@ -342,6 +343,7 @@ class MainActivity : Activity() {
         text(sr, st, 16f, Color.parseColor("#c9d3ea"))
         col.addView(sr)
         if (AresService.busy) button(col, "⏹  To'xtatish") { AresService.instance?.cancel() }
+        if (!Owner.ready(this)) button(col, "Ovozimni o'rgatish (2 daqiqa)", true) { go2(EnrollActivity::class.java) }
         inputPill()
         replyCard()
         quickSettings()
@@ -474,13 +476,13 @@ class MainActivity : Activity() {
         top.addView(icon(R.drawable.ic_chevron, 24, Color.WHITE))
         c.addView(top)
         divider(c)
-        switchRow(c, R.drawable.ic_mic, "«ARES» deb chaqirganda tinglash", null, Prefs.wake(this)) { on ->
+        switchRow(c, R.drawable.ic_mic, "«Salom Ares» deganda yonish", null, Prefs.wake(this)) { on ->
             Prefs.setWake(this, on)
             if (on && !has(Manifest.permission.RECORD_AUDIO)) askBasics()
             WakeService.sync(this)
         }
         divider(c)
-        switchRow(c, R.drawable.ic_speaker, "Javobni ovoz bilan o'qish", null, Prefs.speak(this)) { on -> Prefs.setSpeak(this, on) }
+        switchRow(c, R.drawable.ic_speaker, "Yozganimga ham ovozda javob", "Ovozli buyruqqa doim ovozda javob beradi", Prefs.speak(this)) { on -> Prefs.setSpeak(this, on) }
     }
 
     private fun outlineBtn(res: Int, label: String, onClick: () -> Unit) = LinearLayout(this).apply {
@@ -580,67 +582,63 @@ class MainActivity : Activity() {
         otherCard()
     }
 
+    private fun go2(c: Class<*>) = startActivity(Intent(this, c))
+
     private fun wakeCard() {
         val c = card()
-        text(c, "Uyg'otish va himoya", 16f, GOLD, true)
-        text(c, "Uyg'otish sezgirligi", 14f, Color.WHITE).setPadding(0, dp(8), 0, dp(4))
-        val seg = LinearLayout(this).apply {
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#0e1a3a"))
-            }
+        text(c, "«Salom Ares» bilan yoqish", 16f, GOLD, true)
+        if (!Owner.ready(this)) {
+            text(c, "Avval ovozingizni o'rgating: 24 marta aytasiz, 2 daqiqa. Begona ovozga yonmaydi.", 14f)
+            button(c, "Ovozimni o'rgatish", true) { go2(EnrollActivity::class.java) }
         }
-        val sens = Prefs.sensitivity(this)
-        listOf("Past", "O'rta", "Yuqori").forEachIndexed { i, l ->
-            seg.addView(TextView(this).apply {
-                text = l
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setTextColor(if (i == sens) Color.WHITE else DIM)
-                setPadding(0, dp(10), 0, dp(10))
-                if (i == sens) background = GradientDrawable().apply {
-                    cornerRadius = dp(13).toFloat()
-                    colors = intArrayOf(Color.parseColor("#3a9bff"), Color.parseColor("#1550d6"))
-                }
-                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-                setOnClickListener { Prefs.setSensitivity(this@MainActivity, i); render() }
-            })
+        text(c, "Qaysi iboralarga yonsin", 14f, Color.WHITE).setPadding(0, dp(10), 0, 0)
+        val on = Prefs.phrases(this)
+        for ((id, name) in Prefs.ALL) switchRow(c, R.drawable.ic_mic, name, null, id in on) { v ->
+            val l = if (v) Prefs.phrases(this) + id else Prefs.phrases(this) - id
+            if (l.isEmpty()) toastLike("Kamida bitta ibora qolishi kerak")
+            else { Prefs.setPhrases(this, l.distinct()); WakeService.instance?.reloadAudio() }
+            render()
         }
-        c.addView(seg)
-        text(c, when (sens) {
-            0 -> "Faqat aniq «Hey ARES» (ikkala so'z, yuqori ishonchlilik). Noto'g'ri uyg'onish eng kam."
-            1 -> "«ARES» yoki «Hey ARES»; har uyg'onish ikkinchi marta tekshiriladi. Tavsiya etiladi."
-            else -> "Tez va uzoqdan ham uyg'onadi, ikkinchi tekshiruvsiz — shovqinda xato uyg'onishi mumkin."
-        }, 12f, DIM)
         divider(c)
-        switchRow(c, R.drawable.ic_video, "Video ko'rish rejimi", "Video/musiqa paytida faqat aniq «Hey ARES»; «Aha» ovozsiz, video to'xtamaydi", Prefs.videoMode(this)) { on -> Prefs.setVideoMode(this, on) }
-        switchRow(c, R.drawable.ic_speaker, "Ovozli javob", "O'chiq — javob faqat ekranda", Prefs.speak(this)) { on -> Prefs.setSpeak(this, on) }
+        val sens = Prefs.sens(this)
+        val names = listOf("Juda qattiq", "Qattiq", "O'rtacha", "Yumshoq", "Juda yumshoq")
+        val lab = text(c, "Sezgirlik: ${names[sens]}", 14f, Color.WHITE)
+        lab.setPadding(0, dp(10), 0, 0)
+        c.addView(android.widget.SeekBar(this).apply {
+            max = 4
+            progress = sens
+            progressTintList = ColorStateList.valueOf(BLUE)
+            thumbTintList = ColorStateList.valueOf(CYAN)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: android.widget.SeekBar?, v: Int, u: Boolean) { lab.text = "Sezgirlik: ${names[v]}" }
+                override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(s: android.widget.SeekBar?) { Prefs.setSens(this@MainActivity, progress) }
+            })
+        })
+        text(c, "Yonmay qolsa, yumshoqroq qiling. O'zi yonib ketsa, qattiqroq.", 12f, DIM)
+        divider(c)
+        switchRow(c, R.drawable.ic_phone, "Qulf va o'chiq ekranda ham", "Batareyani ko'proq oladi", Prefs.screenOffListen(this)) { v -> Prefs.setScreenOffListen(this, v); WakeService.instance?.applyScreen() }
+        switchRow(c, R.drawable.ic_sparkle, "Ekran chetida nur", null, Prefs.glow(this)) { v -> Prefs.setGlow(this, v) }
+        switchRow(c, R.drawable.ic_video, "Musiqani vaqtincha to'xtatish", "Gaplashib bo'lgach, o'zi davom etadi", Prefs.holdMusic(this)) { v -> Prefs.setHoldMusic(this, v) }
+        switchRow(c, R.drawable.ic_mic, "Signal o'rniga «Aha»", null, Prefs.aha(this)) { v -> Prefs.setAha(this, v) }
+        switchRow(c, R.drawable.ic_refresh, "Suhbat rejimi", "Javobdan keyin «Salom Ares»siz yana tinglaydi", Prefs.follow(this)) { v -> Prefs.setFollow(this, v) }
         val fx = listOfNotNull(if (NoiseSuppressor.isAvailable()) "shovqin pasaytirish" else null, if (AcousticEchoCanceler.isAvailable()) "aks-sado o'chirish" else null)
-        switchRow(c, R.drawable.ic_ear, "O'z ovozini tanish himoyasi",
-            "ARES gapirayotganda va keyin 1.5 s uyg'onmaydi. Telefonda: " + (if (fx.isEmpty()) "AEC/NS yo'q" else fx.joinToString(", ")),
-            Prefs.echoGuard(this)) { on ->
-            Prefs.setEchoGuard(this, on)
+        switchRow(c, R.drawable.ic_ear, "Shovqindan tozalash", if (fx.isEmpty()) "Bu telefonda yo'q" else fx.joinToString(", "), Prefs.echoGuard(this)) { v ->
+            Prefs.setEchoGuard(this, v)
             WakeService.instance?.reloadAudio()
         }
-        switchRow(c, R.drawable.ic_mic, "«Aha» deyish", "Uyg'onganda qisqa ovozli javob", Prefs.aha(this)) { on -> Prefs.setAha(this, on) }
-        switchRow(c, R.drawable.ic_refresh, "Suhbat rejimi", "Javobdan keyin «ARES»siz yana tinglash", Prefs.follow(this)) { on -> Prefs.setFollow(this, on) }
-
         divider(c)
-        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(2)) }
-        head.addView(icon(R.drawable.ic_chart, 20, CYAN).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
-        text(head, "Noto'g'ri uyg'onishlar statistikasi", 15f, Color.WHITE, true)
-        c.addView(head)
         val w = Prefs.stat(this, "wake")
-        val f = Prefs.stat(this, "false")
-        text(c, "Uyg'onishlar: $w  •  buyruqsiz (noto'g'ri): $f" + (if (w > 0) "  (${f * 100 / w}%)" else ""), 13f)
-        text(c, "Rad etildi — past ishonchlilik: ${Prefs.stat(this, "low")}", 13f, DIM)
-        text(c, "Rad etildi — ikkinchi tekshiruvdan o'tmadi: ${Prefs.stat(this, "verify")}", 13f, DIM)
-        text(c, "Rad etildi — video paytida: ${Prefs.stat(this, "video")}", 13f, DIM)
-        if (android.os.SystemClock.elapsedRealtime() < Hotword.strictUntil)
-            text(c, "Yaqinda ketma-ket noto'g'ri uyg'ondi — 30 daqiqa faqat «Hey ARES» qabul qilinadi", 12f, Color.parseColor("#ffab40"))
-        text(c, "Bloklandi — ARES o'z ovozi: ${Prefs.stat(this, "echo")}", 13f, DIM)
-        button(c, "Statistikani tozalash") { Prefs.resetStats(this); render() }
+        text(c, "Yondi: $w. Buyruqsiz: ${Prefs.stat(this, "false")}. Begona ovoz rad etildi: ${Prefs.stat(this, "begona")}.", 13f, DIM)
+        if (Owner.ready(this)) {
+            button(c, "Sinov: necha marta to'g'ri yonadi") { go2(TestActivity::class.java) }
+            button(c, "Ovozimni qayta o'rgatish") { go2(EnrollActivity::class.java) }
+            button(c, "O'rgatilgan ovozni o'chirish") {
+                AlertDialog.Builder(this).setTitle("O'chirilsinmi?").setMessage("Qayta o'rgatmaguningizcha «Salom Ares» ishlamaydi.")
+                    .setPositiveButton("O'chirish") { _, _ -> Owner.clear(this); WakeService.sync(this); render() }.setNegativeButton("Yo'q", null).show()
+            }
+        }
     }
 
     private fun otherCard() {
@@ -791,7 +789,7 @@ class MainActivity : Activity() {
             WakeService.sync(this)
             render()
         }
-        switch(c, "Ovozli uyg'otish — «Hey ARES»", Prefs.wake(this)) { on ->
+        switch(c, "«Salom Ares» deganda yonish", Prefs.wake(this)) { on ->
             Prefs.setWake(this, on)
             if (on && !has(Manifest.permission.RECORD_AUDIO)) askBasics()
             WakeService.sync(this)
@@ -821,7 +819,7 @@ class MainActivity : Activity() {
             WakeService.state == WakeService.State.BLOCKED -> "To'xtatilgan — Android fonda ruxsat bermadi" to false
             else -> "To'xtatilgan" to false
         }
-        row(c, "«Hey ARES» tinglash", wakeText, wakeOk,
+        row(c, "«Salom Ares» tinglash", wakeText, wakeOk,
             if (WakeService.want(this) && WakeService.instance == null) "Yoqish" else null) { WakeService.sync(this); render() }
 
         // batareya sarfi — faqat o'lchangan raqamlar
@@ -871,7 +869,11 @@ class MainActivity : Activity() {
         val locOk = has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)
         val pm = getSystemService(PowerManager::class.java)
         val rows = listOf(
-            Perm("Mikrofon va bildirishnoma", "ovozli buyruq, «ARES» so'zi", has(Manifest.permission.RECORD_AUDIO) && (Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS))) { askBasics() },
+            Perm("Asosiy yordamchi", "ekran o'chiq va telefon qayta yonganda ham tinglaydi", AresAssistant.chosen(this)) {
+                open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+            },
+            Perm("Barmoq izi yoki qulf", "yuborish, o'chirish, o'rnatish va to'lovni tasdiqlash", FingerActivity.ready(this)) { open(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+            Perm("Mikrofon va bildirishnoma", "ovozli buyruq, «Salom Ares»", has(Manifest.permission.RECORD_AUDIO) && (Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS))) { askBasics() },
             Perm("Maxsus imkoniyatlar", "ekranni o'qish, bosish, yozish, ilova ochish, skrinshot", AresAccessibility.instance != null) {
                 open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             },
@@ -930,6 +932,12 @@ class MainActivity : Activity() {
                 setOnClickListener { p.fix() }
             })
             c.addView(r)
+        }
+        if (Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")) {
+            text(c, "Xiaomi: «Boshqa ruxsatlar» ichida ikkitasini yoqing: «Qulf ekranida ko'rsatish» va «Fonda ishlaganda qalqib chiquvchi oynalar». Shunda qulf turganda ham ekran yonadi.", 13f, GOLD).setPadding(0, dp(10), 0, 0)
+            button(c, "Boshqa ruxsatlarni ochish") {
+                open(Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", packageName))
+            }
         }
         // bank ilovalari (Click, Payme …) ekranni boshqaruvchi xizmat yoqiq bo'lsa ishlamaydi —
         // ularni aldamaymiz, xizmatni haqiqatan o'chiramiz; qayta yoqish — tizim tugmasi bilan

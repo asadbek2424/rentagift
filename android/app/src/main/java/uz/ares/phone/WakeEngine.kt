@@ -1,0 +1,246 @@
+package uz.ares.phone
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.content.Context
+import java.nio.FloatBuffer
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Uyg'otish iborasi va ovoz egasi — hammasi telefon ichida (ONNX), internetsiz:
+ *  1) mel → 96 o'lchamli nutq belgisi (har 80 ms) → ibora modeli («salom ares», «hey ares», «privet ares»);
+ *  2) ibora topilsa, o'sha 1–2 soniyadan ovoz egasining belgisi olinadi va o'rgatilgan ovoz bilan solishtiriladi.
+ * Ovoz faqat xotirada (oxirgi ~3 s) turadi, diskka yozilmaydi.
+ */
+object Models {
+    private val env: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
+    private val cache = HashMap<String, OrtSession>()
+
+    @Synchronized
+    fun get(c: Context, asset: String): OrtSession = cache.getOrPut(asset) {
+        val o = OrtSession.SessionOptions().apply { setIntraOpNumThreads(1); setInterOpNumThreads(1); addConfigEntry("session.intra_op.allow_spinning", "0") }
+        env.createSession(c.assets.open("wake/$asset.onnx").use { it.readBytes() }, o)
+    }
+
+    fun run(s: OrtSession, x: FloatArray, vararg shape: Long): FloatArray =
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(x), shape).use { t ->
+            s.run(mapOf(s.inputNames.first() to t)).use { r ->
+                val b = (r[0] as OnnxTensor).floatBuffer
+                FloatArray(b.remaining()).also { b.get(it) }
+            }
+        }
+
+    fun env() = env
+}
+
+/** Oqim: 80 ms (1280 namuna) beriladi, har iboraning ehtimoli (0..1) qaytadi */
+class PhraseSpotter(c: Context, private val phrases: List<String>) {
+    private val mel = Models.get(c, "melspectrogram")
+    private val emb = Models.get(c, "embedding_model")
+    private val heads = phrases.map { Models.get(c, "${it}_ares") }
+    private val raw = FloatArray(STEP + 480)
+    private val mels = FloatArray(76 * 32)
+    private val feats = FloatArray(16 * 96)
+    private var warm = 0
+
+    fun reset() {
+        raw.fill(0f); mels.fill(0f); feats.fill(0f)
+        warm = 0
+    }
+
+    init { reset() }
+
+    /** Natija: eng yuqori ehtimol va iborasi. Yetarli ovoz yig'ilmaguncha 0. */
+    fun push(pcm: ShortArray): Pair<Float, String> {
+        System.arraycopy(raw, STEP, raw, 0, 480)
+        for (i in 0 until STEP) raw[480 + i] = pcm[i].toFloat()
+        val m = Models.run(mel, raw, 1, raw.size.toLong())
+        val n = m.size / 32
+        System.arraycopy(mels, n * 32, mels, 0, mels.size - n * 32)
+        for (i in m.indices) mels[mels.size - m.size + i] = m[i] / 10f + 2f
+        warm++
+        if (warm < 10) return 0f to ""
+        val e = Models.run(emb, mels, 1, 76, 32, 1)
+        System.arraycopy(feats, 96, feats, 0, feats.size - 96)
+        System.arraycopy(e, 0, feats, feats.size - 96, 96)
+        if (warm < 26) return 0f to ""
+        var best = 0f
+        var who = ""
+        heads.forEachIndexed { i, h ->
+            val p = 1f / (1f + exp(-Models.run(h, feats, 1, 16, 96)[0]))
+            if (p > best) { best = p; who = phrases[i] }
+        }
+        return best to who
+    }
+
+    companion object {
+        const val STEP = 1280
+    }
+}
+
+/** Ovoz egasining belgisi: 80 polosali log-mel (Kaldi uslubi) → 192/256/512 o'lchamli vektor */
+class SpeakerId(c: Context) {
+    private val net = Models.get(c, "speaker")
+
+    fun embed(pcm: ShortArray): FloatArray? {
+        val f = fbank(pcm) ?: return null
+        val e = Models.run(net, f, 1, (f.size / MEL).toLong(), MEL.toLong())
+        return norm(e)
+    }
+
+    companion object {
+        const val MEL = 80
+        private const val N = 512
+        private const val LEN = 400
+        private const val HOP = 160
+        private val win = FloatArray(LEN) { (0.54 - 0.46 * cos(2 * PI * it / (LEN - 1))).toFloat() }
+        private val cosT = FloatArray(N / 2) { cos(2 * PI * it / N).toFloat() }
+        private val sinT = FloatArray(N / 2) { sin(2 * PI * it / N).toFloat() }
+        private fun hz2mel(h: Double) = 1127.0 * ln(1 + h / 700)
+        private val bank: Array<FloatArray> = run {
+            val lo = hz2mel(20.0); val hi = hz2mel(8000.0); val dm = (hi - lo) / (MEL + 1)
+            Array(MEL) { b ->
+                val l = lo + b * dm; val c = l + dm; val r = c + dm
+                FloatArray(N / 2) { k -> val m = hz2mel(k * 16000.0 / N); (if (m <= l || m >= r) 0.0 else if (m <= c) (m - l) / dm else (r - m) / dm).toFloat() }
+            }
+        }
+
+        fun norm(e: FloatArray): FloatArray {
+            var s = 0f
+            for (v in e) s += v * v
+            s = sqrt(s) + 1e-9f
+            return FloatArray(e.size) { e[it] / s }
+        }
+
+        fun cos(a: FloatArray, b: FloatArray): Float {
+            var s = 0f
+            for (i in a.indices) s += a[i] * b[i]
+            return s
+        }
+
+        fun fbank(x: ShortArray): FloatArray? {
+            val t = (x.size - LEN) / HOP + 1
+            if (t < 20) return null
+            val out = FloatArray(t * MEL)
+            val re = FloatArray(N); val im = FloatArray(N)
+            for (f in 0 until t) {
+                val o = f * HOP
+                var mean = 0f
+                for (i in 0 until LEN) mean += x[o + i]
+                mean /= LEN
+                re.fill(0f); im.fill(0f)
+                for (i in LEN - 1 downTo 0) {
+                    val v = x[o + i] - mean
+                    val q = if (i > 0) x[o + i - 1] - mean else v
+                    re[i] = (v - 0.97f * q) * win[i]
+                }
+                fft(re, im)
+                for (b in 0 until MEL) {
+                    var s = 0f
+                    val w = bank[b]
+                    for (k in 0 until N / 2) if (w[k] != 0f) s += w[k] * (re[k] * re[k] + im[k] * im[k])
+                    out[f * MEL + b] = ln(max(s, 1.1920929e-7f))
+                }
+            }
+            for (b in 0 until MEL) {
+                var m = 0f
+                for (f in 0 until t) m += out[f * MEL + b]
+                m /= t
+                for (f in 0 until t) out[f * MEL + b] -= m
+            }
+            return out
+        }
+
+        private fun fft(re: FloatArray, im: FloatArray) {
+            var j = 0
+            for (i in 1 until N) {
+                var bit = N shr 1
+                while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+                j = j xor bit
+                if (i < j) { val a = re[i]; re[i] = re[j]; re[j] = a; val b = im[i]; im[i] = im[j]; im[j] = b }
+            }
+            var len = 2
+            while (len <= N) {
+                val st = N / len
+                for (i in 0 until N step len) for (k in 0 until len / 2) {
+                    val c = cosT[k * st]; val s = -sinT[k * st]
+                    val p = i + k; val q = p + len / 2
+                    val a = re[q] * c - im[q] * s; val b = re[q] * s + im[q] * c
+                    re[q] = re[p] - a; im[q] = im[p] - b
+                    re[p] += a; im[p] += b
+                }
+                len = len shl 1
+            }
+        }
+    }
+}
+
+/** O'rgatilgan ovoz: faqat raqamli belgilar saqlanadi (ovoz yozuvi emas). Faqat shu telefonda. */
+class Owner(val list: List<FloatArray>) {
+    private val center: FloatArray = SpeakerId.norm(FloatArray(list[0].size) { i -> list.sumOf { it[i].toDouble() }.toFloat() })
+    /** O'z namunalarining o'zaro o'xshashligi (har biri qolganlarining markazi bilan) */
+    val self: Float = list.indices.map { k ->
+        val c = SpeakerId.norm(FloatArray(center.size) { i -> list.indices.filter { it != k }.sumOf { list[it][i].toDouble() }.toFloat() })
+        SpeakerId.cos(c, list[k])
+    }.sorted().let { it[it.size / 5] }
+
+    fun score(e: FloatArray): Float = SpeakerId.cos(center, e)
+
+    companion object {
+        private fun file(c: Context) = java.io.File(c.filesDir, "ovozim.bin")
+        @Volatile private var cached: Owner? = null
+        fun ready(c: Context) = file(c).exists()
+
+        fun load(c: Context): Owner? = cached ?: try {
+            java.io.DataInputStream(file(c).inputStream().buffered()).use { s ->
+                val n = s.readInt(); val d = s.readInt()
+                Owner(List(n) { FloatArray(d) { s.readFloat() } }).also { cached = it }
+            }
+        } catch (_: Exception) {
+            null
+        }
+
+        fun save(c: Context, l: List<FloatArray>) {
+            java.io.DataOutputStream(file(c).outputStream().buffered()).use { s ->
+                s.writeInt(l.size); s.writeInt(l[0].size)
+                for (e in l) for (v in e) s.writeFloat(v)
+            }
+            cached = Owner(l)
+        }
+
+        fun clear(c: Context) { file(c).delete(); cached = null }
+    }
+}
+
+/** Gap bor-yo'qligi (Silero VAD, 32 ms). Musiqa va shovqinni nutqdan ajratadi. */
+class SpeechGate(c: Context) {
+    private val net = Models.get(c, "silero_vad")
+    private var state = FloatArray(2 * 128)
+    private val ctx = FloatArray(64)
+
+    fun prob(pcm: ShortArray, off: Int): Float {
+        val x = FloatArray(576)
+        System.arraycopy(ctx, 0, x, 0, 64)
+        for (i in 0 until 512) x[64 + i] = pcm[off + i] / 32768f
+        System.arraycopy(x, 512, ctx, 0, 64)
+        val env = Models.env()
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(x), longArrayOf(1, 576)).use { a ->
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(state), longArrayOf(2, 1, 128)).use { b ->
+                OnnxTensor.createTensor(env, java.nio.LongBuffer.wrap(longArrayOf(16000)), longArrayOf()).use { sr ->
+                    net.run(mapOf("input" to a, "state" to b, "sr" to sr)).use { r ->
+                        (r[1] as OnnxTensor).floatBuffer.get(state)
+                        return (r[0] as OnnxTensor).floatBuffer.get(0)
+                    }
+                }
+            }
+        }
+    }
+}

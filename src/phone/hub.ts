@@ -27,6 +27,9 @@ import { Offline } from "../devices/offline.js";
 import { remember, talkSince } from "../chat/context.js";
 import { isStop, stopEverything } from "../life/stop.js";
 import { cleanNotif, HIDDEN } from "../life/private.js";
+import { linkWake, wakeSet, type WakeState } from "./wake.js";
+import { answerPending, listPending } from "../permissions.js";
+import { bus } from "../events.js";
 
 type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob; stopAll(keep?: boolean): number };
 export type PhoneDevice = { id: number; name: string; info: Record<string, unknown> | null; last_seen: Date | null; approved?: boolean };
@@ -224,7 +227,18 @@ function noteTiming(rid: string, patch: Partial<Timing>) {
   if (t) Object.assign(t, patch);
 }
 
-async function ask(from: Conn, rid: string, text: string, voice = false) {
+/** Telefondan aytilgan ishda xavfli amal: o'sha telefonda barmoq izi so'raladi. Botdagi tugma ham ishlayveradi — qaysi biri oldin bo'lsa. */
+const askedBy = new Map<string, number>();
+const fingers = new Map<string, number>();
+bus.on("approval", () => {
+  const now = listPending();
+  for (const [id, dev] of fingers) if (!now.some((p) => p.id === id)) fingers.delete(id), sendTo(conns.get(dev), { type: "approve_done", id });
+  const dev = [...askedBy.values()].pop();
+  if (dev === undefined) return;
+  for (const p of now) if (!fingers.has(p.id)) fingers.set(p.id, dev), sendTo(conns.get(dev), { type: "approve", id: p.id, title: p.title.replace(/^🔐\s*/, ""), detail: p.preview.slice(0, 400) });
+});
+
+async function ask(from: Conn, rid: string, text: string, voice = false, locked = false) {
   const send = (o: unknown) => sendTo(conns.get(from.device.id) ?? from, o); // javob aynan so'ragan telefonga
   lastUsed = from.device.id;
   if (!core) return send({ type: "reply", rid, ok: false, text: "ARES hali tayyor emas" });
@@ -248,7 +262,8 @@ async function ask(from: Conn, rid: string, text: string, voice = false) {
       "Musiqa — phone_media, ovoz — phone_volume, budilnik — phone_alarm, taymer — phone_timer, chiroq — phone_flashlight, yorqinlik — phone_brightness, " +
       "Wi-Fi/Bluetooth — phone_settings (oyna ochiladi), vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
-      "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining tasdig'idan o'tadi.",
+      "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining barmoq izi bilan tasdiqlanadi." +
+      (locked ? " TELEFON HOZIR QULFLANGAN: ilova ochish, ekranni o'qish va bosish ishlamaydi. Shunday ish so'ralsa, «Telefonni qulfdan chiqaring» deb ayt. Savol, eslatma, budilnik, musiqa, xotira va kompyuterdagi ish qulfda ham bo'laveradi." : ""),
     context: async () => {
       const from = talkSeen;
       talkSeen = Date.now();
@@ -284,7 +299,8 @@ async function ask(from: Conn, rid: string, text: string, voice = false) {
   const shared = shareRun("telefon", text, sink, keyOf("phone", from.device.id));
   const job = shared.bind(core.enqueue(text, shared.sink));
   jobs.set(rid, job);
-  void job.done.finally(() => jobs.delete(rid));
+  askedBy.set(rid, from.device.id);
+  void job.done.finally(() => (jobs.delete(rid), askedBy.delete(rid)));
 }
 
 /**
@@ -385,6 +401,10 @@ const json = (res: import("node:http").ServerResponse, status: number, o: unknow
 
 export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: number, name: string, ip: string) => void, onOnline?: (id: number, name: string) => void) {
   void phoneDevices().catch(() => {});
+  linkWake({
+    send: (o) => online().filter((c) => sendTo(c, o) !== false).length,
+    states: () => online().map((c) => ({ name: c.device.name, wake: c.info.wake_set as WakeState | undefined })),
+  });
   BOT = bot;
   // eslatma vaqti kelganda — telefonda ham chiqsin
   onReminder((text) => online().forEach((c) => sendTo(c, { type: "remind", text: text.slice(0, 1000) })));
@@ -469,6 +489,8 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
           });
           void emitEvent("result", "core", "core", `📱 Telefon ulandi: ${dev.name}`, undefined, undefined, { status: "ok" });
           devicesChanged();
+          const w = await wakeSet().catch(() => null);
+          if (w && w.rev > Number((info as any).wake_set?.rev ?? 0)) ws.send(JSON.stringify({ type: "wake_set", ...w }));
           onOnline?.(dev.id, dev.name);
         };
         if (!dev.approved) {
@@ -500,7 +522,7 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
             sendTo(me, { type: "heard", rid: m.rid, text });
           }
           if (!text) return sendTo(me, { type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
-          await ask(me, m.rid, text.slice(0, 4000), m.speak === true);
+          await ask(me, m.rid, text.slice(0, 4000), m.speak === true, m.locked === true);
         } catch (e: any) {
           sendTo(me, { type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
         }
@@ -511,6 +533,14 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
         for (const id of ids) jobs.get(id)?.cancel();
         return sendTo(me, { type: "status", rid: m.rid ?? "", text: ids.length ? "To'xtatildi" : "Hozir bajarilayotgan ish yo'q" });
       }
+      if (m?.type === "wake_state" && m.wake) return void (me.info = { ...me.info, wake_set: m.wake });
+      if (m?.type === "approve_answer" && typeof m.id === "string") {
+        if (fingers.get(m.id) !== me.device.id) return; // faqat shu telefonga yuborilgan so'rov
+        audit("permission", "Telefonda barmoq izi", { decision: m.ok === true ? "tasdiqlandi" : "rad etildi", target: me.device.name });
+        answerPending(m.id, m.ok === true);
+        return;
+      }
+      if (m?.type === "test_report" && typeof m.text === "string") return void bot.api.sendMessage(ownerId, m.text.slice(0, 3900)).catch(() => {});
       if (m?.type === "notif" && Array.isArray(m.items)) {
         const items = m.items
           .slice(0, 50)

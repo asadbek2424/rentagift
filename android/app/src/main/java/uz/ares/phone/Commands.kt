@@ -62,7 +62,7 @@ object Commands {
             .put("files", Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
             .put("contacts", has(c, android.Manifest.permission.READ_CONTACTS))
             .put("location", has(c, android.Manifest.permission.ACCESS_FINE_LOCATION) || has(c, android.Manifest.permission.ACCESS_COARSE_LOCATION))
-            .put("wake_sensitivity", Prefs.sensitivity(c))
+            .put("wake_sensitivity", Prefs.sens(c))
             .put("wake_stats", AresService.wakeStats(c))
     }
 

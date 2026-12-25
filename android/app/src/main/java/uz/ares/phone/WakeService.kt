@@ -19,9 +19,9 @@ import android.os.SystemClock
 import android.util.Log
 
 /**
- * «Hey ARES» tinglagichi — alohida, ochiq (foreground) xizmat:
+ * «Salom Ares» tinglagichi — alohida, ochiq (foreground) xizmat:
  *  - o'z doimiy bildirishnomasi bor: mikrofon ishlayotgani doim ko'rinib turadi, «To'xtatish» tugmasi bilan;
- *  - so'z telefon ichida (Vosk) taniladi, ovoz hech qayerga yuborilmaydi;
+ *  - so'z va ovoz egasi telefon ichida taniladi, ovoz hech qayerga yuborilmaydi;
  *  - «ARES» eshitilgandagina AresService buyruqni yozib serverga yuboradi;
  *  - Android mikrofonni bermasa — yashirin yo'l qidirmaymiz, egasiga bildirishnoma ko'rsatamiz.
  */
@@ -101,11 +101,10 @@ class WakeService : Service() {
         stoppedNotified = false
         getSystemService(android.app.NotificationManager::class.java).cancel(NOTIF_BLOCKED)
         Stats.start(this)
-        hotword = Hotword(this) {
-            main.post {
-                Stats.wakes++
-                AresService.instance?.listenNow(fromWake = true) ?: AresService.start(this, AresService.ACTION_LISTEN)
-            }
+        hotword = Hotword(this) { cmd ->
+            Stats.wakes++
+            paused = true // mikrofonni tinglagich o'zi bo'shatdi
+            AresService.instance?.listenNow(fromWake = true, ready = cmd) ?: AresService.start(this, AresService.ACTION_LISTEN)
         }.also { it.start() }
         applyScreen()
         main.postDelayed(watchdog, 30_000)
@@ -188,12 +187,12 @@ class WakeService : Service() {
         val stop = PendingIntent.getService(this, 32, Intent(this, WakeService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, AresApp.CH_MIC)
             .setSmallIcon(R.drawable.ic_ares)
-            .setContentTitle(if (idle) "🎤 «Hey ARES» — ekran o'chiq, tinglash to'xtatilgan" else "🎤 «Hey ARES» tinglanmoqda")
-            .setContentText("Mikrofon faqat telefon ichida ishlaydi — ovoz hech qayerga yuborilmaydi")
+            .setContentTitle(if (idle) "🎤 Ekran o'chiq, tinglash to'xtatilgan" else "🎤 «Salom Ares» tinglanmoqda")
+            .setContentText("Ovoz faqat telefon ichida tekshiriladi, saqlanmaydi va yuborilmaydi")
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Gapirish", talk).build())
-            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "To'xtatish", stop).build())
+            .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Tinglashni to'xtatish", stop).build())
             .build()
     }
 
@@ -241,8 +240,8 @@ class WakeService : Service() {
 
         private fun hasMic(c: Context) = c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-        /** Tinglash kerakmi: ulangan + fon rejimi + ovozli uyg'otish + mikrofon ruxsati */
-        fun want(c: Context) = Prefs.paired(c) && Prefs.background(c) && Prefs.wake(c) && hasMic(c)
+        /** Tinglash kerakmi: ulangan + fon rejimi + ovozli uyg'otish + mikrofon ruxsati + ovoz o'rgatilgan */
+        fun want(c: Context) = Prefs.paired(c) && Prefs.background(c) && Prefs.wake(c) && hasMic(c) && Owner.ready(c)
 
         /**
          * Sozlamaga moslab yoqadi yoki o'chiradi. Faqat ilova ochiq paytda yoki egasi bildirishnomani
@@ -279,6 +278,7 @@ class WakeService : Service() {
 
         /** Tinglash to'xtagani haqida bir marta bildirish (qayta yoqilguncha takrorlanmaydi) */
         fun notifyStoppedOnce(c: Context) {
+            if (AresAssistant.chosen(c)) return sync(c) // asosiy yordamchi: tizim fonda ham ruxsat beradi
             if (stoppedNotified) return
             stoppedNotified = true
             state = State.BLOCKED
