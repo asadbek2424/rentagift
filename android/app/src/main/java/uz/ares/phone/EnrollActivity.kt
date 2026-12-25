@@ -134,7 +134,7 @@ class EnrollActivity : Activity() {
                             else -> null
                         }
                         val m = if (why0 == null) marks(a, s.phrase, 0f) else null
-                        val why = why0 ?: if (m!!.first < (if (tries < 2) 0.3f else 0.03f)) "«$name» aniq eshitilmadi" else null
+                        val why = why0 ?: if (tries == 0 && m!!.first < 0.02f) "«$name» aniq eshitilmadi" else null // talaffuzga keyin moslashadi, shuning uchun qattiq so'ralmaydi
                         val e = if (why == null) id.embed(a) else null
                         if (e != null) {
                             got += e

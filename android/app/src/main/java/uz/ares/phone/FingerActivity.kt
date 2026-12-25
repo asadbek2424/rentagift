@@ -23,6 +23,8 @@ class FingerActivity : Activity() {
     private var id: String? = null
     private val stop = CancellationSignal()
     private var asked = false
+    private var retry = 0
+    private var born = 0L
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -39,6 +41,11 @@ class FingerActivity : Activity() {
         super.onResume()
         if (asked) return
         asked = true
+        prompt()
+    }
+
+    private fun prompt() {
+        born = android.os.SystemClock.elapsedRealtime()
         val title = intent.getStringExtra("title") ?: "ARES"
         val body = intent.getStringExtra("body") ?: ""
         if (Build.VERSION.SDK_INT < 28) {
@@ -55,7 +62,13 @@ class FingerActivity : Activity() {
         }
         p.build().authenticate(stop, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) = answer(true)
-            override fun onAuthenticationError(code: Int, s: CharSequence?) = answer(false)
+            override fun onAuthenticationError(code: Int, s: CharSequence?) {
+                android.util.Log.i(AresService.TAG, "barmoq izi: $code $s, ${android.os.SystemClock.elapsedRealtime() - born} ms")
+                // oldingi oyna hali yopilib ulgurmagan bo'lsa tizim darhol bekor qiladi: bu egasining javobi emas, qayta so'raymiz
+                val early = android.os.SystemClock.elapsedRealtime() - born < 900 && !stop.isCanceled
+                if (early && retry++ < 3 && !isFinishing) window.decorView.postDelayed({ if (!isFinishing && id != null) prompt() }, 700)
+                else answer(false)
+            }
         })
     }
 
@@ -64,6 +77,7 @@ class FingerActivity : Activity() {
 
     private fun answer(ok: Boolean) {
         waits[id ?: return]?.let { it.second[0] = ok; it.first.countDown() }
+        android.util.Log.i(AresService.TAG, "barmoq izi javobi: $ok")
         id = null
         finish()
     }

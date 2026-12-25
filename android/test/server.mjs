@@ -66,7 +66,7 @@ r=await cmd('tap',{text:'Yuborish'},20000);ck('qulfsiz telefonda xavfli amal yo\
 adb('shell','locksettings','set-pin','1234');
 let p=cmd('tap',{text:'Yuborish'},70000);await zz(3500);shot('c-ruxsat');const fin=/FingerActivity/.test(adb('shell','dumpsys','activity','activities'));ck('barmoq izi/PIN oynasi chiqdi',fin,top());
 const t0=Date.now();ws.send(JSON.stringify({type:'cancel'}));r=await p;ck('to\'xtatish: ochiq savol yopildi, bosilmadi',!r.ok&&/To'xtatildi/.test(r.error)&&Date.now()-t0<2500,{r,t:Date.now()-t0});await zz(1500);
-p=cmd('tap',{text:'Yuborish'},70000);await zz(3500);adb('shell','input','text','1234');adb('shell','input','keyevent','66');r=await p;ck('PIN kiritildi: bajarildi',r.ok,r);
+p=cmd('tap',{text:'Yuborish'},70000);await zz(3500);adb('shell','input','text','1234');adb('shell','input','keyevent','66');r=await p;ck('PIN kiritildi: bajarildi',r.ok,r);if(!r.ok)console.log('    log:',adb('logcat','-d').split('\n').filter(l=>/barmoq izi|Biometric|FingerActivity|AuthSession/.test(l)).slice(-40).map(l=>l.slice(6,230)).join('\n    '));
 adb('shell','am','start','-W','-n','uz.sinov.yubor/android.app.Activity');await zz(1200);p=cmd('tap',{text:'Yuborish'},75000);r=await p;ck('javobsiz savol: bosilmaydi',!r.ok&&/rad etdi/.test(r.error)&&r.ms>50000,r);
 ws.send(JSON.stringify({type:'approve',id:'aaaa1111',title:'Faylni o\'chirish',detail:'hisobot.docx'}));await zz(3500);shot('c2-server');adb('shell','input','text','1234');adb('shell','input','keyevent','66');
 ck('serverdagi amal telefonda PIN bilan tasdiqlandi',(await until(()=>answers.length,8000))&&answers[0].ok===true&&answers[0].id==='aaaa1111',answers);
