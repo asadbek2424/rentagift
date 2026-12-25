@@ -73,7 +73,7 @@ ck('fayl telefonga saqlandi',await until(()=>/salom telefon/.test(adb('shell','c
 fresh=true;adb('shell','appops','set','uz.ares.phone','REQUEST_INSTALL_PACKAGES','allow');
 const upd=()=>(/lastUpdateTime=(.*)/.exec(adb('shell','dumpsys','package','uz.ares.phone'))||[])[1];const u0=upd();
 adb('shell','am','start','-n','uz.ares.phone/.MainActivity');await zz(2500);tapText('Ruxsatlar');await zz(1500);
-let hit=false;for(let i=0;i<7&&!hit;i++){hit=tapText('Yangilanishni tekshirish');if(!hit)adb('shell','input','swipe','500','1500','500','400','250')}
+const [W,H]=(adb('shell','wm','size').match(/(\d+)x(\d+)\s*$/)||[0,320,640]).slice(1).map(Number);let hit=false;for(let i=0;i<12&&!hit;i++){hit=tapText('Yangilanishni tekshirish');if(!hit)adb('shell','input','swipe',String(W/2|0),String(H*.7|0),String(W/2|0),String(H*.25|0),'250')}
 if(!hit){shot('e-yangilash');console.log('   ekran:',(ui().match(/text="[^"]{3,}"/g)||[]).join(' ').slice(0,900))}ck('yangilash tugmasi bosildi',hit);const st=await until(()=>/yuklanmoqda: \d+%|davom ettirilmoqda: \d+%/.exec(ui())?.[0],20000);ck('foizi ko\'rinadi',st);console.log('   ',st);
 const done=await until(()=>{if(upd()!==u0)return true;tapText('Update');return false},90000);
 ck('uzilgan joyidan davom etdi',gets.length>=3&&gets[1]>0&&gets[2]>gets[1],gets);ck('yangi versiya o\'rnatildi',done,{gets,ui:(ui().match(/text="[^"]{5,}"/g)||[]).join(' ').slice(0,500)});
