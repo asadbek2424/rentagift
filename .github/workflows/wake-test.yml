@@ -18,7 +18,7 @@ jobs:
           pip install -q piper-tts sherpa-onnx sentencepiece onnxruntime onnx soundfile scipy numpy transformers
           H=https://huggingface.co; G=https://github.com
           mkdir -p voices sv; B=$H/rhasspy/piper-voices/resolve/main
-          for v in en/en_US/libritts/high ru/ru_RU/denis/medium ru/ru_RU/dmitri/medium ru/ru_RU/irina/medium ru/ru_RU/ruslan/medium kk/kk_KZ/issai/high tr/tr_TR/dfki/medium tr/tr_TR/fettah/medium; do
+          for v in en/en_US/libritts_r/medium ru/ru_RU/denis/medium ru/ru_RU/dmitri/medium ru/ru_RU/irina/medium ru/ru_RU/ruslan/medium kk/kk_KZ/issai/high tr/tr_TR/dfki/medium tr/tr_TR/fettah/medium; do
             IFS=/ read a b c d <<< "$v"; for e in onnx onnx.json; do curl -sSfLo "voices/$b-$c-$d.$e" "$B/$v/$b-$c-$d.$e" || echo "YOQ $v"; done; done
           for f in melspectrogram embedding_model; do curl -sSfLO $G/dscripka/openWakeWord/releases/download/v0.5.1/$f.onnx || echo "YOQ $f"; done
           curl -sSfL $G/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 | tar xj || echo "YOQ kws"

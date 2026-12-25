@@ -43,7 +43,7 @@ def bank(X,times):
     return np.stack([emb(clip(a)) for a in X for _ in range(times)]).astype(np.float32)
 t0=time.time();F={}
 for k in tr:
-    X,S=tr[k];F[k]=bank(X,2);print(k,F[k].shape,int(time.time()-t0),flush=True)
+    X,S=tr[k];F[k]=bank(X,3 if k!='xato' else 2);print(k,F[k].shape,int(time.time()-t0),flush=True)
 def stream(x):
     out=[]
     for i in range(0,len(x),SR*120):out.append(emb(x[max(0,i-SR*2):i+SR*120]))

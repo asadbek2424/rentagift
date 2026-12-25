@@ -1,6 +1,12 @@
 # 1-qadam: ovozlar. O'rgatish: 904 inglizcha so'zlovchi o'zbekcha fonemalar bilan. Sinov: ALOHIDA ovozlar (qozoq, rus, turk, o'zbek MMS).
 import os,glob,random,wave,numpy as np,sys,json,time
 from scipy.signal import resample_poly
+import onnxruntime as ort
+_SO=ort.SessionOptions
+def one():
+    o=_SO();o.intra_op_num_threads=1;o.inter_op_num_threads=1;return o
+ort.SessionOptions=one # har jarayon bitta yadroda, jarayonlar parallel
+from multiprocessing import Pool
 from piper import PiperVoice,SynthesisConfig
 R=random.Random(7);SR=16000
 os.makedirs('d',exist_ok=True)
@@ -23,13 +29,17 @@ def say(voice,ipa,sid,ls,ns,nw):
     return np.asarray(a[0] if isinstance(a,tuple) else a).squeeze()
 print('fonema yoq:',{c for l in P.values() for s in l for c in s if c not in pm})
 N=v.config.num_speakers;print('sozlovchi',N);t=time.time();out={}
-for k,l in P.items():
-    X=[];S=[]
-    for sid in range(N):
-        for j in range(5 if k!='xato' else 6):
-            a=say(v,R.choice(l),sid,R.uniform(.75,1.35),R.uniform(.4,.9),R.uniform(.5,1.0))
-            X.append(trim(to16(a,v.config.sample_rate)));S.append(sid)
-    out[k]=(X,S);print(k,len(X),int(time.time()-t),'s',flush=True)
+def job(sid):
+    global R
+    R=random.Random(sid*31+5);o=[]
+    for k,l in P.items():
+        for j in range(3 if k!='xato' else 5):
+            a=say(v,R.choice(l),sid,R.uniform(.75,1.35),R.uniform(.4,.9),R.uniform(.5,1.0));o.append((k,trim(to16(a,v.config.sample_rate)),sid))
+    return o
+with Pool(4) as p:
+    for i,o in enumerate(p.imap_unordered(job,range(N),chunksize=4)):
+        for k,a,sid in o:out.setdefault(k,([],[]));out[k][0].append(a);out[k][1].append(sid)
+        if i%150==0:print(i,int(time.time()-t),'s',flush=True)
 np.save('d/train.npy',out,allow_pickle=True)
 # ---- sinov: boshqa tillardagi ovozlar, o'zbekcha yozuv bilan
 T={'salom':{'ru':['салом арес','салом, арес'],'kk':['салом арес','салом әрес'],'tr':['salom ares','salom, ares']},
