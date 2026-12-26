@@ -1,7 +1,9 @@
 # Uyg'otish iborasi: sherpa-onnx va openWakeWord'ni o'zbekcha talaffuzda solishtirish (faqat claude/** branch'larda)
 name: Uyg'otish so'zi sinovi
 on:
-  workflow_dispatch: {} # faqat qo'lda: natijani branch'ga yozadi
+  workflow_dispatch: # faqat qo'lda: natijani branch'ga yozadi
+    inputs:
+      nima: { description: "ares — faqat yolg'iz «Ares»; hammasi — eski uchtasi", default: ares }
 permissions:
   contents: write
 jobs:
@@ -25,17 +27,22 @@ jobs:
           for f in wespeaker_en_voxceleb_CAM++ wespeaker_en_voxceleb_resnet34_LM 3dspeaker_speech_campplus_sv_en_voxceleb_16k nemo_en_titanet_small; do curl -sSfLo "sv/$f.onnx" "$G/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$f.onnx" || { echo "YOQ $f"; unlink "sv/$f.onnx" || true; }; done
           for s in train test; do curl -sSfLo $s.tar.gz $H/datasets/google/fleurs/resolve/main/data/uz_uz/audio/$s.tar.gz || echo "YOQ fleurs $s"; done
           ls -la voices sv *.onnx *.gz | awk '{print $5,$9}'
+      - if: inputs.nima != 'hammasi'
+        run: python -u android/test/wake/yolgiz.py
       - uses: actions/cache@v4
+        if: inputs.nima == 'hammasi'
         id: ovoz
         with: { path: d, key: "ovoz-${{ hashFiles('android/test/wake/data.py') }}" }
-      - if: steps.ovoz.outputs.cache-hit != 'true'
+      - if: inputs.nima == 'hammasi' && steps.ovoz.outputs.cache-hit != 'true'
         run: python -u android/test/wake/data.py
       - uses: actions/cache@v4
+        if: inputs.nima == 'hammasi'
         id: turkiy
         with: { path: turkiy.npy, key: "turkiy-${{ hashFiles('android/test/wake/turkiy.py') }}" }
-      - if: steps.turkiy.outputs.cache-hit != 'true'
+      - if: inputs.nima == 'hammasi' && steps.turkiy.outputs.cache-hit != 'true'
         run: python -u android/test/wake/turkiy.py
-      - run: python -u android/test/wake/orgat.py
+      - if: inputs.nima == 'hammasi'
+        run: python -u android/test/wake/orgat.py
       - name: Modellarni branch'ga qo'yish
         run: |
           mkdir -p android/app/src/main/assets/wake
