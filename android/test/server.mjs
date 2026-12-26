@@ -29,7 +29,7 @@ const link=k=>adb('shell',`am start -W -a android.intent.action.VIEW -c android.
 const acc=()=>{adb('shell','settings','put','secure','enabled_accessibility_services','uz.ares.phone/uz.ares.phone.AresAccessibility');adb('shell','settings','put','secure','accessibility_enabled','1')};
 
 for(const p of ['hamyonbank','kodli','yubor'])ck('sinov ilovasi '+p,/Success/.test(adb('install','-r',T+`uz.sinov.${p}.apk`)));
-adb('shell','pm','clear','uz.ares.phone');for(const p of ['POST_NOTIFICATIONS','RECORD_AUDIO'])adb('shell','pm','grant','uz.ares.phone','android.permission.'+p);
+adb('shell','pm','clear','uz.ares.phone');adb('shell','run-as','uz.ares.phone','mkdir','-p','files');adb('shell','run-as','uz.ares.phone','touch','files/mic.on');for(const p of ['POST_NOTIFICATIONS','RECORD_AUDIO'])adb('shell','pm','grant','uz.ares.phone','android.permission.'+p);
 adb('shell','appops','set','uz.ares.phone','MANAGE_EXTERNAL_STORAGE','allow');adb('logcat','-c');
 // 1) ulash
 link('ARES-YOLGON22%4010.0.2.2:8443');await zz(5000);let s=ui();shot('a-havola');
@@ -99,7 +99,7 @@ ck('javobdan keyin o\'zi qayta tinglamaydi, panel yopiladi',cnt('davomi: true')=
 long=true;mic('salom');const q0=asks.length;await until(()=>asks.length>q0,20000);await zz(6000);const pOn=panel();shot('l-gap');const d0=cnt("o'chirildi: teginish");tap1();await zz(1500);
 ck('uzun ovozli javob: panel ekranda turibdi, tegilsa ovoz ham o\'chadi',pOn>p0&&cnt("o'chirildi: teginish")===d0+1&&/ovoz: true/.test(lg().split("o'chirildi: teginish").pop())&&panel()===p0,{p0,pOn,p:panel(),log:lg().split('\n').slice(-6)});
 await zz(4000);ck('o\'chgandan keyin yana gapirmaydi, tinglagich tayyor turibdi',panel()===p0&&/tinglagich tayyor/.test(lg().split("o'chirildi: teginish").pop()),lg().split('\n').slice(-6));
-long=false;slow=true;mic('salom');const q1=asks.length;await until(()=>asks.length>q1,20000);await zz(1200);tap1();await zz(1000);const pm=panel();ws.send(JSON.stringify({type:'status',rid:asks.at(-1).rid,text:'Qidiryapman'}));ws.send(JSON.stringify({type:'reply',rid:asks.at(-1).rid,ok:true,text:'Kechikkan javob',voice:false,say_local:'kech'}));ws.send(JSON.stringify({type:'status',rid:'',text:"To'xtatildi"}));await zz(2000);
+long=false;slow=true;mic('salom');const q1=asks.length;await until(()=>asks.length>q1,20000);await zz(1200);tap1();await zz(1000);const pm=panel();ws.send(JSON.stringify({type:'status',rid:asks.at(-1)?.rid,text:'Qidiryapman'}));ws.send(JSON.stringify({type:'reply',rid:asks.at(-1)?.rid,ok:true,text:'Kechikkan javob',voice:false,say_local:'kech'}));ws.send(JSON.stringify({type:'status',rid:'',text:"To'xtatildi"}));await zz(2000);
 ck('ish paytida tegilsa: kechikkan xabar va javob panelni qayta ochmaydi',pm===p0&&panel()===p0,{p0,pm,p:panel()});slow=false;await zz(3000);
 mic('jim');await until(()=>cnt('tinglash boshlandi')>=s0+4,15000);await zz(800);tap1();await zz(1200);ck('tinglayotganda tegilsa: o\'chadi',panel()===p0&&/tinglash: true/.test(lg().split("o'chirildi: teginish").pop()),lg().split('\n').slice(-5));await zz(11000);
 adb('shell','am','start','-W','-n','uz.ares.phone/.MainActivity');await zz(1500);
@@ -110,7 +110,7 @@ ck('ekran o\'chiq va qulf: ekran yondi, buyruq keldi',dark&&la&&a&&a.locked===tr
 await zz(9000);ck('keyin yopildi, qulf ochilmagan',!/ListenActivity/.test(top())&&lock(),{top:top()});
 // qulfda buyruq: tizimning qulf oynasi chiqadi, PIN'dan keyin ish o'zi davom etadi
 slow=true;adb('shell','input','keyevent','223');await zz(2000);k0=asks.length;mic('salom');await until(()=>asks[k0],20000);await zz(500);let up=cmd('open_app',{query:'uz.sinov.yubor'},70000);await zz(5000);shot('m-qulf');const still=lock();adb('shell','input','text','1234');adb('shell','input','keyevent','66');r=await up;
-ck('qulfda buyruq: PIN so\'raldi, ochilgach o\'zi davom etdi',still&&r.ok&&!lock()&&/uz\.sinov\.yubor/.test(top()),{still,r,l:lock(),top:top()});ws.send(JSON.stringify({type:'reply',rid:asks.at(-1).rid,ok:true,text:'Ochdim.',voice:false,say_local:'ochdim'}));slow=false;await zz(7000);
+ck('qulfda buyruq: PIN so\'raldi, ochilgach o\'zi davom etdi',still&&r.ok&&!lock()&&/uz\.sinov\.yubor/.test(top()),{still,r,l:lock(),top:top()});ws.send(JSON.stringify({type:'reply',rid:asks.at(-1)?.rid,ok:true,text:'Ochdim.',voice:false,say_local:'ochdim'}));slow=false;await zz(7000);
 adb('shell','input','keyevent','223');await zz(2500);const lk=lock();up=cmd('open_app',{query:'uz.sinov.kodli'},70000);r=await up;ck('hech kim ochmasa: ish bajarilmaydi, sababi aytiladi',lk&&!r.ok&&/qulfda, egasi ochmadi/.test(r.error)&&r.ms>40000&&lock(),{lk,r,l:lock()});
 adb('shell','input','keyevent','224');await zz(800);adb('shell','wm','dismiss-keyguard');await zz(800);adb('shell','input','text','1234');adb('shell','input','keyevent','66');await zz(2000);
 // botdan sozlash
