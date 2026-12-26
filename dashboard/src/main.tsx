@@ -18,7 +18,7 @@ import "./styles.css";
 // yangi sahnalarni sinash havolasi (?sahna=1): kirish sahifasidan o'tganda ham yo'qolmasin
 try {
   const q = new URLSearchParams(location.search).get("sahna");
-  if (q !== null) sessionStorage.setItem("sahna", q);
+  if (q !== null) localStorage.setItem("sahna", q);
 } catch {
   /* xotira yopiq */
 }
