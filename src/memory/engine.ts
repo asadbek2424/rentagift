@@ -12,6 +12,7 @@ import { emitEvent, emitScene } from "../events.js";
 import { profileSet, readPersona } from "../life/persona.js";
 import { beginTask, endTask } from "../neural/runtime.js";
 import { observeMemory } from "../neural/graph.js";
+import { keepOld, KEEP_TAGS } from "../life/hole.js";
 
 export const MEMORY_CATEGORIES = ["project", "decision", "instruction", "task", "history", "fact"] as const;
 export type MemoryItem = { id: string; title: string; category: string; action: "create" | "update" };
@@ -129,7 +130,8 @@ export async function autoMemory(o: { prompt: string; answer: string; planGoal?:
         if (same) (it.action = "update"), (it.id = same.id), ids.add(same.id);
       }
       if (it.action === "update" && it.id && ids.has(it.id)) {
-        await sql(`UPDATE memory SET category=$2, title=$3, content=$4, tags=$5, source=$6, agent_id='memory', updated_at=now() WHERE id=$1`, [it.id, category, title, content, tags, o.source]);
+        await keepOld(it.id, content);
+        await sql(`UPDATE memory SET category=$2, title=$3, content=$4, tags=${KEEP_TAGS("$5")}, source=$6, agent_id='memory', updated_at=now() WHERE id=$1`, [it.id, category, title, content, tags, o.source]);
         out.push({ id: it.id, title, category, action: "update" });
         void observeMemory({ id: it.id, title, content, tags, agent: "memory" });
       } else {

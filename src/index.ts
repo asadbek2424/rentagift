@@ -68,7 +68,7 @@ import { migrateTgAccounts, registerTgAccounts } from "./userbot/accounts.js";
 import { startUserbot, registerUserbotCommands } from "./userbot/userbot.js";
 import { registerHq } from "./hq/hq.js";
 import { migrateUniverse } from "./universe.js";
-import { migrateScenes } from "./life/scenes.js";
+import { migrateScenes, newProject, openProject } from "./life/scenes.js";
 import { migrateMail, startMail, registerMailCommands } from "./mail/mail.js";
 import { migrateVoice, voiceEnabled, voiceText } from "./jarvis/voice.js";
 import { migrateAbuse, registerAbuseCommands } from "./jarvis/abuse.js";
@@ -475,6 +475,8 @@ function enqueue(chatId: number, text: string, msg?: Message, said = text) {
     text = `[Kompyuter kanalidan: egasining kompyuterida bajar] ${text}`;
   }
   if (isStop(said)) return void quietly(() => bot.api.sendMessage(chatId, stopEverything(core, "bot").text)).catch(() => {});
+  const np = chatId === OWNER_ID ? newProject(said) : null; // «Yangi loyiha och: …» — modelsiz
+  if (np) return void openProject(np).then((t) => bot.api.sendMessage(chatId, `✨ ${t}`)).catch((e) => console.error("yangi loyiha:", e));
   const st = core.state();
   if (st.running + st.queued) void quietly(() => bot.api.sendMessage(chatId, "⏳ Navbatga qo'ydim — hozirgi ish tugashi bilan boshlayman. Hammasini to'xtatish: /stop")).catch(() => {});
   const sink = telegramSink(chatId, said, msg);

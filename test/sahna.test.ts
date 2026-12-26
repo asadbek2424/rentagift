@@ -37,3 +37,17 @@ test("qora tuynuk: gap, qolgan kun va sabab", async () => {
   assert.match(whyText("yangilandi"), /Eskirgan/);
   await assert.rejects(() => erase(1, undefined), /tasdiq/); // tasdiqsiz o'chmaydi
 });
+
+test("yangi loyiha ochish gapi", async () => {
+  const { newProject } = await import("../src/life/scenes.js");
+  assert.deepEqual(newProject("Yangi loyiha och: Kino bot"), { name: "Kino bot", about: "" });
+  assert.deepEqual(newProject("Ares, yangi loyiha och: kino bot, telegramda kino topadi"), { name: "Kino bot", about: "telegramda kino topadi" });
+  assert.equal(newProject("yangi loyiha qo‘sh «Repoly»")?.name, "Repoly");
+  for (const t of ["yangi loyiha haqida o'yla", "loyihani och", "yangi loyiha och", "yangi vazifa qo'sh: non olish"]) assert.equal(newProject(t), null, t);
+});
+test("shaxsiy ma'lumot belgilari", async () => {
+  const { PERSONAL } = await import("../src/life/hole.js");
+  const re = new RegExp(PERSONAL);
+  for (const t of ["mening ismim yusufbek", "uyim chilonzorda", "onam tug'ilgan kuni", "raqami +998901234567"]) assert.ok(re.test(t), t);
+  for (const t of ["hosting narxi 5 dollar", "domen dekabrda tugaydi"]) assert.ok(!re.test(t), t);
+});

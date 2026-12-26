@@ -940,12 +940,14 @@ export function createCore(bot: Bot, workspace: string) {
       running++;
       current = abort;
       job = { prompt, sink, since: Date.now() };
+      if (sink.owner) bus.emit("job", prompt); // qaysi loyihada ishlayotgani galaktikada ko'rinadi
       try {
         skillsFromTask(prompt); // topshiriq qaysi qobiliyatlarni talab qiladi — yadrodan impuls
         await run(prompt, sink, abort);
       } finally {
         running--;
         if (current === abort) (current = null), (job = null);
+        bus.emit("job", null);
         bus.emit("control");
       }
     }).catch(console.error).finally(() => live.delete(abort)));

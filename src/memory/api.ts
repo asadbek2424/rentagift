@@ -8,6 +8,7 @@ import { sql } from "../db.js";
 import { api, HttpError } from "../server.js";
 import { MEMORY_CATEGORIES } from "./engine.js";
 import { audit } from "../security/audit.js";
+import { bus } from "../events.js";
 import { toHole } from "../life/hole.js";
 import { forgetNode, observeMemory } from "../neural/graph.js";
 
@@ -55,6 +56,7 @@ export function registerMemoryApi() {
     if (!r.length) throw new HttpError(404, "Yozuv topilmadi");
     audit("memory", "Xotira yozuvi o'chirildi", { target: r[0].title, decision: "dashboard" });
     void forgetNode(`memory:${params[0]}`);
+    bus.emit("scenes");
     return { ok: true };
   });
 }

@@ -7,6 +7,7 @@ import { phoneDevices } from "../phone/hub.js";
 import { budget } from "./control.js";
 import { inner } from "./inner.js";
 import { listApprovals } from "./approval.js";
+import { bus } from "../events.js";
 import type { createCore } from "../core.js";
 
 const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -95,6 +96,7 @@ export function registerMenu(bot: Bot, core: ReturnType<typeof createCore>) {
   });
   bot.callbackQuery(/^mn:done:(\d+)$/, async (ctx) => {
     const [r] = await sql(`UPDATE tasks SET status='done' WHERE id=$1 AND status='open' RETURNING text`, [Number(ctx.match[1])]);
+    if (r) bus.emit("scenes");
     await ctx.answerCallbackQuery(r ? `Bajarildi: ${cut(r.text, 150)}` : "Bu vazifa allaqachon yopilgan");
     const t = await taskList();
     await ctx.editMessageText(t.html, { parse_mode: "HTML", ...(t.kb ? { reply_markup: t.kb } : {}) }).catch(() => {});

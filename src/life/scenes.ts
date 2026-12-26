@@ -8,18 +8,35 @@ import path from "node:path";
 import { kvGet, kvSet, sql } from "../db.js";
 import { api, HttpError } from "../server.js";
 import { audit } from "../security/audit.js";
-import { bus } from "../events.js";
+import { bus, emitEvent } from "../events.js";
+import { observe } from "../neural/graph.js";
 import { flat } from "../phone/quick.js";
-import { erase, restore, tuynuk } from "./hole.js";
+import { clean, erase, restore, tuynuk } from "./hole.js";
+import { noteChange } from "./recall.js";
 import { files as diskFiles } from "./items.js";
 
 export async function migrateScenes() {
   await sql(`
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS project_id INT REFERENCES projects(id) ON DELETE SET NULL;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS done_at TIMESTAMPTZ;
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS worked_at TIMESTAMPTZ;
+    -- vazifa qayerdan yopilsa ham (bot, sayt, ARES) vaqti yoziladi va loyihasi «ishlangan» bo'ladi
+    CREATE OR REPLACE FUNCTION ares_task_done() RETURNS trigger LANGUAGE plpgsql AS $f$
+    BEGIN
+      IF NEW.status = 'done' AND OLD.status IS DISTINCT FROM 'done' THEN
+        NEW.done_at := now();
+        IF NEW.project_id IS NOT NULL THEN UPDATE projects SET worked_at = now() WHERE id = NEW.project_id; END IF;
+      ELSIF NEW.status <> 'done' THEN NEW.done_at := NULL;
+      END IF;
+      RETURN NEW;
+    END $f$;
+    DROP TRIGGER IF EXISTS ares_task_done ON tasks;
+    CREATE TRIGGER ares_task_done BEFORE UPDATE OF status ON tasks FOR EACH ROW EXECUTE FUNCTION ares_task_done();
     CREATE TABLE IF NOT EXISTS project_files (item TEXT PRIMARY KEY, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, name TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now());
     CREATE TABLE IF NOT EXISTS project_hints (id SERIAL PRIMARY KEY, item TEXT NOT NULL UNIQUE, project_id INT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', at TIMESTAMPTZ NOT NULL DEFAULT now());
   `);
   if (!(await kvGet<string | null>("scene_links_from", null))) await kvSet("scene_links_from", new Date().toISOString());
+  bus.on("job", (p: string | null) => void onJob(p).catch(() => {}));
 }
 
 type P = { id: number; name: string };
@@ -83,11 +100,46 @@ const HOLD: Record<string, number> = { active: 1, idea: 0.5, paused: 0.4, done: 
 /** Qanchalik «issiq»: 1 — bugun ishlangan faol loyiha (markazda), 0 — tashlab qo'yilgan (chetda) */
 export const heat = (status: string, last: Date, now = Date.now()) => Math.round(Math.exp(-Math.max(0, now - +last) / DAY / 21) * (HOLD[status] ?? 0.5) * 100) / 100;
 
+/** ARES hozir qaysi loyihada ishlayapti (topshiriqda nomi bor bo'lsa) */
+let working: number | null = null;
+async function onJob(prompt: string | null) {
+  const p = prompt ? projectIn(prompt.slice(0, 1500), await sql<P>(`SELECT id, name FROM projects`)) : null;
+  if ((p?.id ?? null) === working) return;
+  working = p?.id ?? null;
+  bus.emit("work", working);
+  if (p) await sql(`UPDATE projects SET worked_at=now() WHERE id=$1`, [p.id]);
+  bus.emit("scenes");
+}
+
+/** «Yangi loyiha och: Kino bot, telegramda kino topadi» → nomi va izohi. Boshqa gap — null */
+export function newProject(q: string): { name: string; about: string } | null {
+  const m = /^\s*(?:ares[\s,!.:]+)?(?:menga\s+)?yangi\s+(?:loyiha|proyekt|proekt)(?:ni)?\s+(?:och|yarat|qo.?sh|boshla)(?:ing|gin|ib ber)?\s*[:\-–—,]?\s+(.+)$/is.exec(q.replace(/:(?=\S)/, ": "));
+  if (!m) return null;
+  const [, name, about = ""] = /^([^,;\n—–]+)(?:\s*[,;\n—–]\s*([\s\S]*))?$/.exec(m[1].trim()) ?? [];
+  const n = (name ?? "").replace(/^[«"“'\s]+|[»"”'\s.!]+$/g, "").trim();
+  return n.length >= 2 && n.length <= 60 ? { name: n[0].toUpperCase() + n.slice(1), about: about.trim().slice(0, 1000) } : null;
+}
+export async function openProject(p: { name: string; about: string }): Promise<string> {
+  if ((await sql(`SELECT 1 FROM projects WHERE lower(name)=lower($1)`, [p.name])).length) return `«${p.name}» loyihasi allaqachon bor.`;
+  const [r] = await sql(`INSERT INTO projects (name, description) VALUES ($1,$2) ON CONFLICT (name) DO NOTHING RETURNING id`, [p.name, p.about]);
+  if (!r) return `«${p.name}» loyihasi allaqachon bor.`;
+  void observe({ nodes: [{ id: `project:${r.id}`, type: "project", label: p.name, parent: "core" }], edges: [["core", `project:${r.id}`, "project"]], pulse: ["core", `project:${r.id}`], pulseKind: "create" });
+  void emitEvent("node", "developer", "core", `📁 Yangi loyiha: ${p.name}`, undefined, `project:${r.id}`);
+  await noteChange(`Egasi yangi loyiha ochdi: «${p.name}»${p.about ? `, ${p.about.slice(0, 150)}` : ""}`);
+  bus.emit("scenes");
+  return `Yangi loyiha ochildi: «${p.name}».`;
+}
+const project = async (id: unknown) => {
+  const [p] = await sql(`SELECT id, name, status FROM projects WHERE id=$1`, [Number(id) || 0]);
+  if (!p) throw new HttpError(404, "Loyiha topilmadi");
+  return p;
+};
+
 async function galaktika() {
   await linkProjects();
   const [projects, tasks, files, hints] = await Promise.all([
-    sql(`SELECT id, name, status, description, tech, created_at, updated_at FROM projects ORDER BY created_at, id`),
-    sql(`SELECT id, project_id, text, due_at, status, created_at FROM tasks WHERE project_id IS NOT NULL ORDER BY (status='open') DESC, id DESC LIMIT 600`),
+    sql(`SELECT id, name, status, description, tech, created_at, updated_at, worked_at FROM projects ORDER BY created_at, id`),
+    sql(`SELECT id, project_id, text, due_at, status, created_at, done_at FROM tasks WHERE project_id IS NOT NULL ORDER BY (status='open') DESC, id DESC LIMIT 2000`),
     sql(`SELECT item, project_id, name, at FROM project_files ORDER BY at DESC LIMIT 400`),
     sql(`SELECT h.id, h.title, h.item, p.name AS project FROM project_hints h JOIN projects p ON p.id=h.project_id WHERE h.status='pending' ORDER BY h.id DESC LIMIT 60`),
   ]);
@@ -96,18 +148,21 @@ async function galaktika() {
       const t = tasks.filter((x) => x.project_id === p.id), f = files.filter((x) => x.project_id === p.id);
       const works = [
         { text: +new Date(p.updated_at) - +new Date(p.created_at) > 1000 ? "Loyiha ma'lumoti yangilandi" : "Loyiha qo'shildi", at: new Date(p.updated_at) },
-        ...t.map((x) => ({ text: `Vazifa: ${x.text}`, at: new Date(x.created_at) })),
+        ...(p.worked_at ? [{ text: "ARES shu loyihada ishladi", at: new Date(+new Date(p.worked_at) - 1000) }] : []),
+        ...t.map((x) => (x.done_at ? { text: `Bajarildi: ${x.text}`, at: new Date(x.done_at) } : { text: `Vazifa qo'shildi: ${x.text}`, at: new Date(x.created_at) })),
         ...f.map((x) => ({ text: `Fayl: ${x.name}`, at: new Date(x.at) })),
       ].sort((a, b) => +b.at - +a.at);
       return {
         id: p.id, name: p.name, status: p.status, description: p.description, tech: p.tech, created: p.created_at,
         last: { text: works[0].text.slice(0, 200), at: works[0].at }, heat: heat(p.status, works[0].at),
+        done: t.filter((x) => x.status === "done").length, total: t.length,
         tasks: t.slice(0, 60).map((x) => ({ id: x.id, text: x.text.slice(0, 300), due: x.due_at, open: x.status === "open", at: x.created_at })),
         files: f.slice(0, 40).map((x) => ({ id: x.item, name: x.name, at: x.at })),
         more: Math.max(0, t.length - 60) + Math.max(0, f.length - 40),
       };
     }),
     hints,
+    working,
   };
 }
 
@@ -131,7 +186,24 @@ export function registerScenes() {
     if (!Object.hasOwn(SCENES, params[0])) throw new HttpError(404, "Bu sahna hali tayyor emas");
     return SCENES[params[0]]();
   });
-  api("POST", /^\/api\/scenes\/tuynuk\/restore$/, ({ body }) => restore(Number(body?.id) || 0));
+  api("POST", /^\/api\/scenes\/tuynuk\/restore$/, ({ body }) => restore(Number(body?.id) || 0, body?.muhim === true));
+  api("POST", /^\/api\/scenes\/tuynuk\/clean$/, () => clean());
+  api("POST", /^\/api\/scenes\/galaktika\/task$/, async ({ body }) => {
+    const p = await project(body?.project), text = String(body?.text ?? "").trim().slice(0, 1000);
+    if (text.length < 2) throw new HttpError(400, "Vazifani yozing");
+    const [t] = await sql(`INSERT INTO tasks (source, text, project_id) VALUES ('owner',$1,$2) RETURNING id`, [text, p.id]);
+    bus.emit("scenes");
+    return { ok: true, id: t.id };
+  });
+  api("POST", /^\/api\/scenes\/galaktika\/status$/, async ({ body }) => {
+    const p = await project(body?.project), to = body?.status;
+    if (to !== "active" && to !== "paused") throw new HttpError(400, "Holat noto'g'ri");
+    await sql(`UPDATE projects SET status=$2, updated_at=now() WHERE id=$1`, [p.id, to]);
+    audit("control", to === "paused" ? "Loyiha to'xtatib turildi" : "Loyiha davom ettirildi", { target: p.name, decision: "egasi" });
+    await noteChange(`«${p.name}» loyihasi ${to === "paused" ? "to'xtatib turilgan: egasi aytmaguncha u bo'yicha ish qilma" : "yana faol"}`);
+    bus.emit("scenes");
+    return { ok: true };
+  });
   api("POST", /^\/api\/scenes\/tuynuk\/delete$/, ({ body }) => erase(Number(body?.id) || 0, body?.tasdiq));
   api("POST", /^\/api\/scenes\/galaktika\/hint$/, async ({ body }) => {
     const [h] = await sql(`SELECT id, item, project_id, title FROM project_hints WHERE id=$1 AND status='pending'`, [Number(body?.id) || 0]);

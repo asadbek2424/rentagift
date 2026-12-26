@@ -32,7 +32,7 @@ import { inner } from "./inner.js";
 import { lastReflection } from "./reflect.js";
 import { readSelf } from "./self.js";
 import { toHole } from "./hole.js";
-import { registerScenes, sceneOf } from "./scenes.js";
+import { newProject, openProject, registerScenes, sceneOf } from "./scenes.js";
 import { readPersona, savePersona, type Name } from "./persona.js";
 
 type Core = ReturnType<typeof createCore>;
@@ -92,6 +92,7 @@ function changed(ms = 900) {
 let lastLive = "";
 function listen() {
   bus.on("scenes", () => send("scene_changed", null));
+  bus.on("work", (id: number | null) => send("scene_work", id)); // ARES shu loyihada ishlayapti
   bus.on("event", (e: AresEvent) => {
     send("event", { kind: e.kind, from: e.from, to: e.to, text: e.text, status: e.status, chatId: e.chatId });
     changed();
@@ -214,6 +215,7 @@ export async function deleteItem(id: string) {
   }
   audit("memory", "Xotira o'chirildi (miya)", { target: String(title).slice(0, 100), decision: "egasi" });
   send("memory_delete", [id]);
+  send("scene_changed", null);
 }
 
 // ---------------------------------------------------------------- bot va qurilmalar shakllari
@@ -269,6 +271,13 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
     const a: Answer = { id: ++seq, done: false, ok: false, text: "", ids: [] };
     answers.set(a.id, a);
     if (isStop(q)) return Object.assign(a, { done: true, ok: true, text: stopEverything(core, "miya").text }), send("answer", a), { id: a.id, paused: core.info().paused };
+    // «Yangi loyiha och: …» — modelsiz, darhol
+    const np = newProject(q);
+    if (np) {
+      const text = await openProject(np), scene = Array.isArray(body?.sahna) && body.sahna.includes("galaktika") ? "galaktika" : undefined;
+      if (scene) send("scene_open", scene);
+      return Object.assign(a, { done: true, ok: true, text }), send("answer", a), { id: a.id, paused: core.info().paused, scene, text };
+    }
     // sahna ochish — modelni kutmaydi (faqat yangi ko'rinishdagi sahifa so'raydi)
     const asked = body?.sahna ? sceneOf(q) : null;
     const scene = asked && (Array.isArray(body.sahna) ? body.sahna : ["miya", "galaktika"]).includes(asked) ? asked : null;
