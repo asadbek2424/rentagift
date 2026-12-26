@@ -257,8 +257,10 @@ class Owner(val list: List<FloatArray>, private val cmds: List<FloatArray> = emp
     companion object {
         private var co: FloatArray? = null
         /** Sezgirlik 0..4: chegaralar (o'lchov: android/test/wake/yolgiz.py) */
-        val SHORT = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)
-        val LONG = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)
+        // «Ares»ning o'zi: begonalarning 0,3 / 0,5 / 1,6 / 2,5 / 5 foizi o'tadi, egasining 68 / 76 / 89 / 92 / 97 foizi
+        val SHORT = floatArrayOf(2.55f, 2.16f, 1.35f, 0.95f, 0.32f)
+        // «Ares» + buyruq: begonalarning 0,1 / 0,3 / 0,5 / 1 / 2 foizi, egasining 88 / 95 / 97 / 98 / 100 foizi
+        val LONG = floatArrayOf(2.61f, 2.14f, 1.88f, 1.45f, 0.93f)
 
         @Synchronized
         private fun cohort(c: Context): FloatArray = co ?: java.nio.ByteBuffer.wrap(c.assets.open("wake/speaker_cohort.bin").use { it.readBytes() })

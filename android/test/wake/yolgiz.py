@@ -94,7 +94,8 @@ def clip(q): # turi 1: jimlik + so'z (+ buyruq); turi 2: gap ichida kelgan so'z 
     if kind==2:g=int(R.uniform(0,.12)*SR);k=s-g;k>0 and x.__setitem__(slice(0,k),talk(k))
     x=x[-32000:]
     if R.random()<.5:x=room(x)
-    if R.random()<.85:x=mix(x,R.uniform(2,28))
+    if R.random()<.65:x=mix(x,R.uniform(7 if kind==1 else 2,30))
+    x=x+R.standard_normal(len(x))*np.exp(R.uniform(np.log(4),np.log(260)))
     m=np.abs(x).max();return emb(np.clip(x*(R.uniform(.05,.8)*32767/max(m,1)),-32767,32767).astype(np.int16))[-16:]
 def wrap(q): # oqim: jimlik, so'z, jimlik (yoki gap)
     a,snr,tail,pre=q;x=np.concatenate([np.zeros(int(1.7*SR)) if not pre else talk(int(1.7*SR)),a,np.zeros(int(.1*SR)),talk(int(.9*SR)) if tail else np.zeros(int(.9*SR))]).astype(np.float32);x=x+R.standard_normal(len(x))*20
@@ -105,21 +106,23 @@ if __name__=='__main__':
     import torch,torch.nn as nn
     os.makedirs('out',exist_ok=True)
     pos=[];neg=[];tp=[];tn=[];EG={}
-    with Pool(4) as p:
-        for sid,a,n,c,more in p.imap_unordered(j1,range(904),chunksize=4):
-            pos+=a;neg+=n
-            if c:EG[sid]=(more,c)
-        log('libritts',len(pos),len(neg))
-        for o in p.imap_unordered(j2,[f for f in sorted(glob.glob('voices/*.onnx')) if not os.path.basename(f).startswith('en')]):
-            for l,a,w,tx in o:((pos if l else neg)if w in TRAIN else(tp if l else tn)).append(a if w in TRAIN else(a,w,tx))
-        log('piper',len(pos),len(neg),len(tp),len(tn))
-    NL0=len(pos)
-    with Pool(3) as p:
-        for n,o,s in p.imap_unordered(j3,MT):
-            log(n,len(o),s)
-            for l,a,w,tx in o:
-                if w=='uz-mms':(tp if l else tn).append((a,w,tx))
-                else:(pos if l else neg).append(a)
+    if os.path.exists('d1/a.npy'):pos,neg,tp,tn,EG=np.load('d1/a.npy',allow_pickle=True)
+    else:
+        with Pool(4) as p:
+            for sid,a,n,c,more in p.imap_unordered(j1,range(904),chunksize=4):
+                pos+=a;neg+=n
+                if c:EG[sid]=(more,c)
+            log('libritts',len(pos),len(neg))
+            for o in p.imap_unordered(j2,[f for f in sorted(glob.glob('voices/*.onnx')) if not os.path.basename(f).startswith('en')]):
+                for l,a,w,tx in o:((pos if l else neg)if w in TRAIN else(tp if l else tn)).append(a if w in TRAIN else(a,w,tx))
+            log('piper',len(pos),len(neg),len(tp),len(tn))
+        with Pool(3) as p:
+            for n,o,s in p.imap_unordered(j3,MT):
+                log(n,len(o),s)
+                for l,a,w,tx in o:
+                    if w=='uz-mms':(tp if l else tn).append((a,w,tx))
+                    else:(pos if l else neg).append(a)
+        os.makedirs('d1',exist_ok=True);z=np.empty(5,object);z[:]=[pos,neg,tp,tn,EG];np.save('d1/a.npy',z,allow_pickle=True)
     SPT=fleurs('train',8);STE=fleurs('test',5);h=len(STE)/SR/3600;log('nutq',len(SPT)/SR/3600,h)
     R=np.random.default_rng(1)
     def chunks(x):return[(i,x[max(0,i-SR*2):i+SR*120]) for i in range(0,len(x),SR*120)]
@@ -145,9 +148,9 @@ if __name__=='__main__':
     for l in sn:bi.append(np.arange(o,o+len(l)-15));o+=len(l)
     bi=torch.tensor(np.concatenate(bi))
     def train(seed,d):
-        torch.manual_seed(seed);m=Head(d);opt=torch.optim.AdamW(m.parameters(),1e-3,weight_decay=2e-2);T=15000;sch=torch.optim.lr_scheduler.OneCycleLR(opt,2e-3,total_steps=T);hard=None
+        torch.manual_seed(seed);m=Head(d);opt=torch.optim.AdamW(m.parameters(),1e-3,weight_decay=2e-2);T=20000;sch=torch.optim.lr_scheduler.OneCycleLR(opt,2e-3,total_steps=T);hard=None
         for s in range(T):
-            if s in(2500,5500,8500,11500):
+            if s in(2500,6000,10000,14500):
                 m.eval()
                 with torch.no_grad():
                     hard=torch.cat([m(A[torch.arange(i,min(i+4096,len(A)-16))[:,None]+ix])[:,0] for i in range(0,len(A)-16,4096)]).topk(6000).indices
@@ -155,14 +158,14 @@ if __name__=='__main__':
                 m.train()
             L=[P[torch.randint(len(P),(256,))]+torch.randn(256,16,96)*.5,A[torch.randint(len(A)-16,(512,))[:,None]+ix],N2[torch.randint(len(N2),(256,))],N0[torch.randint(len(N0),(256,))],B[bi[torch.randint(len(bi),(256,))][:,None]+ix]]
             if hard is not None:L+=[A[hard[torch.randint(len(hard),(256,))][:,None]+ix],B[bh[torch.randint(len(bh),(256,))][:,None]+ix]]
-            x=torch.cat(L);y=torch.zeros(len(x));y[:256]=.98;w=torch.ones(len(x));w[:256]=2.5;w[768:1024]=.6
+            x=torch.cat(L);y=torch.zeros(len(x));y[:256]=.98;w=torch.ones(len(x));w[:256]=2.5;w[768:1024]=.3
             l=(nn.functional.binary_cross_entropy_with_logits(m(x)[:,0],y,reduction='none')*w).mean();opt.zero_grad();l.backward();opt.step();sch.step()
         return m.eval(),hard,bh
     def feat(m,E):
         E=torch.tensor(E)
         with torch.no_grad():return torch.cat([m(E[torch.arange(i,min(i+8192,len(E)-15))[:,None]+ix])[:,0] for i in range(0,len(E)-15,8192)]).numpy()
     MM=[]
-    for j,(seed,d) in enumerate(((1,96),(2,96))):
+    for j,(seed,d) in enumerate(((1,128),(2,128))):
         m,hard,bh=train(seed,d);MM.append(m);x='' if j==0 else '2';torch.onnx.export(Exp(m),torch.zeros(1,16,96),f'out/ares_ares{x}.onnx',input_names=['x'],output_names=['y'],opset_version=13,dynamo=False)
         w=m.b.weight.detach().numpy()[0];np.concatenate([w,[float(m.b.bias)]]).astype(np.float32).tofile(f'out/ares_w{x}.bin')
         if j==0:
@@ -178,8 +181,22 @@ if __name__=='__main__':
             last=i
         return n
     G={c:np.array([J(e).max() for e in l]) for c,l in TS.items()};X=np.array([J(e).max() for e in TN]);S2=J(E2);who=np.array([x[1] for x in tp]);tx=np.array([x[2] for x in tn])
-    for th in(.05,.1,.2,.3,.5,.7,.85,.93,.97):print(f'ares {th}: '+' '.join(f'{c} {np.mean(v>th)*100:.0f}%' for c,v in G.items())+f' | yolgon {fires(S2,th)/h:.2f}/soat | oxshash {np.mean(X>th)*100:.1f}%',flush=True)
+    for th in(.01,.02,.05,.1,.2,.3,.5,.7,.85,.93):print(f'ares {th}: '+' '.join(f'{c} {np.mean(v>th)*100:.0f}%' for c,v in G.items())+f' | yolgon {fires(S2,th)/h:.2f}/soat | oxshash {np.mean(X>th)*100:.1f}%',flush=True)
     print({w:f"{np.mean(G['10dB'][who==w]>.5)*100:.0f}%" for w in sorted(set(who))});print('oxshash 0.5:',{t:f'{np.mean(X[tx==t]>.5)*100:.0f}%' for t in dict.fromkeys(tx) if np.mean(X[tx==t]>.5)>.05})
+    # ---- egasining talaffuziga moslash (ilovadagi Personal.adapt): 10 ta «Ares» namunasi, qolganida o'lchov
+    def both(m,E):
+        E=torch.tensor(E)
+        with torch.no_grad():return torch.cat([m.both(E[torch.arange(i,min(i+8192,len(E)-15))[:,None]+ix]) for i in range(0,len(E)-15,8192)]).numpy()[:,1:].astype(np.float64)
+    m0=MM[0];w0=np.fromfile('out/ares_w.bin',np.float32).astype(np.float64);b0=w0[64];w0=w0[:64];NG=np.fromfile('out/ares_neg.bin',np.float32).reshape(-1,64).astype(np.float64)
+    B0={c:[both(m0,e) for e in TS[c]] for c in('toza','10dB','5dB','buyruq bilan','gap ichida')};XB=[both(m0,e) for e in TN];SB=both(m0,E2);res={};fa={};xr={}
+    for v in sorted(set(who)):
+        ii=[i for i,q in enumerate(who) if q==v];top=lambda f,n:f[np.argsort(-(f@w0+b0))[:n]];P0=np.concatenate([top(B0['toza'][i],3) for i in ii[:10]]+[top(B0['10dB'][i],2) for i in ii[:10]]);w,b=w0.copy(),b0
+        for _ in range(400):p=sg(P0@w+b)-1;n=sg(NG@w+b);gw=P0.T@p/len(P0)*.5+NG.T@n/len(NG)*3+.02*(w-w0);gb=p.mean()*.5+n.mean()*3+.02*(b-b0);w-=.05*gw;b-=.05*gb
+        for th in(.02,.05,.1,.2,.3,.5,.7,.85):
+            for c in B0:res.setdefault((th,c),[]).extend(sg(B0[c][i]@w+b).max()>th for i in ii[10:])
+            fa.setdefault(th,[]).append(fires(sg(SB@w+b),th)/h);xr.setdefault(th,[]).extend(sg(XB[i]@w+b).max()>th for i,x in enumerate(tn) if x[1]==v)
+        print(v,'moslashdan keyin 10dB 0.3:',f"{np.mean([sg(B0['10dB'][i]@w+b).max()>.3 for i in ii[10:]])*100:.0f}%")
+    for th in(.02,.05,.1,.2,.3,.5,.7,.85):print(f'moslash {th}: '+' '.join(f'{c} {np.mean(res[th,c])*100:.0f}%' for c in B0)+f' | yolgon {np.mean(fa[th]):.2f}/soat (eng komi {max(fa[th]):.2f}) | oxshash {np.mean(xr[th])*100:.1f}%',flush=True)
     # ---- ovoz egasi: faqat «Ares» va «Ares + buyruq». Ilovadagi model, LDA va begonalar ro'yxati bilan
     hz=lambda f:1127*np.log(1+f/700);lo,hi=hz(20.),hz(8000.);dd=(hi-lo)/81;mm=hz(np.arange(256)*16000/512);BK=np.stack([np.clip(np.minimum((mm-(lo+b*dd))/dd,(lo+(b+2)*dd-mm)/dd),0,None) for b in range(80)]);W=.54-.46*np.cos(2*np.pi*np.arange(400)/399)
     N=_IS(AS+'speaker.onnx',one());LD=np.fromfile(AS+'speaker_lda.bin',np.float32);dim=N.run(None,{N.get_inputs()[0].name:np.zeros((1,100,80),np.float32)})[0].size;LD=LD.reshape(-1,dim);mu,L=LD[0],LD[1:];CO=np.fromfile(AS+'speaker_cohort.bin',np.float32).reshape(-1,len(L))
