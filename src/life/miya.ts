@@ -31,6 +31,7 @@ import { answerApproval, listApprovals, type Approval } from "./approval.js";
 import { inner } from "./inner.js";
 import { lastReflection } from "./reflect.js";
 import { readSelf } from "./self.js";
+import { registerScenes, sceneOf } from "./scenes.js";
 import { readPersona, savePersona, type Name } from "./persona.js";
 
 type Core = ReturnType<typeof createCore>;
@@ -82,11 +83,14 @@ function changed(ms = 900) {
     timer = null;
     const from = since;
     since = new Date();
+    send("scene_changed", null); // ochiq turgan sahna ma'lumotini yangilaydi
     for (const m of (await collect(from).catch(() => [] as Item[])).slice(0, 40)) send("memory_add", m);
   }, ms);
 }
 
+let lastLive = "";
 function listen() {
+  bus.on("scenes", () => send("scene_changed", null));
   bus.on("event", (e: AresEvent) => {
     send("event", { kind: e.kind, from: e.from, to: e.to, text: e.text, status: e.status, chatId: e.chatId });
     changed();
@@ -110,7 +114,16 @@ function listen() {
   const pushDevices = () => void (dt ??= setTimeout(() => ((dt = null), void shapes().then((l) => send("devices", l)).catch(() => {})), 150));
   bus.on("devices", pushDevices);
   bus.on("health", (h: { service: string }) => h.service === "telegram" && botUp() !== shownBot && pushDevices());
-  bus.on("live", (a: any) => send("live", { ...a, text: flat(a.text) })); // bot, sayt chati va telefondagi ish javobi ham miyada
+  bus.on("live", (a: any) => {
+    // botda, telefonda yoki chatda «loyihalarimni ko'rsat» desa, ochiq turgan sahifa sahnani ochadi
+    const k = `${a.via}:${a.key}`;
+    if (k !== lastLive) {
+      lastLive = k;
+      const s = a.via === "miya" ? null : sceneOf(String(a.q ?? ""));
+      if (s) send("scene_open", s);
+    }
+    send("live", { ...a, text: flat(a.text) });
+  }); // bot, sayt chati va telefondagi ish javobi ham miyada
   bus.on("inner", () => send("inner", inner()));
   bus.on("approval", () => void pushApprovals());
   bus.on("fault", () => (pushState(), setTimeout(pushState, 8100).unref?.()));
@@ -231,6 +244,7 @@ const flat = (s: string) => s.replace(/```\w*\n?/g, "").replace(/\*\*|__|`/g, ""
 export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
   coreRef = core;
   listen();
+  registerScenes();
 
   api("GET", /^\/api\/miya$/, async () => {
     const [o] = await sql(`SELECT id FROM mind_journal ORDER BY id DESC LIMIT 1`).catch(() => []);
@@ -254,6 +268,9 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
     const a: Answer = { id: ++seq, done: false, ok: false, text: "", ids: [] };
     answers.set(a.id, a);
     if (isStop(q)) return Object.assign(a, { done: true, ok: true, text: stopEverything(core, "miya").text }), send("answer", a), { id: a.id, paused: core.info().paused };
+    // sahna ochish — modelni kutmaydi (faqat yangi ko'rinishdagi sahifa so'raydi)
+    const scene = body?.sahna === true ? sceneOf(q) : null;
+    if (scene) return Object.assign(a, { done: true, ok: true, text: "" }), send("scene_open", scene), send("answer", a), { id: a.id, paused: core.info().paused, scene };
     if (answers.size > 40) answers.delete(answers.keys().next().value!);
     const end = (text: string, ok: boolean) => {
       Object.assign(a, { done: true, ok, text: flat(text).slice(0, 6000) });

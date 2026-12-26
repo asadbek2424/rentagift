@@ -143,6 +143,8 @@ Botga ham, saytga ham bir xil yozasiz. Ovozli xabar ham bo'ladi.
 - **Kundalik:** 21:30 da 5 gap, 08:30 da kun rejasi. Vaqtni `MIND_TIMES` bilan o'zgartirasiz.
 - **Tashabbus:** xavfsiz ishni (tahlil, xotirani tartiblash) o'zi bajaradi. Xabar, post, o'chirish, deploy — ruxsatingizni kutadi.
 
+**Yangi sahnalar (sinovda):** `repoly.pro/?sahna=1`. Galaktika — loyihalar: faoli markazga yaqin va yorqin, tashlab qo'yilgani chetda. «Loyihalarimni ko'rsat» desangiz o'zi ochiladi. Vazifa yoki fayl nomida loyiha nomi bo'lsa, o'zi bog'lanadi; eskilarini «Tasdiqlang» dan ko'rasiz.
+
 Miyadagi ranglar: **sariq yurak** — ruxsat kutyapti, **qizil** — xato, **xira miya** — to'xtatilgan, uyquda yoki ishonchi past.
 
 ## 9. Muammo bo'lsa

@@ -130,3 +130,35 @@ canvas{transition:none}
 .devp .chips{display:flex;flex-wrap:wrap;gap:8px}.devp .chips button{min-height:44px;padding:0 12px;font-size:14px;font-weight:500;color:#9db4d3;max-width:100%;overflow-wrap:anywhere}.devp .chips button[aria-pressed=true]{color:#04102a;background:#bfe0ff;border-color:#bfe0ff;font-weight:600}
 .devp .qr{display:block;margin:12px auto;border-radius:12px}.devp .steps{list-style:decimal;padding-left:22px}.devp .steps li{padding:6px 0;border:0}.devp a{color:#8fd0ff}
 .devp code{display:block;margin:8px 0;padding:12px;border-radius:10px;border:1px solid rgba(150,190,255,.28);overflow-wrap:anywhere;user-select:all;font:600 15px/1.4 ui-monospace,monospace}
+
+/* ---- Yangi sahnalar (?sahna=1) ---- */
+#miya.sahna{
+#stags{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+#stags div{position:absolute;left:0;top:0;font-weight:700;font-size:13.5px;line-height:1.35;white-space:nowrap;text-shadow:0 1px 6px #000,0 0 3px #000;transition:opacity .25s}
+#stags div::before{content:"";position:absolute;left:-13px;top:9px;width:10px;height:1px;background:#dcebff}
+#stags div.l::before{left:auto;right:-13px}#stags div.l{text-align:right}
+#stags small{display:block;width:fit-content;font-size:12px;font-weight:600;background:var(--glass);border:1px solid var(--line);border-radius:4px;padding:0 6px;margin-top:2px;text-shadow:none}#stags div.l small{margin-left:auto}
+#tabs{left:14px;bottom:22px;display:flex;gap:2px;max-width:calc(100vw - 430px);overflow-x:auto;scrollbar-width:none}
+#tabs button{flex:none;background:none;border:0;border-radius:0;color:var(--dim);font-weight:600;padding:0 12px;position:relative;text-shadow:0 1px 6px #000,0 0 3px #000}
+#tabs button:hover{color:#fff}#tabs button[aria-selected=true]{color:#fff}#tabs button[aria-selected=true]::after{content:"";position:absolute;left:12px;right:12px;bottom:6px;height:2px;border-radius:2px;background:#fff}
+#stat{bottom:68px}#feed{bottom:118px}
+#halt{right:24px;bottom:82px;min-width:110px;background:#ff5b5b;border-color:#ff5b5b;color:#1c0202;font-weight:800;letter-spacing:.04em}
+#halt[hidden]{display:none}&:has(#halt:not([hidden])) #card{bottom:138px}
+#sregs{pointer-events:auto;margin:0 -10px}#sregs[hidden],#regs[hidden]{display:none}
+#sregs button{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:0 10px;background:none;border:0;font-weight:600;text-align:left}
+#sregs button:hover{background:var(--glass)}#sregs i{width:9px;height:9px;border-radius:2px;background:var(--k)}#sregs b{margin-left:auto;font-variant-numeric:tabular-nums}
+#fps{position:fixed;left:50%;top:6px;transform:translateX(-50%);z-index:3;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums;pointer-events:none;text-shadow:0 0 4px #000}
+#bosh{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;width:min(330px,calc(100vw - 48px));text-align:center;pointer-events:none;text-shadow:0 1px 8px #000,0 0 3px #000}#bosh b{display:block;font-size:20px}#bosh[hidden]{display:none}
+#card h3{margin:14px 0 2px;font-size:13px;color:var(--dim);font-weight:600}#card li button[data-done]{color:var(--dim)}#card li small.late{color:#ff9a9a}
+#card .hint{padding:10px 0;border-top:1px solid var(--line)}#card .hint p{margin:0}#card .hint .row{margin-top:8px}
+&[data-scene]:not([data-scene=miya]) :is(#thought,#devs){display:none}
+@media(max-width:760px){
+ #tabs{left:0;right:0;bottom:6px;max-width:none;padding:0 6px;background:linear-gradient(transparent,rgba(1,4,12,.75))}#tabs button{padding:0 13px}
+ #ask{bottom:56px}#stat{bottom:106px}#feed{bottom:154px}#zoom{bottom:172px}#halt{right:16px;bottom:112px;min-width:92px}#card{bottom:112px;max-height:46vh}
+ &:has(#halt:not([hidden])) #card{bottom:164px}&:has(#halt:not([hidden])) #stat{max-width:calc(100vw - 130px)}
+ #fps{left:74px;top:27px;transform:none}
+ &[data-scene]:not([data-scene=miya]) #zoom :is(#zin,#zout){display:none}#zoom{bottom:162px}
+ #sregs{display:flex;gap:8px;overflow-x:auto;margin:8px 0 0;padding:0 16px;scrollbar-width:none}
+ #sregs button{flex:none;width:auto;min-height:44px;background:var(--glass);border:1px solid var(--line);padding:0 12px;gap:8px;font-size:14px}
+}
+}

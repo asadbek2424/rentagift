@@ -18,7 +18,7 @@ const clip = (s: unknown, n: number) => {
 const one = (s: unknown, n = 90) => clip(String(s ?? "").replace(/\s+/g, " "), n) || "Nomsiz";
 const w = (x: number) => Math.round(Math.max(0.08, Math.min(1, x)) * 100) / 100;
 
-function files(since: Date): Item[] {
+export function files(since: Date): Item[] {
   const out: Item[] = [];
   const walk = (rel: string, depth: number) => {
     let list: fs.Dirent[] = [];

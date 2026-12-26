@@ -59,7 +59,7 @@ export function makeDevices({scene,U,mat,shoot,cam,rnd,view,fx,at,beat,wake,PHON
   const label=it=>{const s=it.d.online?'ulangan':'o‘chiq';it.b.firstChild.textContent=it.d.name;it.b.dataset.on=it.d.online?'1':'0';it.b.setAttribute('aria-label',`${it.d.name}: ${s}`);it.b.title=`${it.d.name}: ${s}`};
 
   const api={
-    onOpen:null,
+    onOpen:null,off:false, // off — boshqa sahna ochiq: shakllar ko'rinmaydi
     /** Serverdagi ro'yxat. first — sahifa ochilgandagi holat (ulanish animatsiyasi emas) */
     set(list,first){
       const max=PHONE||innerWidth/innerHeight<.85?4:6,show=[...list].sort((a,b)=>(b.key==='bot')-(a.key==='bot')||b.online-a.online).slice(0,max);
@@ -97,7 +97,7 @@ export function makeDevices({scene,U,mat,shoot,cam,rnd,view,fx,at,beat,wake,PHON
         const dir=v.dot(fw.set(0,0,-1).applyQuaternion(cam.quaternion));it.pts.position.copy(cam.position).addScaledVector(v,depth/dir);
         const size=(s?.[2]??44)*.5*depth/px;it.pts.scale.setScalar(size);it.own.uSize.value=(PHONE?2.1:2.3)*depth/px;
         eu.set(it.d.shape==='plane'?.42:.16,(it.d.shape==='plane'?.62:-.42)-Math.sin(view.yaw)*.35,it.d.shape==='plane'?.12:0);it.pts.quaternion.copy(cam.quaternion).multiply(tilt.setFromEuler(eu));
-        const o=it.own;o.uP.value.copy(it.pts.position);o.uForm.value=it.form;o.uOn.value=it.on;o.uScr.value=it.scr;o.uGrow.value=it.grow;o.uFlow.value=it.flow;
+        const o=it.own;o.uP.value.copy(it.pts.position);o.uForm.value=it.form;o.uOn.value=it.show=(it.show??1)+((api.off?0:1)-(it.show??1))*k;o.uOn.value*=it.on;o.uScr.value=it.scr;o.uGrow.value=it.grow;o.uFlow.value=it.flow;
         tint.copy(cols[it.d.key==='bot'?0:1]);if(it.yel)tint.lerp(YEL,.8);if(it.flash)tint.lerp(RED,Math.min(1,it.flash*1.6));o.uTint.value.lerp(tint,Math.min(1,dt*8));
         it.b.style.transform=`translate(${(it.x-32).toFixed(1)}px,${(it.y-(s?.[2]??44)*.62).toFixed(1)}px)`;it.b.style.opacity=(ins>.4||it.kill?0:on?1:.6);it.b.style.pointerEvents=ins>.4?'none':'';
       }}};

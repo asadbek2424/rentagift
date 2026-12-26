@@ -111,7 +111,8 @@ export async function start(B) {
   };
   B.onAsk = async (q) => {
     say("Buyruq", q);
-    const { id, paused } = await get("/api/miya/ask", { q });
+    const { id, paused, scene } = await get("/api/miya/ask", { q, ...(window.AresScenes ? { sahna: true } : {}) });
+    if (scene) return B.close(), { text: scene === "miya" ? "Miya ochildi." : "Ochildi.", ids: [], quiet: true };
     if (paused) say("Navbatda", "ARES to‘xtatilgan. Davom ettirish uchun yurakni bosing.");
     last = id;
     return new Promise((ok, no) => {
@@ -219,6 +220,8 @@ export async function start(B) {
     approvals,
     control,
     answer: settle,
+    scene_open: (id) => window.AresScenes?.open(id),
+    scene_changed: () => window.AresScenes && !often("scene", 700) && setTimeout(() => window.AresScenes.changed(), 750),
     // bot, sayt chati, telefon: javob shu yerda ham oqib chiqadi. Kartani yopsangiz, shu javob qayta ochilmaydi
     live(a) {
       if (a.done && a.via === "bot") B.reply("bot"); // javob botga qaytdi
@@ -273,6 +276,7 @@ export async function start(B) {
   const es = new EventSource("/api/miya/events");
   let cut = false;
   es.onopen = () => {
+    if (cut) window.AresScenes?.changed();
     if (cut || !loaded) load().catch(() => {}); // uzilib qolgan paytdagi o'zgarishlar
     cut = false;
   };
