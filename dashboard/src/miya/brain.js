@@ -17,7 +17,7 @@ import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
 // Yangi sahnalar (galaktika…) hozircha faqat ?sahna=1 yoki Menyu → «Yangi ko'rinish» bilan. Tanlov shu qurilmada saqlanadi
-const SAHNA=(()=>{const q=new URLSearchParams(location.search).get('sahna');try{if(q!==null)localStorage.setItem('sahna',q);return(q??localStorage.getItem('sahna'))==='1'}catch{return q==='1'}})();
+const SAHNA=(()=>{const q=new URLSearchParams(location.search).get('sahna');try{return q??localStorage.getItem('sahna')??''}catch{return q??''}})(); // '1' — sahnalar, '2' — koinot joylashuvi (tasdiq kutyapti)
 let SC=null; // scenes.js ulanganda
 await window.MIYA_GEO; // geometriya (loader.ts) kelguncha kutadi
 /* ───────── 1. SOZLAMALAR: boshqa loyihaga moslash uchun shu yerni o'zgartiring ───────── */
@@ -52,7 +52,7 @@ comp.addPass(new RenderPass(scene,cam));comp.addPass(bloom);comp.addPass(new Out
 const cols=THEMES[0].slice(0,7).map(c=>new T.Color(c));
 const U={ // barcha shaderlar uchun umumiy qiymatlar
   uTime:{value:0},uPx:{value:1},uDpr:{value:1},uCol:{value:cols},uOff:{value:Array.from({length:7},()=>V3())},uHi:{value:new Array(7).fill(0)},
-  uBeat:{value:0},uWaveR:{value:9},uWaveA:{value:0},uInside:{value:0},uA:{value:V3()},uB:{value:V3(.25,-1.0,.1)},uGrow:{value:0},uPulse:{value:0},uFib:{value:1},uBg:{value:new T.Color(THEMES[0][7])}};
+  uDimB:{value:1},uDimH:{value:1},uBeat:{value:0},uWaveR:{value:9},uWaveA:{value:0},uInside:{value:0},uA:{value:V3()},uB:{value:V3(.25,-1.0,.1)},uGrow:{value:0},uPulse:{value:0},uFib:{value:1},uBg:{value:new T.Color(THEMES[0][7])}};
 const mat=(o,own={})=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,...o,uniforms:{...U,...own}});
 
 const dec=(s,A)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new A(u.buffer)};
@@ -72,14 +72,14 @@ const MOVE=`uniform vec3 uOff[7];uniform float uBeat,uHeart;
   return p+uOff[k];}`;
 const SURF_V=`attribute float shade,part;varying vec3 vN,vV,vW;varying float vS,vP;${MOVE}
  void main(){vec3 p=move(position,normal,part);vec4 m=modelViewMatrix*vec4(p,1.);vN=normalMatrix*normal;vV=-m.xyz;vW=p;vS=shade;vP=part;gl_Position=projectionMatrix*m;}`;
-const SURF_F=`uniform vec3 uCol[7];uniform float uHi[7],uSolid,uInside,uWaveR,uWaveA,uHeart,uBeat,uBack;varying vec3 vN,vV,vW;varying float vS,vP;
+const SURF_F=`uniform float uDimB,uDimH;uniform vec3 uCol[7];uniform float uHi[7],uSolid,uInside,uWaveR,uWaveA,uHeart,uBeat,uBack;varying vec3 vN,vV,vW;varying float vS,vP;
  void main(){vec3 V=normalize(vV),N=normalize(vN);float f=dot(N,V);if(uBack>.5)f=-f;f=clamp(f,0.,1.);int k=int(vP+.5);vec3 c=uCol[k];
   float rim=pow(1.-f,2.4),d=max(dot(N,normalize(vec3(-.55,.75,.5))),0.),crown=1.-smoothstep(.3,.75,vS);
   float fol=0.;if(int(vP+.5)==4){vec3 q=vW-vec3(.15,-.52,0.);fol=pow(.5+.5*sin((q.y*1.0-.32*length(q.xz))*78.),3.);}
   vec3 o=c*(.022+.10*d*(.3+.7*crown)+rim*.85+fol*(.05+.16*rim));
   o+=c*uHi[k]*(.12+.4*rim);
   if(uHeart<.5){float w=distance(vW,vec3(.2,-.8,0.))-uWaveR;o+=c*exp(-w*w*30.)*uWaveA*.3;}else o+=c*uBeat*(.05+.35*rim);
-  float near=smoothstep(.12,.8,length(vV));
+  o*=uHeart>.5?uDimH:uDimB;float near=smoothstep(.12,.8,length(vV));
   if(uBack>.5){gl_FragColor=vec4(c*(.004+rim*.05)*uSolid*uInside,1.);return;}
   gl_FragColor=vec4(o,.93*uSolid*near);}`;
 function body(g,heart){
@@ -100,7 +100,7 @@ function sampler(g){
     let u=rnd(),v=rnd();if(u+v>1){u=1-u;v=1-v}const w=1-u-v,i=l*3,j=[ix[i]*3,ix[i+1]*3,ix[i+2]*3];
     const at=(q,k)=>q[j[0]+k]*w+q[j[1]+k]*u+q[j[2]+k]*v;
     return{p:[at(p,0),at(p,1),at(p,2)],n:[at(n,0),at(n,1),at(n,2)],part:a[ix[i]]}}}
-const DOT_V=`attribute vec3 nrm,rd;attribute float part,size,hot;uniform float uTime,uPx,uForm,uSolid,uInside,uWaveR,uWaveA,uSpread,uBig;uniform float uHi[7];uniform vec3 uCol[7];varying vec3 vC;${MOVE}
+const DOT_V=`uniform float uDimB,uDimH;attribute vec3 nrm,rd;attribute float part,size,hot;uniform float uTime,uPx,uForm,uSolid,uInside,uWaveR,uWaveA,uSpread,uBig;uniform float uHi[7];uniform vec3 uCol[7];varying vec3 vC;${MOVE}
  void main(){float e=clamp(uForm*1.55-rd.y*.55,0.,1.);e=e*e*(3.-2.*e);
   float a=rd.x*6.283+(1.-e)*(1.6+uTime*.12),r=mix(1.2,5.2,rd.z);
   vec3 sc=vec3(cos(a)*r,(rd.y-.5)*(.5+r*.55)+sin(a*3.)*.15,sin(a)*r)*uSpread;
@@ -112,7 +112,7 @@ const DOT_V=`attribute vec3 nrm,rd;attribute float part,size,hot;uniform float u
   float h=hot<0.?0.:exp(-max(uTime-hot,0.)*.75)*step(hot,uTime);int k=int(part+.5);
   float dist=max(-m.z,.05);
   gl_PointSize=clamp(size*(1.+h*1.6+wave*.35)*uPx/dist*mix(1.,.6,uInside),1.,uPx*.05);
-  vC=mix(uCol[k],vec3(1.),uBig>.5?.65:.28)*vis*tw*(uBig>.5?1.9:1.25)*(1.+wave*1.3+uHi[k]*.9+h*3.)*smoothstep(.04,.3,dist)*mix(.55,1.,e)*mix(1.,.36,uInside);
+  vC=mix(uCol[k],vec3(1.),uBig>.5?.65:.28)*vis*tw*(uBig>.5?1.9:1.25)*(1.+wave*1.3+uHi[k]*.9+h*3.)*smoothstep(.04,.3,dist)*mix(.55,1.,e)*mix(1.,.36,uInside)*(uHeart>.5?uDimH:uDimB);
   gl_Position=projectionMatrix*m;}`;
 const DOT_F=`varying vec3 vC;void main(){float d=length(gl_PointCoord-.5)*2.;if(d>1.)discard;float a=exp(-d*d*4.5)-.011;gl_FragColor=vec4(vC*a,1.);}`;
 function dots(list,own,big,parent,spread=1){
@@ -238,7 +238,7 @@ function lobeAt(x,y){
   ray.setFromCamera(v2d.set(x/innerWidth*2-1,1-y/innerHeight*2),cam);const h=ray.intersectObject(brain.sh,false)[0];if(!h)return-1;
   const k=Math.round(gBrain.attributes.part.getX(h.face.a));return k<5?k:-1}
 const mid=REGIONS.map((_,i)=>{const c=V3(),l=slots[i];l.forEach(d=>c.add(v1.set(...d.p)));return c.multiplyScalar(1/Math.max(1,l.length))});
-function pick(x,y){if(SC?.on){touch();return SC.pick(x,y)}let b=null,bd=PHONE?20:16;for(const m of mem){const s=screen(m),d=Math.hypot(s.x-x,s.y-y);if(s.ok&&s.f>.1&&d<bd){bd=d;b=m}}touch();
+function pick(x,y){if(SC?.on||SC?.tap?.(x,y)){touch();return SC.pick(x,y)}let b=null,bd=PHONE?20:16;for(const m of mem){const s=screen(m),d=Math.hypot(s.x-x,s.y-y);if(s.ok&&s.f>.1&&d<bd){bd=d;b=m}}touch();
   if(b)return show(b);
   // yurak bosildi (miya orqasida emas) — boshqaruv paneli
   const c=v1.set(0,0,0).applyMatrix4(heart.grp.matrixWorld).project(cam),hx=(c.x+1)/2*innerWidth,hy=(1-c.y)/2*innerHeight,hr=Math.max(46,U.uPx.value/dpr*.62*heart.grp.scale.x/view.d);
@@ -453,9 +453,9 @@ window.AgentBrain={
 
 addEventListener('resize',layout);layout();Object.assign(view,{yaw:KEYS[0][1],pitch:KEYS[0][2],d:D*KEYS[0][3]});want.d=D;want.t.copy(base);
 setMemories([]);paint();if(CALM){intro=1;awake=true;view.d=D;view.yaw=0;view.t.copy(base)}else startFilm(false);
-if(SAHNA){const m=await import('./scenes.js');
+if(SAHNA==='1'||SAHNA==='2'){const m=await(SAHNA==='2'?import('./cosmos.js'):import('./scenes.js'));
   SC=m.makeScenes({T,scene,cam,U,mat,DOT_F,cols,rnd,view,want,base,PHONE,CALM,bloom,dots:dBrain,brain,heart,fib,flowPts,ease,clamp,lerp,el,day,hideCard,closeCard,goHome,grow,
-    get D(){return D},set D(v){D=v},get now(){return now},get film(){return film},devsOff:v=>{if(devs)devs.off=v},get busy(){return intro<1||!!film},get phoneView(){return phoneView},touch,still:()=>{swing=0;lastTouch=now}});layout()}
+    sizes:()=>[gBrain,gHeart].map(g=>{g.computeBoundingBox();return g.boundingBox}),pickBrain:(x,y)=>lobeAt(x,y)>=0,get D(){return D},set D(v){D=v},get now(){return now},get film(){return film},devsOff:v=>{if(devs)devs.off=v},get busy(){return intro<1||!!film},get phoneView(){return phoneView},touch,still:()=>{swing=0;lastTouch=now}});layout()}
 devs.layout();$('load').classList.add('off');import('./live.js').then(m=>m.start(window.AgentBrain));
 let last=0,slow=0;
 /* Tezlik: telefonda tinch paytda kadr soni 30 ga, uyquda 20 ga tushadi (qizimaydi); sekin qurilmada avval aniqlik, keyin nuqtalar soni kamayadi.
