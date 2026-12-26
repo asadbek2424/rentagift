@@ -117,8 +117,8 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?, p
                 var p: Pair<Float, String> = 0f to ""
                 if (!was) { music = Sound.loudHere(ctx); spot.reset(); for (r in ring) p = spot.push(r) } else p = spot.push(b)
                 val sens = Prefs.sens(ctx)
-                // telefon karnayidan musiqa yoki video chalinyapti: qo'shiq so'zlariga yonib ketmasin
-                val th = PHRASE[p.second]?.get(if (music) 0 else sens) ?: 1f
+                // telefon karnayidan musiqa yoki video chalinyapti: qo'shiq so'zlariga yonib ketmasin (bir pog'ona)
+                val th = PHRASE[p.second]?.get(if (music) maxOf(0, sens - 1) else sens) ?: 1f
                 if (p.first > top) { top = p.first; topName = p.second }
                 if (p.first > th) {
                     if (p.first > peak) { peak = p.first; name = p.second }

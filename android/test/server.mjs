@@ -33,7 +33,7 @@ for(const p of ['hamyonbank','kodli','yubor','tolov','tube'])ck('sinov ilovasi '
 adb('shell','pm','clear','uz.ares.phone');adb('shell','run-as','uz.ares.phone','mkdir','-p','files');adb('shell','run-as','uz.ares.phone','touch','files/mic.on');for(const p of ['POST_NOTIFICATIONS','RECORD_AUDIO'])adb('shell','pm','grant','uz.ares.phone','android.permission.'+p);
 adb('shell','appops','set','uz.ares.phone','MANAGE_EXTERNAL_STORAGE','allow');adb('logcat','-c');
 // 1) ulash
-link('ARES-YOLGON22%4010.0.2.2:8443');await zz(5000);let s=ui();shot('a-havola');
+adb('shell','input','keyevent','224');adb('shell','wm','dismiss-keyguard');await until(()=>/<node/.test(ui()),60000);link('ARES-YOLGON22%4010.0.2.2:8443');await zz(5000);let s=ui();shot('a-havola');
 ck('havola avval so\'raydi, o\'zi ulanmaydi',/ulansinmi/.test(s)&&/10\.0\.2\.2:8443/.test(s)&&!pairs.length,s.slice(0,500));
 ck('«Ulash» bosildi',tapText('ulash'));await until(()=>pairs.length);await zz(1500);s=ui();ck('noto\'g\'ri kod: sababi ko\'rinadi',/Kalit eskirgan/.test(s));tapText("yo'q");await zz(800);
 link('ARES-SINOV234%4010.0.2.2:8443');await zz(3000);tapText('ulash');
@@ -102,7 +102,7 @@ const wake=async(n,ms=22000)=>{const k=asks.length;mic(n);const a=await until(()
 const ok1=l=>{const m=/egasi=(-?[\d.]+) chegara=(-?[\d.]+)/.exec(l);return m&&+m[1]>=+m[2]};const wavs=a=>a?Buffer.from(a.audio,'base64').length/32000:0;
 for(const[n,t]of[['salom','Salom Ares'],['hey','Hey Ares'],['privet','Privet Ares']]){const a=await wake(n);ck(`«${t}»: yondi, buyruq keldi`,a&&wavs(a)>1&&wavs(a)<5,gl());console.log('    buyruq',wavs(a).toFixed(1),'s',wl().at(-1))}
 let a=asks.at(-1);ck('buyruqda qaysi ibora yoqqani bor, server oldindan xabar oldi',a?.wake==='privet'&&wokes.some(w=>w.phrase==='privet'&&w.p>.5),{w:wokes.slice(-3),a:a?.wake});
-await media('play');await zz(800);slow=true;const kM=asks.length;mic('salom');await until(()=>asks[kM],22000);r=await media('status');ck('buyruq paytida musiqa jim turadi, qaysi ilova ekani esda',tube(r)?.held===true&&!tube(r)?.playing,r);
+await media('play');await zz(800);slow=true;const kM=asks.length;mic('salom');await until(()=>asks[kM],22000);r=await media('status');ck('buyruq paytida musiqa jim turadi, qaysi ilova ekani esda',tube(r)?.held===true&&!tube(r)?.playing,gl()+JSON.stringify(r));
 r=await media('next');ck('naushnikda «keyingi» deganda almashadi va chalinadi',r.data?.changed&&tube(r)?.playing,r);ws.send(JSON.stringify({type:'reply',rid:asks.at(-1)?.rid,ok:true,text:'Almashtirdim.',voice:false,silent:true,say_local:'x'}));await zz(4000);r=await media('status');ck('javobdan keyin musiqa davom etadi',tube(r)?.playing,r);await media('pause');await zz(6000);
 const kD=asks.length;mic('salom');await until(()=>asks[kD],22000);ws.send(JSON.stringify({type:'drop',rid:asks.at(-1)?.rid}));await zz(1500);ck('buyruq bo\'lmasa jim yopiladi',!/javob|o.chirildi/.test(adb('logcat','-d','-s','ARES:I').split('\n').slice(-3).join(' ')));slow=false;await zz(3000);
 a=await wake('birga');ck('to\'xtamay aytilgan gap ham buyruq bo\'ldi',a&&wavs(a)>1&&wavs(a)<6,gl());
