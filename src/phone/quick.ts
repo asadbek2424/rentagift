@@ -12,7 +12,23 @@ export type Quick =
   | { do: "nav"; key: "home" | "back" }
   | { do: "battery" }
   | { do: "time" }
-  | { do: "unlock" };
+  | { do: "unlock" }
+  | { do: "lock" }
+  | { do: "power"; action: "off" | "restart" }
+  | { do: "toggle"; what: Toggle; on: boolean };
+export type Toggle = "wifi" | "bluetooth" | "airplane" | "data" | "location" | "dnd" | "saver" | "hotspot" | "dark" | "nfc";
+const TOGGLES: [Toggle, RegExp][] = [
+  ["wifi", /^(wifi|wayfay|vayfay|wi fi|vay fay)\w*$/],
+  ["bluetooth", /^(bluetooth|blutuz|blyutuz|blutus|blyutus|bluetus)\w*$/],
+  ["airplane", /^(samolyot|samalyot|aviarejim|parvoz)\w*( rejim\w*)?$/],
+  ["data", /^(mobil|mobilniy|mobilnyy) (internet|aloqa|data)\w*$/],
+  ["location", /^(joylashuv|lokatsiya|geolokatsiya|gps)\w*$/],
+  ["dnd", /^(bezovta qilma\w*( rejim\w*)?|dnd)$/],
+  ["saver", /^(batareya|quvvat|zaryad)\w* tejash\w*( rejim\w*)?$/],
+  ["hotspot", /^(xotspot|hotspot|tochka dostupa|modem rejim)\w*$/],
+  ["dark", /^(qorongi|tungi|temniy|tyomniy) (rejim|mavzu|tema)\w*$/],
+  ["nfc", /^nfc\w*$/],
+];
 
 const CYR: Record<string, string> = { а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z", и: "i", й: "y", к: "k", л: "l", м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "ts", ч: "ch", ш: "sh", щ: "sh", ъ: "", ы: "i", ь: "", э: "e", ю: "yu", я: "ya", ў: "o", қ: "q", ғ: "g", ҳ: "h" };
 /** Kichik lotin harflar, tutuq belgisiz: «Қўшиқни қўй», «qo‘shiqni qo'y» → «qoshiqni qoy» */
@@ -118,6 +134,25 @@ export function quick(text: string): Quick | null {
   const l = W.map((w) => w[1]);
   if (!l.length || l.length > 14 || text.length > 160) return null;
   const has = (r: RegExp) => l.some((w) => r.test(w));
+
+  // «telefonni qulfla», «ekranni o'chir»; «telefonni o'chirib qo'y», «telefonni qayta yoq»
+  const PHONE = /^(telefon|tilifon|telfon|ekran|smartfon)\w*$/, TAIL = /^(qoy\w*|tashla\w*|yubor\w*|ber\w*|vor|qil\w*|qoyvor)$/;
+  const LOCK = /^(qulu?fla(b|gin|ng|sin|y|vor|sh|shtir)?|qulu?f|blokla(b|gin|ng|sin)?|zablokiruy|zablokirovat)$/, CUT = /^(ochir|ochirib|ochirgin|ochiring|ochirvor|ochirsin|viklyuchi|viklyuchit|vyklyuchi|vyklyuchit|otklyuchi)$/;
+  if (l.length <= 6) {
+    if (has(LOCK) && !has(OPEN_WORD) && !l.some(isNum) && all(l, PHONE, LOCK, TAIL, EXTRA)) return { do: "lock" };
+    const phone = has(/^(telefon|tilifon|telfon|smartfon)\w*$/), full = /^(butunlay|umuman|polni|polniy|polnostyu|toliq|power|off)$/, again = /^(qaytadan|qayta|zanovo|perezagruz\w*|perezapus\w*|restart|reboot|yuklat|yukla|yoq|yoqib|yoqgin|ishga|tushir|tushirib)$/;
+    if (phone && !has(CUT) && has(/^(perezagruz\w*|perezapus\w*|restart|reboot|qayta|qaytadan)$/) && all(l, PHONE, again, TAIL, EXTRA) && (l.length > 1)) return { do: "power", action: "restart" };
+    if (phone && has(CUT) && has(/^(yoq|yoqib|yoqgin)$/) && all(l, PHONE, CUT, again, TAIL, EXTRA)) return { do: "power", action: "restart" };
+    if (phone && has(CUT) && all(l, PHONE, CUT, full, TAIL, EXTRA)) return { do: "power", action: "off" };
+    if (has(/^ekran\w*$/) && has(CUT) && all(l, PHONE, CUT, TAIL, EXTRA)) return { do: "lock" };
+    // «Wi-Fi ni yoq», «bluetoothni o'chir»
+    const verb = l.filter((w) => CUT.test(w) || /^(yoq|yoqib|yoqgin|yoqing|vklyuchi|vklyuchit)$/.test(w));
+    if (verb.length === 1) {
+      const what = l.filter((w) => w !== verb[0] && !TAIL.test(w) && !EXTRA.test(w) && !PHONE.test(w)).join(" ").replace(/^wi fi/, "wifi");
+      const t = TOGGLES.find(([, r]) => r.test(what) || r.test(what.replace(/ (ni|ini)$/, "")));
+      if (t) return { do: "toggle", what: t[0], on: !CUT.test(verb[0]) };
+    }
+  }
 
   // qulf: «telefonni och», «pin kod 1234 och»
   if (has(UNLOCK_WORD) && has(OPEN_WORD) && all(l, UNLOCK_WORD, OPEN_WORD, EXTRA) ) return { do: "unlock" };

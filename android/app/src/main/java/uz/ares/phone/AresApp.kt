@@ -11,7 +11,7 @@ class AresApp : Application() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "ARES ishlayapti", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         nm.createNotificationChannel(NotificationChannel(CH_ALERT, "ARES xabarlari", NotificationManager.IMPORTANCE_HIGH))
-        nm.createNotificationChannel(NotificationChannel(CH_MIC, "«Salom Ares» tinglash (mikrofon)", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+        nm.createNotificationChannel(NotificationChannel(CH_MIC, "«Ares» tinglash (mikrofon)", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
     }
 
     companion object {
@@ -40,14 +40,20 @@ object Prefs {
     /** Uyg'otish sezgirligi: 0 (qattiq) … 4 (yumshoq), o'rtasi 2 */
     fun sens(c: Context) = p(c).getInt("sens5", 2).coerceIn(0, 4)
     fun setSens(c: Context, v: Int) = p(c).edit().putInt("sens5", v.coerceIn(0, 4)).apply()
-    /** Qaysi iboralarga yonadi: salom, hey, privet (botdan yoki ilovadan o'zgaradi) */
-    val ALL = listOf("salom" to "Salom Ares", "hey" to "Hey Ares", "privet" to "Privet Ares")
-    fun phrases(c: Context): List<String> = (p(c).getString("phrases", null)?.split(',') ?: ALL.map { it.first }).filter { x -> ALL.any { it.first == x } }.ifEmpty { listOf("salom") }
-    fun setPhrases(c: Context, l: List<String>) = p(c).edit().putString("phrases", l.filter { x -> ALL.any { it.first == x } }.ifEmpty { listOf("salom") }.joinToString(",")).apply()
+    /** Qaysi so'zlarga yonadi (egasi: faqat «Ares» va «Salom Ares») */
+    val ALL = listOf("ares" to "Ares", "salom" to "Salom Ares")
+    fun phrases(c: Context): List<String> = (p(c).getString("phrases2", null)?.split(',') ?: ALL.map { it.first }).filter { x -> ALL.any { it.first == x } }.ifEmpty { listOf("salom") }
+    fun setPhrases(c: Context, l: List<String>) = p(c).edit().putString("phrases2", l.filter { x -> ALL.any { it.first == x } }.ifEmpty { listOf("salom") }.joinToString(",")).apply()
     fun names(c: Context) = ALL.filter { it.first in phrases(c) }.joinToString(", ") { "«${it.second}»" }
-    /** Standart: kim aytsa ham yonadi. Yoqilsa — faqat o'rgatilgan ovozga */
-    fun ownerOnly(c: Context) = p(c).getBoolean("owner_only", false) && Owner.ready(c)
-    fun setOwnerOnly(c: Context, on: Boolean) = p(c).edit().putBoolean("owner_only", on).apply()
+    /** ARES fayllarni ko'ra oladimi (Android ruxsatidan tashqari, egasining o'z kaliti) */
+    fun files(c: Context) = p(c).getBoolean("can_files", android.os.Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager())
+    fun setFiles(c: Context, on: Boolean) = p(c).edit().putBoolean("can_files", on).apply()
+    /** ARES telefon sozlamalarini o'zgartira oladimi: standart — yo'q, egasi yoqadi */
+    fun tune(c: Context) = p(c).getBoolean("can_tune", false)
+    fun setTune(c: Context, on: Boolean) = p(c).edit().putBoolean("can_tune", on).apply()
+    /** Telefonni o'chirish va qayta yoqish buyrug'i */
+    fun power(c: Context) = p(c).getBoolean("can_power", true)
+    fun setPower(c: Context, on: Boolean) = p(c).edit().putBoolean("can_power", on).apply()
     /** Ekran chetidagi nur va miya */
     fun glow(c: Context) = p(c).getBoolean("glow", true)
     fun setGlow(c: Context, on: Boolean) = p(c).edit().putBoolean("glow", on).apply()

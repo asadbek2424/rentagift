@@ -232,6 +232,7 @@ function noteTiming(rid: string, patch: Partial<Timing>) {
 
 /** Telefondan aytilgan ishda xavfli amal: o'sha telefonda barmoq izi so'raladi. Botdagi tugma ham ishlayveradi — qaysi biri oldin bo'lsa. */
 const askedBy = new Map<string, number>();
+const pres = new Map<string, Promise<string>>();
 const lockedAsks = new Set<string>();
 /** Hozir qulfdagi telefondan ovozda so'ralyaptimi: shaxsiy ma'lumotdan oldin qulf ochtiriladi */
 export const askedLocked = () => lockedAsks.size > 0;
@@ -252,10 +253,10 @@ const channel = (locked: boolean, wake: boolean) =>
       "mcp__phone__* tool'lari bilan bajar. KIMGADIR XABAR (Telegram/WhatsApp/SMS) — FAQAT mcp__phone__phone_message {to: kontakt nomi, text, app}: " +
       "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call. " +
       "Musiqa qo'yish — phone_play, boshqarish — phone_media, ovoz — phone_volume, budilnik — phone_alarm, taymer — phone_timer, chiroq — phone_flashlight, yorqinlik — phone_brightness, " +
-      "Wi-Fi/Bluetooth — phone_settings (oyna ochiladi), vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
+      "Wi-Fi, Bluetooth, samolyot rejimi kabilar — phone_toggle, qulflash — phone_lock, o'chirish yoki qayta yoqish — phone_power, boshqa har qanday sozlama — phone_settings bilan oynasini ochib, phone_screen/phone_tap bilan O'ZING topib o'zgartir, fayl qidirish — phone_files {query}, vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
       "Egasi buyurgan ishni (xabar yuborish ham) SO'RAMASDAN darhol bajar: «yuboraymi», «ruxsat bering» dema. " +
-      (wake ? "Bu gap «Salom Ares» dan keyin mikrofondan yozilgan. Agar u ANIQ sizga aytilmagan bo'lsa (televizor, qo'shiq yoki boshqalarning suhbatidan parcha) — hech narsa qilma va faqat JIM deb yoz. Buyruq yoki savolga o'xshasa — odatdagidek bajar." : "") +
+      (wake ? "Bu gap «Ares» dan keyin mikrofondan yozilgan. Agar u ANIQ sizga aytilmagan bo'lsa (televizor, qo'shiq yoki boshqalarning suhbatidan parcha) — hech narsa qilma va faqat JIM deb yoz. Buyruq yoki savolga o'xshasa — odatdagidek bajar." : "") +
       (locked ? " TELEFON HOZIR QULFDA, lekin hamma ishni ODATDAGIDEK bajar: ilova ochish, ekran, bosish va xabar kerak bo'lsa, kerakli tool'ni chaqiraver — telefonning o'zi egasidan barmoq izi yoki PIN so'raydi, ochilgach ish davom etadi. «Avval qulfdan chiqaring» deb to'xtama. Tool «egasi ochmadi» desa, bir gapda shuni ayt. SHAXSIY narsa (xabarlar, bildirishnomalar, xotira, yozishmalar, fayl, kontakt, joylashuv, kundalik) so'ralsa, AVVAL phone_unlock chaqir: gapirayotgan boshqa odam bo'lishi mumkin. Ochilmasa, shaxsiy narsani aytma. PIN yoki parolni so'rama, terma va takrorlama: uni telefonning o'zi so'raydi va teradi." : "");
 
 // ---------------------------------------------------------------- tez buyruqlar (modelsiz)
@@ -328,6 +329,18 @@ async function runQuick(q: Quick, dev: number): Promise<{ text: string; silent?:
     }
     case "time":
       return { text: `Soat ${new Date().toLocaleTimeString("ru-RU", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit" })}.` };
+    case "lock":
+      await cmd("lock");
+      return { text: "Qulfladim.", silent: true };
+    case "power":
+      // telefon o'chayotganda javob kelmasligi mumkin
+      await Promise.race([cmd("power", { action: q.action }), new Promise((r) => setTimeout(r, 9000))]);
+      return { text: q.action === "off" ? "Telefonni o'chiryapman." : "Telefonni qayta yoqyapman.", silent: true };
+    case "toggle": {
+      const N: Record<string, string> = { wifi: "Wi-Fi", bluetooth: "Bluetooth", airplane: "Samolyot rejimi", data: "Mobil internet", location: "Joylashuv", dnd: "Bezovta qilmang rejimi", saver: "Quvvat tejash", hotspot: "Ulanish nuqtasi", dark: "Qorong'i rejim", nfc: "NFC" };
+      const r = await cmd("toggle", { what: q.what, on: q.on }, 40_000);
+      return { text: r.changed === false ? `${N[q.what]} allaqachon ${q.on ? "yoqilgan" : "o'chirilgan"}.` : `${N[q.what]} ${q.on ? "yoqildi" : "o'chirildi"}.`, silent: true };
+    }
     case "unlock":
       await cmd("unlock", {}, 90_000);
       return { text: "Ochildi.", silent: true };
@@ -366,7 +379,7 @@ async function ask(from: Conn, rid: string, text: string, voice = false, locked 
     } catch (e: any) {
       const m = String(e?.message ?? e);
       // egasi ochmadi yoki to'xtatdi — model ham boshqa narsa qila olmaydi
-      if (fast.do === "unlock" || /qulfda|To'xtat|ulanmagan|o'zingiz oching/.test(m)) return send({ type: "reply", rid, ok: false, text: m.slice(0, 300), voice: false, say_local: speechText(m, 300) });
+      if (/^(unlock|lock|power|toggle)$/.test(fast.do) || /qulfda|To'xtat|ulanmagan|o'zingiz oching/.test(m)) return send({ type: "reply", rid, ok: false, text: m.slice(0, 300), voice: false, say_local: speechText(m, 300) });
       console.warn("[phone] tez buyruq:", fast.do, m.slice(0, 120));
     }
   }
@@ -602,7 +615,7 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
           conns.set(dev.id, me);
           if (!known.some((k) => k.id === dev.id)) await phoneDevices();
           await sql(`UPDATE phone_devices SET last_seen=now(), info=$2 WHERE id=$1`, [dev.id, JSON.stringify(info)]).catch(() => {});
-          ws.send(JSON.stringify({ type: "ready", name: dev.name, tts: ttsEnabled() }));
+          ws.send(JSON.stringify({ type: "ready", name: dev.name, tts: ttsEnabled(), pre: true }));
           // telefonda «Aha» eskirgan bo'lsa — yangisini yuboramiz
           void ahaAudio().then((a) => {
             if (a && a.id !== String(m.aha ?? "") && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "aha", id: a.id, data: a.data }));
@@ -636,14 +649,25 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
         else w.reject(new Error(String(m.error ?? "Telefonda xato").slice(0, 400)));
         return;
       }
+      // gap to'xtadi, lekin tugagani hali aniq emas: matnga aylantirishni oldindan boshlaymiz (shu telefon, shu so'rov uchun)
+      if (m?.type === "pre" && typeof m.rid === "string" && typeof m.audio === "string" && m.audio.length > 100) {
+        const k = `${me.device.id}:${m.rid.slice(0, 20)}`;
+        const p = transcribe(Buffer.from(m.audio, "base64"), "ares.wav", "audio/wav");
+        p.catch(() => {});
+        pres.set(k, p);
+        setTimeout(() => pres.get(k) === p && pres.delete(k), 40_000).unref();
+        return;
+      }
       if (m?.type === "ask" && typeof m.rid === "string") {
         try {
           let text = String(m.text ?? "").trim();
-          if (!text && typeof m.audio === "string" && m.audio.length > 100) {
+          const early = m.pre === true ? pres.get(`${me.device.id}:${m.rid}`) : undefined;
+          if (early) pres.delete(`${me.device.id}:${m.rid}`);
+          if (!text && (early || (typeof m.audio === "string" && m.audio.length > 100))) {
             sendTo(me, { type: "status", rid: m.rid, text: "Eshitdim, tushunyapman…" });
             const s0 = Date.now();
             timingOf.set(m.rid, { at: new Date().toISOString(), t0: s0, text: "" });
-            text = (await transcribe(Buffer.from(m.audio, "base64"), `ares.${String(m.ext ?? "m4a").replace(/\W/g, "")}`, String(m.mime ?? "audio/mp4"))).trim();
+            text = (await (early ?? transcribe(Buffer.from(m.audio, "base64"), `ares.${String(m.ext ?? "m4a").replace(/\W/g, "")}`, String(m.mime ?? "audio/mp4")))).trim();
             noteTiming(m.rid, { stt_ms: Date.now() - s0 });
             // qulfdagi telefonga aytilgan PIN: faqat o'sha telefonga qaytadi, saqlanmaydi, modelga bormaydi
             const pin = m.locked === true ? pinOf(text) : null;

@@ -185,6 +185,18 @@ object Device {
         return JSONObject().put("level", level)
     }
 
+    /** Oynasiz o'zgaradigan sozlamalar */
+    fun tune(c: Context, a: JSONObject): JSONObject {
+        if (!Settings.System.canWrite(c)) throw SecurityException("ARES ilovasi, Ruxsatlar bo'limida «Tizim sozlamalari»ni yoqing")
+        val cr = c.contentResolver
+        val o = JSONObject()
+        if (a.has("rotate")) { Settings.System.putInt(cr, Settings.System.ACCELEROMETER_ROTATION, if (a.getBoolean("rotate")) 1 else 0); o.put("rotate", a.getBoolean("rotate")) }
+        if (a.has("timeout")) { val s = a.getInt("timeout").coerceIn(15, 1800); Settings.System.putInt(cr, Settings.System.SCREEN_OFF_TIMEOUT, s * 1000); o.put("timeout", s) }
+        if (a.has("font")) { val f = a.getDouble("font").coerceIn(0.85, 1.6).toFloat(); Settings.System.putFloat(cr, Settings.System.FONT_SCALE, f); o.put("font", f.toDouble()) }
+        if (o.length() == 0) throw IllegalArgumentException("Nimani o'zgartirish aytilmadi")
+        return o
+    }
+
     // ------------------------------------------------------------ sozlamalar oynalari (yoqish/o'chirishni egasi o'zi bosadi)
     fun settings(c: Context, panel: String): JSONObject {
         val action = when (panel) {
@@ -204,6 +216,6 @@ object Device {
             else -> Settings.ACTION_SETTINGS
         }
         start(c, Intent(action))
-        return JSONObject().put("opened", panel).put("note", "Sozlama oynasi ochildi — Android ilovalarga Wi-Fi/Bluetooth'ni o'zi yoqishga ruxsat bermaydi, tugmani egasi bosadi")
+        return JSONObject().put("opened", panel).put("note", "Sozlama oynasi ochildi")
     }
 }

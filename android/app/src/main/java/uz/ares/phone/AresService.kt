@@ -175,6 +175,16 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             return
         }
         setStatus("Aloqa yo'q — qayta ulanmoqda…")
+        // internet uzildi (masalan samolyot rejimi yoqildi): javob kelmaydi, panel osilib qolmasin
+        val rid = curRid
+        if (busy) main.postDelayed({
+            if (!connected && busy && curRid == rid) {
+                busy = false
+                curRid = ""
+                Overlay.reply(this, if (acted) "Bajarildi. Internet uzildi, qaytganda davom etaman." else "Internet uzildi.", acted)
+                MainActivity.refresh()
+            }
+        }, 5000)
         main.postDelayed({ if (!connected) connect() }, retryMs)
         retryMs = (retryMs * 2).coerceAtMost(60_000)
     }
@@ -201,9 +211,10 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         when (m.optString("type")) {
             "ready" -> {
                 serverTts = m.optBoolean("tts")
+                serverPre = m.optBoolean("pre")
                 connected = true
                 retryMs = 2000
-                setStatus(if (WakeService.state == WakeService.State.RUNNING) "Ulangan ✓  «Salom Ares» deb chaqiring" else "Ulangan ✓")
+                setStatus(if (WakeService.state == WakeService.State.RUNNING) "Ulangan ✓  «Ares» deb chaqiring" else "Ulangan ✓")
             }
             "auth_failed" -> {
                 Prefs.clear(this)
@@ -356,7 +367,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     @Volatile private var approve: Pair<String, java.util.concurrent.Future<*>>? = null
 
     private fun wakeState() = JSONObject().put("rev", Prefs.wakeRev(this)).put("phrases", JSONArray(Prefs.phrases(this))).put("sens", Prefs.sens(this)).put("on", Prefs.wake(this))
-        .put("locked", Prefs.screenOffListen(this)).put("glow", Prefs.glow(this)).put("enrolled", Owner.ready(this)).put("owner", Prefs.ownerOnly(this)).put("assistant", AresAssistant.chosen(this))
+        .put("locked", Prefs.screenOffListen(this)).put("glow", Prefs.glow(this)).put("enrolled", Owner.ready(this)).put("owner", Owner.ready(this)).put("files", Prefs.files(this)).put("tune", Prefs.tune(this)).put("power", Prefs.power(this)).put("assistant", AresAssistant.chosen(this))
         .put("running", WakeService.running()).put("finger", FingerActivity.ready(this)).put("pin", Prefs.voicePin(this))
 
     private fun applySet(m: JSONObject) {
@@ -366,7 +377,6 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         if (m.has("on")) Prefs.setWake(this, m.optBoolean("on"))
         if (m.has("locked")) Prefs.setScreenOffListen(this, m.optBoolean("locked"))
         if (m.has("glow")) Prefs.setGlow(this, m.optBoolean("glow"))
-        if (m.has("owner")) Prefs.setOwnerOnly(this, m.optBoolean("owner"))
         Prefs.setWakeRev(this, m.optLong("rev"))
         main.post {
             WakeService.sync(this)
@@ -469,7 +479,9 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             Sound.chime(true)
             Log.i(TAG, "PIN tinglanyapti")
             val mic = Mic.open(this)
-            val wav = try { Recorder.record(this, mic, waitMs = 7000, maxMs = 12_000) } finally { mic.close() } ?: return@Callable null
+            val h = try { Recorder.record(this, mic, waitMs = 7000, maxMs = 12_000) } finally { mic.close() } ?: return@Callable null
+            if (!h.mine) { Log.i(TAG, "PIN: begona ovoz"); return@Callable null } // PIN'ni ham faqat egasi ayta oladi
+            val wav = h.wav
             if (Thread.currentThread().isInterrupted) return@Callable null
             val l = java.util.concurrent.CountDownLatch(1)
             pinGot = ""
@@ -496,16 +508,21 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "aha") == TextToSpeech.SUCCESS) l.await(3500, TimeUnit.MILLISECONDS)
     }
 
-    private fun askAudio(wav: ByteArray, phrase: String?) {
+    /** Gap tugashini kutmasdan matnga aylantirishni boshlash (faqat egasining ovozi tasdiqlangach). false — server eski yoki aloqa yo'q */
+    fun early(rid: String, wav: ByteArray): Boolean = serverPre && send(JSONObject().put("type", "pre").put("rid", rid).put("audio", Base64.encodeToString(wav, Base64.NO_WRAP)))
+    @Volatile private var serverPre = false
+
+    private fun askAudio(h: Heard, phrase: String?) {
         lastAskVoice = true
         lastAsk = "🎤"
         busy = true
         MainActivity.refresh()
-        val rid = UUID.randomUUID().toString().take(8)
+        val rid = h.rid
         curRid = rid
         acted = false
         Overlay.status(this, "Tushunyapman…")
-        val o = JSONObject().put("type", "ask").put("rid", rid).put("audio", Base64.encodeToString(wav, Base64.NO_WRAP)).put("mime", "audio/wav").put("ext", "wav").put("locked", ListenActivity.locked(this)).put("speak", true)
+        val o = JSONObject().put("type", "ask").put("rid", rid).put("locked", ListenActivity.locked(this)).put("speak", true)
+        if (h.pre) o.put("pre", true) else o.put("audio", Base64.encodeToString(h.wav, Base64.NO_WRAP)).put("mime", "audio/wav").put("ext", "wav")
         if (phrase != null) o.put("wake", phrase)
         if (!send(o)) Overlay.reply(this, "Server bilan aloqa yo'q. Internetni tekshiring.", false)
     }
@@ -540,12 +557,16 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     }
 
     /** ready — uyg'onish iborasidan keyin to'xtamay aytilgan buyruq (bo'lsa, qayta tinglanmaydi) */
-    fun listenNow(follow: Boolean = false, fromWake: Boolean = false, ready: ByteArray? = null, phrase: String? = null, by: String = "tugma") {
+    fun listenNow(follow: Boolean = false, fromWake: Boolean = false, ready: Heard? = null, phrase: String? = null, by: String = "tugma") {
         if (listening || pinning) return // tinglab turibdi; tugagach tinglagich o'zi davom etadi
         if (follow) followCount++ else followCount = 0
         if (!has(android.Manifest.permission.RECORD_AUDIO)) {
             Overlay.reply(this, "Mikrofon ruxsati yo'q. Ilovani ochib ruxsat bering.", false)
             WakeService.resume()
+            return
+        }
+        if (!Owner.ready(this)) {
+            Overlay.reply(this, "Avval ilovada ovozingizni o'rgating. Hozircha yozib so'rang.", false)
             return
         }
         tts?.stop()
@@ -568,7 +589,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         main.postDelayed(calm, 1500)
         Overlay.listening(this)
         val lock = getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "ARES:gap").apply { acquire(45_000) }
-        var wavOut: ByteArray? = null
+        var wavOut: Heard? = null
         var errOut: String? = null
         val f = object : java.util.concurrent.FutureTask<Unit>(Runnable {
             var wav = ready
@@ -579,7 +600,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                     if (follow) Thread.sleep(150) else if (Prefs.aha(this)) sayAha() else Sound.chime(true)
                     if (!fromWake) send(JSONObject().put("type", "woke").put("by", if (follow) "suhbat" else by).put("locked", ListenActivity.locked(this)))
                     val mic = Mic.open(this, headset = !fromWake)
-                    wav = try { Recorder.record(this, mic, waitMs = if (follow) 4500 else 5500) } finally { mic.close() }
+                    wav = try { Recorder.record(this, mic, waitMs = if (follow) 4500 else 5500, wake = if (fromWake) Hotword.last else null) } finally { mic.close() }
                 } catch (_: InterruptedException) { // o'chirildi
                 } catch (e: Exception) {
                     err = e.message
@@ -601,6 +622,11 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                     WakeService.quiet(this@AresService, 1200, false)
                     when {
                         stopped -> Overlay.remove()
+                        wav != null && !wav.mine -> { // begona ovoz: hech narsa yuborilmaydi
+                            Prefs.bump(this@AresService, "begona")
+                            followCount = 0
+                            Overlay.reply(this@AresService, if (Owner.ready(this@AresService)) "Ovozingizni tanimadim" else "Avval ilovada ovozingizni o'rgating", false)
+                        }
                         wav != null -> askAudio(wav, if (fromWake) phrase ?: "salom" else null)
                         follow -> { followCount = 0; Overlay.remove() } // suhbat tugadi
                         err != null -> Overlay.reply(this@AresService, "Mikrofon band: $err", false)

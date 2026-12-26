@@ -64,7 +64,7 @@ class UnlockActivity : Activity() {
         val open: Boolean get() = latch != null
 
         /** Shu amallar uchun ekran ochiq bo'lishi kerak */
-        private val NEED = setOf("open_app", "open_url", "screen", "tap", "type", "scroll", "nav", "screenshot", "message", "settings", "unlock", "play")
+        private val NEED = setOf("open_app", "open_url", "screen", "tap", "type", "scroll", "nav", "screenshot", "message", "settings", "unlock", "play", "toggle")
         /** Shaxsiy ma'lumot: telefonning o'zidan (ovozda) so'ralsa, qulf ochilishi kerak. Botdan so'ralsa — egasi baribir o'zi. */
         private val PRIVATE = setOf("files", "file_get", "contacts", "location")
 

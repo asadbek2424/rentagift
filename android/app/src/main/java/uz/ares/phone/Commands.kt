@@ -34,7 +34,7 @@ object Commands {
         "scroll" -> AresAccessibility.need().scroll(a.optString("dir", "down"))
         "nav" -> AresAccessibility.need().nav(a.getString("key"))
         "screenshot" -> AresAccessibility.need().screenshot()
-        "files" -> files(c, a.optString("dir", "downloads"), a.optBoolean("recent"))
+        "files" -> if (a.optString("query").isNotBlank()) search(c, a.getString("query")) else files(c, a.optString("dir", "downloads"), a.optBoolean("recent"))
         "file_get" -> fileGet(c, a.getString("path"))
         "location" -> location(c)
         "contacts" -> Messaging.contactsJson(Messaging.find(c, a.getString("query")))
@@ -46,8 +46,12 @@ object Commands {
         "alarm" -> Device.alarm(c, a)
         "timer" -> Device.timer(c, a)
         "flashlight" -> Device.flashlight(c, a.optBoolean("on", true))
-        "brightness" -> Device.brightness(c, a)
+        "brightness" -> { tune(c); Device.brightness(c, a) }
         "settings" -> Device.settings(c, a.optString("panel", "main"))
+        "toggle" -> { tune(c); AresAccessibility.need().toggle(a.getString("what"), a.getBoolean("on")) }
+        "tune" -> { tune(c); Device.tune(c, a) }
+        "lock" -> AresAccessibility.need().lockNow()
+        "power" -> { if (!Prefs.power(c)) throw SecurityException("Telefonni o'chirish buyrug'i ilova sozlamasida o'chiq"); AresAccessibility.need().power(a.optString("action", "off")) }
         else -> throw IllegalArgumentException("Noma'lum buyruq: $action")
     } }
 
@@ -61,12 +65,15 @@ object Commands {
             .put("charging", bm.isCharging)
             .put("accessibility", AresAccessibility.instance != null)
             .put("notifications", AresNotificationListener.enabled(c))
-            .put("files", Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager())
+            .put("files", Prefs.files(c) && (Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()))
+            .put("tune", Prefs.tune(c))
             .put("contacts", has(c, android.Manifest.permission.READ_CONTACTS))
             .put("location", has(c, android.Manifest.permission.ACCESS_FINE_LOCATION) || has(c, android.Manifest.permission.ACCESS_COARSE_LOCATION))
             .put("wake_sensitivity", Prefs.sens(c))
             .put("wake_stats", AresService.wakeStats(c))
     }
+
+    private fun tune(c: Context) { if (!Prefs.tune(c)) throw SecurityException("Sozlamalarni o'zgartirish yoqilmagan. ARES ilovasi, Sozlamalar bo'limida «Telefon sozlamalarini o'zgartirish»ni yoqing") }
 
     private fun has(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
@@ -160,13 +167,14 @@ object Commands {
         return canon
     }
 
-    private fun needFiles() {
+    private fun needFiles(c: Context) {
+        if (!Prefs.files(c)) throw SecurityException("Fayllarni ko'rish o'chirilgan. ARES ilovasi, Sozlamalar bo'limida «Fayllarni o'qish»ni yoqing")
         if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) throw SecurityException("«Barcha fayllarga ruxsat» berilmagan — ARES ilovasida yoqing")
     }
 
     private fun files(c: Context, dir: String, recent: Boolean): JSONObject {
         if (recent) return recentMedia(c)
-        needFiles()
+        needFiles(c)
         val d = safe(dirOf(dir))
         if (!d.isDirectory) throw IllegalArgumentException("Papka topilmadi: $d")
         val list = (d.listFiles() ?: emptyArray()).filter { !it.name.startsWith(".") }.sortedByDescending { it.lastModified() }
@@ -177,7 +185,29 @@ object Commands {
         return JSONObject().put("dir", d.path).put("count", list.size).put("items", arr)
     }
 
+    /** Butun ichki xotiradan nomi bo'yicha (yopiq va tizim papkalarisiz), ko'pi bilan 8 soniya */
+    private fun search(c: Context, q: String): JSONObject {
+        needFiles(c)
+        val w = q.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val end = SystemClock.elapsedRealtime() + 8_000
+        val got = ArrayList<File>()
+        val todo = ArrayDeque<File>().apply { add(ROOT) }
+        while (todo.isNotEmpty() && SystemClock.elapsedRealtime() < end) {
+            Halt.check()
+            for (f in todo.removeFirst().listFiles() ?: continue) {
+                if (f.name.startsWith(".") || f.path.startsWith(File(ROOT, "Android/data").path) || f.path.startsWith(File(ROOT, "Android/obb").path)) continue
+                val n = f.name.lowercase()
+                if (w.all { it in n }) got += f
+                if (f.isDirectory) todo.addLast(f)
+            }
+        }
+        val arr = JSONArray()
+        got.sortedByDescending { it.lastModified() }.take(60).forEach { f -> arr.put(JSONObject().put("name", f.name).put("path", f.path).put("dir", f.isDirectory).put("size", if (f.isFile) f.length() else JSONObject.NULL).put("modified", f.lastModified())) }
+        return JSONObject().put("query", q).put("count", got.size).put("full", todo.isEmpty()).put("items", arr)
+    }
+
     private fun recentMedia(c: Context): JSONObject {
+        if (!Prefs.files(c)) throw SecurityException("Fayllarni ko'rish ilova sozlamasida o'chirilgan")
         val arr = JSONArray()
         val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.MIME_TYPE)
         val all = ArrayList<JSONObject>()
@@ -212,7 +242,7 @@ object Commands {
             bytes = c.contentResolver.openInputStream(u)?.use { it.readBytes() } ?: throw IllegalStateException("O'qib bo'lmadi")
             name = u.lastPathSegment ?: "fayl"
         } else {
-            needFiles()
+            needFiles(c)
             val f = safe(File(path))
             if (!f.isFile) throw IllegalArgumentException("Fayl topilmadi: $path")
             if (f.length() > MAX) throw IllegalArgumentException("Fayl 25 MB dan katta (${f.length() / 1048576} MB)")

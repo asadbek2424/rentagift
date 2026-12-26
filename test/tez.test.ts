@@ -79,3 +79,17 @@ test("«ha» oldingi buyruqni tasdiqlaydi, boshqa qisqa gap esa yo'q", async () 
   ownerWords("y", "Doniyorga kelaman deb yoz");
   assert.ok(!noAsk("send", ownerWords("y", "ekranda nima bor")));
 });
+
+test("qulflash, o'chirish va sozlamalar: modelsiz", () => {
+  for (const t of ["telefonni qulfla", "Ares, telefoni quluflasin", "qulfla", "ekranni o'chir", "telefonimni qulflab qo'y"]) assert.deepEqual(quick(t), { do: "lock" }, t);
+  for (const t of ["Ares telefonni o'chirib qo'y", "telefoni ochirib qoy", "telefonni butunlay o'chir", "телефонни ўчириб қўй"]) assert.deepEqual(quick(t), { do: "power", action: "off" }, t);
+  for (const t of ["telefonni qayta yoq", "telefonni o'chirib yoq"]) assert.deepEqual(quick(t), { do: "power", action: "restart" }, t);
+  assert.deepEqual(quick("Wi-Fi ni o'chir"), { do: "toggle", what: "wifi", on: false });
+  assert.deepEqual(quick("vayfayni yoq"), { do: "toggle", what: "wifi", on: true });
+  assert.deepEqual(quick("bluetoothni yoqib ber"), { do: "toggle", what: "bluetooth", on: true });
+  assert.deepEqual(quick("samolyot rejimini yoq"), { do: "toggle", what: "airplane", on: true });
+  assert.deepEqual(quick("mobil internetni o'chir"), { do: "toggle", what: "data", on: false });
+  // adashmasin
+  assert.deepEqual(quick("ekran qulfini och"), { do: "unlock" });
+  for (const t of ["telefondagi rasmlarni o'chir", "telefondan Instagramni o'chir", "telefon raqamini o'chir", "telefonni o'chirma", "telefonni qulflama", "telefonni qayerda qoldirdim"]) assert.notEqual(quick(t)?.do, "power", t), assert.notEqual(quick(t)?.do, "lock", t);
+});

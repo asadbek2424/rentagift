@@ -46,9 +46,11 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
     private val mel = Models.get(c, "melspectrogram")
     private val emb = Models.get(c, "embedding_model")
     private val heads = phrases.map { Models.get(c, "${it}_ares") }
-    private val weights = phrases.map { Personal.weights(c, it) }
+    private val weights = phrases.map { Personal.general(c, it) }
+    /** Egasining talaffuziga moslangan oxirgi qatlam (o'rgatilgan bo'lsa) */
+    private val mine = phrases.map { Personal.fitted(c, it) }
     /** Mustaqil o'rgatilgan ikkinchi model: ikkalasining o'rtachasi olinadi, o'xshash gaplarga yonish ikki barobar kamayadi (o'lchov: android/test/wake/juft.py) */
-    private val twins = phrases.map { if (Prefs.ownerOnly(c)) null else Models.get(c, "${it}_ares2") to Personal.second(c, it) }
+    private val twins = phrases.map { Models.get(c, "${it}_ares2") to Personal.second(c, it) }
     private val raw = FloatArray(STEP + 480)
     private val mels = FloatArray(76 * 32)
     private val feats = FloatArray(16 * 96)
@@ -87,12 +89,13 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
             val w = weights[i]
             var s = w[64]
             for (k in 0 until 64) s += w[k] * last[i][k]
-            twins[i]?.let { (net, v) ->
-                val y = Models.run(net, feats, 1, 16, 96)
-                var q = v[64]
-                for (k in 0 until 64) q += v[k] * y[k + 1]
-                s = (s + q) / 2
-            }
+            val (net, v) = twins[i]
+            val y = Models.run(net, feats, 1, 16, 96)
+            var q = v[64]
+            for (k in 0 until 64) q += v[k] * y[k + 1]
+            s = (s + q) / 2
+            // moslangan model yaxshiroq eshitsa — o'sha. Begona ovozni egasi tekshiruvi to'xtatadi
+            mine[i]?.let { m -> var o = m[64]; for (k in 0 until 64) o += m[k] * last[i][k]; s = max(s, o) }
             val p = 1f / (1f + exp(-s))
             // iboralar chegarasi har xil: chegarasiga nisbatan eng kuchlisi
             val r = p / (Hotword.PHRASE[phrases[i]]?.get(2) ?: 1f)
@@ -207,8 +210,11 @@ class SpeakerId(c: Context) {
 }
 
 /** O'rgatilgan ovoz: faqat raqamli belgilar saqlanadi (ovoz yozuvi emas). Faqat shu telefonda. */
-class Owner(val list: List<FloatArray>) {
-    private val center: FloatArray = SpeakerId.norm(FloatArray(list[0].size) { i -> list.sumOf { it[i].toDouble() }.toFloat() })
+class Owner(val list: List<FloatArray>, private val cmds: List<FloatArray> = emptyList()) {
+    private fun mean(l: List<FloatArray>) = SpeakerId.norm(FloatArray(l[0].size) { i -> l.sumOf { it[i].toDouble() }.toFloat() })
+    private val center: FloatArray = mean(list)
+    /** Uzunroq gap (buyruq) uchun: qisqa so'z va buyruq namunalari teng ulushda */
+    private val wide: FloatArray = if (cmds.isEmpty()) center else mean(listOf(center, mean(cmds)))
     /** O'z namunalarining o'zaro o'xshashligi (har biri qolganlarining markazi bilan) */
     val self: Float = list.indices.map { k ->
         val c = SpeakerId.norm(FloatArray(center.size) { i -> list.indices.filter { it != k }.sumOf { list[it][i].toDouble() }.toFloat() })
@@ -219,6 +225,7 @@ class Owner(val list: List<FloatArray>) {
     fun score(e: FloatArray): Float = SpeakerId.cos(center, e)
 
     @Volatile private var mine: Pair<Float, Float>? = null
+    @Volatile private var mineWide: Pair<Float, Float>? = null
 
     /**
      * Begonalarga nisbatan o'xshashlik: bu ovoz egasiga 339 xil odamga qaraganda qanchalik yaqin.
@@ -229,6 +236,15 @@ class Owner(val list: List<FloatArray>) {
         val m = mine ?: top(co, center).also { mine = it }
         val t = top(co, e)
         val s = score(e)
+        return ((s - m.first) / m.second + (s - t.first) / t.second) / 2
+    }
+
+    /** Buyruq (1,5–6 s) uchun xuddi shu hisob */
+    fun rankLong(c: Context, e: FloatArray): Float {
+        val co = cohort(c)
+        val m = mineWide ?: top(co, wide).also { mineWide = it }
+        val t = top(co, e)
+        val s = SpeakerId.cos(wide, e)
         return ((s - m.first) / m.second + (s - t.first) / t.second) / 2
     }
 
@@ -243,30 +259,37 @@ class Owner(val list: List<FloatArray>) {
 
     companion object {
         private var co: FloatArray? = null
+        /** Sezgirlik 0..4: chegaralar (o'lchov: android/test/wake/yolgiz.py) */
+        // «Ares»ning o'zi: begonalarning 0,3 / 0,5 / 1,6 / 2,5 / 5 foizi o'tadi, egasining 68 / 76 / 89 / 92 / 97 foizi
+        val SHORT = floatArrayOf(2.55f, 2.16f, 1.35f, 0.95f, 0.32f)
+        // «Ares» + buyruq: begonalarning 0,1 / 0,3 / 0,5 / 1 / 2 foizi, egasining 88 / 95 / 97 / 98 / 100 foizi
+        val LONG = floatArrayOf(2.61f, 2.14f, 1.88f, 1.45f, 0.93f)
 
         @Synchronized
         private fun cohort(c: Context): FloatArray = co ?: java.nio.ByteBuffer.wrap(c.assets.open("wake/speaker_cohort.bin").use { it.readBytes() })
             .order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { b -> FloatArray(b.remaining()).also { b.get(it) } }.also { co = it }
 
-        private fun file(c: Context) = java.io.File(c.filesDir, "ovozim.bin")
+        private fun file(c: Context) = java.io.File(c.filesDir, "ovozim2.bin") // 2: «Ares» va buyruq namunalari bilan
         @Volatile private var cached: Owner? = null
         fun ready(c: Context) = file(c).exists()
 
         fun load(c: Context): Owner? = cached ?: try {
             java.io.DataInputStream(file(c).inputStream().buffered()).use { s ->
-                val n = s.readInt(); val d = s.readInt()
-                Owner(List(n) { FloatArray(d) { s.readFloat() } }).also { cached = it }
+                val n = s.readInt(); val m = s.readInt(); val d = s.readInt()
+                fun rows(k: Int) = List(k) { FloatArray(d) { s.readFloat() } }
+                Owner(rows(n), rows(m)).also { cached = it }
             }
         } catch (_: Exception) {
             null
         }
 
-        fun save(c: Context, l: List<FloatArray>) {
+        fun save(c: Context, l: List<FloatArray>, m: List<FloatArray>) {
             java.io.DataOutputStream(file(c).outputStream().buffered()).use { s ->
-                s.writeInt(l.size); s.writeInt(l[0].size)
-                for (e in l) for (v in e) s.writeFloat(v)
+                s.writeInt(l.size); s.writeInt(m.size); s.writeInt(l[0].size)
+                for (e in l + m) for (v in e) s.writeFloat(v)
             }
-            cached = Owner(l)
+            java.io.File(c.filesDir, "ovozim.bin").delete()
+            cached = Owner(l, m)
         }
 
         fun clear(c: Context) { file(c).delete(); Personal.clear(c); cached = null }
@@ -282,11 +305,13 @@ object Personal {
     private fun asset(c: Context, n: String) = floats(c.assets.open("wake/$n").use { it.readBytes() })
     private fun file(c: Context, p: String) = java.io.File(c.filesDir, "ibora_$p.bin")
 
-    /** Moslash faqat «Faqat mening ovozimga» rejimida; hamma uchun umumiy model */
-    fun weights(c: Context, p: String): FloatArray = try {
-        if (Prefs.ownerOnly(c) && file(c, p).length() == 65L * 4) floats(file(c, p).readBytes()) else asset(c, "${p}_w.bin")
+    fun general(c: Context, p: String): FloatArray = asset(c, "${p}_w.bin")
+
+    /** Egasining talaffuziga moslangani (bo'lmasa null) */
+    fun fitted(c: Context, p: String): FloatArray? = try {
+        file(c, p).takeIf { it.length() == 65L * 4 }?.let { floats(it.readBytes()) }
     } catch (_: Exception) {
-        asset(c, "${p}_w.bin")
+        null
     }
 
     fun second(c: Context, p: String) = asset(c, "${p}_w2.bin")
@@ -300,7 +325,8 @@ object Personal {
         return z.any { x -> var s = w[64]; for (k in 0 until 64) s += w[k] * x[k]; 1f / (1f + exp(-s)) > th }
     }
 
-    fun adapt(c: Context, p: String, pos: List<FloatArray>) {
+    /** pos — uning «Ares»lari, yot — uning o'zi aytgan o'xshash so'zlar («Adres», «Salom Aziz»): bularga yonmasin */
+    fun adapt(c: Context, p: String, pos: List<FloatArray>, yot: List<FloatArray>) {
         if (pos.size < 6) return
         val w0 = asset(c, "${p}_w.bin")
         val neg = asset(c, "${p}_neg.bin")
@@ -313,6 +339,13 @@ object Personal {
                 var s = w[64]
                 for (k in 0 until 64) s += w[k] * x[k]
                 val e = (1 / (1 + exp(-s)) - 1) * 0.5 / pos.size
+                for (k in 0 until 64) g[k] += e * x[k]
+                g[64] += e
+            }
+            for (x in yot) {
+                var s = w[64]
+                for (k in 0 until 64) s += w[k] * x[k]
+                val e = 1 / (1 + exp(-s)) * 0.5 / yot.size
                 for (k in 0 until 64) g[k] += e * x[k]
                 g[64] += e
             }

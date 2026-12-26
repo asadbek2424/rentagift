@@ -19,7 +19,7 @@ import android.os.SystemClock
 import android.util.Log
 
 /**
- * «Salom Ares» tinglagichi — alohida, ochiq (foreground) xizmat:
+ * «Ares» tinglagichi — alohida, ochiq (foreground) xizmat:
  *  - o'z doimiy bildirishnomasi bor: mikrofon ishlayotgani doim ko'rinib turadi, «To'xtatish» tugmasi bilan;
  *  - so'z va ovoz egasi telefon ichida taniladi, ovoz hech qayerga yuborilmaydi;
  *  - «ARES» eshitilgandagina AresService buyruqni yozib serverga yuboradi;
@@ -202,7 +202,7 @@ class WakeService : Service() {
         val stop = PendingIntent.getService(this, 32, Intent(this, WakeService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, AresApp.CH_MIC)
             .setSmallIcon(R.drawable.ic_ares)
-            .setContentTitle(if (idle) "🎤 Ekran o'chiq, tinglash to'xtatilgan" else "🎤 «Salom Ares» tinglanmoqda")
+            .setContentTitle(if (idle) "🎤 Ekran o'chiq, tinglash to'xtatilgan" else "🎤 «Ares» deyishingizni kutyapman")
             .setContentText("Ovoz faqat telefon ichida tekshiriladi, saqlanmaydi va yuborilmaydi")
             .setOngoing(true)
             .setContentIntent(open)
@@ -258,8 +258,8 @@ class WakeService : Service() {
 
         private fun hasMic(c: Context) = c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-        /** Tinglash kerakmi: ulangan + fon rejimi + ovozli uyg'otish + mikrofon ruxsati */
-        fun want(c: Context) = Prefs.paired(c) && Prefs.background(c) && Prefs.wake(c) && hasMic(c)
+        /** Tinglash kerakmi: ovoz o'rgatilgan + ulangan + fon rejimi + ovozli uyg'otish + mikrofon ruxsati */
+        fun want(c: Context) = Owner.ready(c) && Prefs.paired(c) && Prefs.background(c) && Prefs.wake(c) && hasMic(c)
 
         /**
          * Sozlamaga moslab yoqadi yoki o'chiradi. Faqat ilova ochiq paytda yoki egasi bildirishnomani
