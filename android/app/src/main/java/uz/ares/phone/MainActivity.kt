@@ -625,7 +625,7 @@ class MainActivity : Activity() {
         switchRow(c, R.drawable.ic_sparkle, "Ekran chetida nur", null, Prefs.glow(this)) { v -> Prefs.setGlow(this, v) }
         switchRow(c, R.drawable.ic_video, "Musiqani vaqtincha to'xtatish", "Gaplashib bo'lgach, o'zi davom etadi", Prefs.holdMusic(this)) { v -> Prefs.setHoldMusic(this, v) }
         switchRow(c, R.drawable.ic_mic, "Signal o'rniga «Aha»", null, Prefs.aha(this)) { v -> Prefs.setAha(this, v) }
-        switchRow(c, R.drawable.ic_refresh, "Suhbat rejimi", "Javobdan keyin «Salom Ares»siz yana tinglaydi", Prefs.follow(this)) { v -> Prefs.setFollow(this, v) }
+        switchRow(c, R.drawable.ic_refresh, "Suhbat rejimi", "Javobdan keyin o'zi yana tinglaydi. O'chiq bo'lsa, ish tugagach jim turadi", Prefs.follow(this)) { v -> Prefs.setFollow(this, v) }
         val fx = listOfNotNull(if (NoiseSuppressor.isAvailable()) "shovqin pasaytirish" else null, if (AcousticEchoCanceler.isAvailable()) "aks-sado o'chirish" else null)
         switchRow(c, R.drawable.ic_ear, "Shovqindan tozalash", if (fx.isEmpty()) "Bu telefonda yo'q" else fx.joinToString(", "), Prefs.echoGuard(this)) { v ->
             Prefs.setEchoGuard(this, v)

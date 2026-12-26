@@ -64,6 +64,7 @@ Eski agent o'zi yangilanadi, qayta ulash shart emas.
 4. «Salom Ares» deng, signaldan keyin buyruq bering. To'xtamay «Salom Ares, ertaga ob-havo qanaqa» desangiz ham bo'ladi.
 
 - Botda `/uygotish`: qaysi iboralarga yonishi, sezgirligi, qulfda tinglashi va gapiradigan ovozi.
+- O'chirish: ekranning istalgan joyiga teging yoki quvvat tugmasini bosing. Ovoz ham to'xtaydi. Ish tugasa, o'zi jim turadi.
 - Yonmay qolsa, yumshoqroq qiling. O'zi yonib ketsa, qattiqroq.
 - Yuborish, o'chirish, o'rnatish va to'lovdan oldin barmoq izi yoki PIN so'raydi.
 - Naushnikda musiqa paytida telefon o'z mikrofoni bilan eshitadi. Telefon cho'ntakda bo'lsa, eshitmay qolishi mumkin.
