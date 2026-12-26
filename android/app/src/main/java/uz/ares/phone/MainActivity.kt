@@ -155,10 +155,14 @@ class MainActivity : Activity() {
         super.onStop()
     }
 
+    private var touchedAt = 0L
+    override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { touchedAt = android.os.SystemClock.uptimeMillis(); return super.dispatchTouchEvent(e) }
+
     /** Sozlamalar sahifasida batareya raqamlarini har 5 s yangilash */
     private val ticker = object : Runnable {
         override fun run() {
-            if (tab == 2 && currentFocus !is EditText) render()
+            // barmoq ekranda turganda qayta chizilsa, bosish yo'qolib ketadi
+            if (tab == 2 && currentFocus !is EditText && android.os.SystemClock.uptimeMillis() - touchedAt > 1500) render()
             main.postDelayed(this, 5000)
         }
     }

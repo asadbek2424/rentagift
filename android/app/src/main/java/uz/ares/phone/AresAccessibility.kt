@@ -280,10 +280,11 @@ class AresAccessibility : AccessibilityService() {
             "saver" -> android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS
             else -> return null
         }
+        Thread.sleep(400) // parda yopilib bo'lsin
         launch(Intent(i))
         fun key(): AccessibilityNodeInfo? {
             var hit: AccessibilityNodeInfo? = null
-            rootInActiveWindow?.takeIf { it.packageName?.toString()?.contains("settings") == true }?.let { r -> each(r, { n -> if (hit == null && n.isCheckable && n.isVisibleToUser && n.className?.contains("Switch") == true) hit = n }) }
+            rootInActiveWindow?.takeIf { it.packageName?.toString()?.contains("settings") == true }?.let { r -> each(r, { n -> if (n.isCheckable && n.isVisibleToUser && (hit == null || (n.className?.contains("Switch") == true && hit?.className?.contains("Switch") != true))) hit = n }) }
             return hit
         }
         fun wait(ms: Long, ok: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
@@ -292,7 +293,7 @@ class AresAccessibility : AccessibilityService() {
             return null
         }
         try {
-            val k = wait(4_000) { true } ?: return null
+            val k = wait(5_000) { true } ?: throw IllegalStateException("Sozlama oynasida kalit topilmadi (${rootInActiveWindow?.packageName})")
             if (k.isChecked == on) return JSONObject().put("what", what).put("on", on).put("changed", false)
             val b = clickableOf(k) ?: k
             if (!b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) gestureTap(k, false)
