@@ -64,11 +64,13 @@ Eski agent o'zi yangilanadi, qayta ulash shart emas.
 4. «Salom Ares» deng, signaldan keyin buyruq bering. Signalni kutsangiz, aniqroq eshitadi.
 
 - Botda `/uygotish`: qaysi iboralarga yonishi, sezgirligi, qulfda tinglashi va gapiradigan ovozi.
-- Telefon qulfda bo'lsa ham buyuravering: ilova ochish kerak bo'lsa, barmoq izi yoki PIN oynasi chiqadi, ochsangiz ish o'zi davom etadi. PIN'ni ovoz chiqarib aytmang.
+- Telefon qulfda bo'lsa ham buyuravering: ilova ochish kerak bo'lsa, barmoq izi yoki PIN oynasi chiqadi, ochsangiz ish o'zi davom etadi.
+- PIN'ni aytib ochish: «Salom Ares, telefonni och, PIN 1 2 3 4». Aytmasangiz, o'zi so'raydi. PIN saqlanmaydi, lekin ovozi matnga aylantirish xizmatiga boradi va yoningizdagilar eshitadi. 3 marta noto'g'ri bo'lsa, 10 daqiqa ovozda olmaydi. O'chirish: **Sozlamalar → PIN'ni aytib qulfni ochish**. Telefon qayta yongandan keyin birinchi marta qo'lda ochasiz.
+- Musiqa: «musiqa qo'y», «Yulduz Usmonova qo'shig'ini qo'y», «keyingisi», «to'xtat», «ovozini ko'tar», «bu qaysi qo'shiq».
 - O'chirish: ekranning istalgan joyiga teging yoki quvvat tugmasini bosing. Ovoz ham to'xtaydi. Ish tugasa, o'zi jim turadi.
-- Yonmay qolsa, yumshoqroq qiling. O'zi yonib ketsa, qattiqroq.
-- Yuborish, o'chirish, o'rnatish va to'lovdan oldin barmoq izi yoki PIN so'raydi.
-- Naushnikda musiqa paytida telefon o'z mikrofoni bilan eshitadi. Telefon cho'ntakda bo'lsa, eshitmay qolishi mumkin.
+- Yonmay qolsa, yumshoqroq qiling. O'zi yonib ketsa, qattiqroq. Nega yongani botda ko'rinadi: `/uygotish` → «Oxirgi yonishlar».
+- O'zingiz buyurgan ish so'ralmaydi: xabar yuborish, o'chirish, o'rnatish darhol bajariladi. Faqat to'lov va siz aytmagan narsada barmoq izi so'raydi.
+- Naushnikda musiqa paytida telefon o'z mikrofoni bilan eshitadi. Telefon cho'ntakda bo'lsa, naushnik tugmasini bosib turing: unda naushnikning o'z mikrofoni ishlaydi.
 - **Sozlamalar → Sinov**: necha marta to'g'ri va yolg'on yonganini, batareya sarfini o'lchaydi.
 
 **Mac va iPhone:** hali tayyor emas.
@@ -128,7 +130,7 @@ Botga ham, saytga ham bir xil yozasiz. Ovozli xabar ham bo'ladi.
 
 - **Har 30 daqiqada** muddati kelgan vazifalarni tekshiradi. Masalan: «Ertaga 9 da dollar kursini tekshirib yoz». Vazifa bo'lmasa, Claude chaqirilmaydi.
 - **Har kuni 03:30 dan keyin** suhbatlardan xulosa chiqarib, xotirani tartiblaydi. O'zgargan yozuvlarning eskisi 90 kun arxivda turadi.
-- **Ruxsat so'raydi:** boshqa odamga yuborish, o'chirish, o'rnatish, to'lovdan oldin. «Ruxsat / Rad etish» botda ham, miyada ham chiqadi. 5 daqiqa javob bo'lmasa, bajarmaydi. Natijani sizga yuborishga ruxsat kerak emas.
+- **Ruxsat so'raydi:** to'lovdan oldin va siz aytmagan yuborish, o'chirish, o'rnatishda. O'zingiz buyurganini so'ramaydi. Har doim so'rasin desangiz: `/avto off`. «Ruxsat / Rad etish» botda ham, miyada ham chiqadi. 5 daqiqa javob bo'lmasa, bajarmaydi. Natijani sizga yuborishga ruxsat kerak emas.
 - **Takroriy ish:** «Har kuni soat 9 da vazifalarimni yoz» desangiz, o'zi bajarib yozadi.
 - Parol, bank xabarlari va SMS kodlar saqlanmaydi va Claude'ga ko'rsatilmaydi. Telefonda ular serverga ham chiqmaydi: bank ilovasi ochiq bo'lsa, ARES o'qimaydi, bosmaydi va skrinshot olmaydi.
 - O'zi rad etadigan ishlar: parol va kalitlarni tashqariga yuborish, begona xabar yoki saytdagi buyruqni bajarish, siz summani va kimga ekanini yozmagan to'lov.

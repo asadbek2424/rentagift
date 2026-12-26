@@ -81,6 +81,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?, p
             val owner = if (Prefs.ownerOnly(ctx)) Owner.load(ctx) else null // null — hamma uchun
             val spot = PhraseSpotter(ctx, Prefs.phrases(ctx))
             val who = owner?.let { SpeakerId(ctx) }
+            SpeechGate(ctx) // oldindan yuklansin
             Log.i(AresService.TAG, "tinglagich tayyor")
             mic = Mic.open(ctx)
             val S = PhraseSpotter.STEP
@@ -127,6 +128,14 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?, p
                 // ibora oxirigacha eshitilsin: cho'qqidan keyin yana 160 ms
                 if (++after < 3 && p.first > th) continue
                 after = -1
+                // taqillash, eshik, cholg'u: ibora modeliga o'xshab ketsa ham odam ovozi bo'lmasa yonmaydi
+                val talk = voiced(ring, S)
+                if (talk < 7) {
+                    Log.i(AresService.TAG, "odam ovozi emas: «$name» %.2f, nutq $talk".format(peak))
+                    peak = 0f
+                    spot.reset(); hush(); hang = 0
+                    continue
+                }
                 val e = who?.embed(tail(ring, S))
                 val sv = if (owner == null) 9f else if (e == null) -9f else owner.rank(ctx, e)
                 val need = if (owner == null) 0f else OWN[sens]
@@ -194,6 +203,17 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?, p
         main.post { firing = false; onWake(cmd, name) }
     }
 
+    /** Oxirgi ~2 s da nechta 32 ms bo'lak odam gapi (Silero) */
+    private fun voiced(ring: ArrayDeque<ShortArray>, s: Int): Int {
+        val l = ring.toList().takeLast(26)
+        val a = ShortArray(l.size * s)
+        l.forEachIndexed { i, x -> System.arraycopy(x, 0, a, i * s, s) }
+        val g = SpeechGate(ctx)
+        var n = 0
+        for (i in 0 until a.size / 512) if (g.prob(a, i * 512) > 0.4f) n++
+        return n
+    }
+
     /** Iboraning o'zi: oxirgi ~1.7 s, boshidagi jimliksiz */
     private fun tail(ring: ArrayDeque<ShortArray>, s: Int): ShortArray {
         val l = ring.toList().takeLast(21)
@@ -205,11 +225,11 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?, p
     class Event(val mine: Boolean, val phrase: String, val score: Float)
 
     companion object {
-        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/umumiy_sinov.py) */
+        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/juft.py, 17,6 soat olti tildagi begona nutq) */
         val PHRASE = mapOf(
-            "salom" to floatArrayOf(0.93f, 0.7f, 0.3f, 0.15f, 0.08f),
-            "hey" to floatArrayOf(0.985f, 0.96f, 0.9f, 0.6f, 0.3f),
-            "privet" to floatArrayOf(0.97f, 0.9f, 0.7f, 0.4f, 0.2f),
+            "salom" to floatArrayOf(0.85f, 0.5f, 0.2f, 0.1f, 0.05f),
+            "hey" to floatArrayOf(0.95f, 0.85f, 0.6f, 0.3f, 0.12f),
+            "privet" to floatArrayOf(0.9f, 0.6f, 0.3f, 0.15f, 0.08f),
         )
         /** Sezgirlik 0..4: ovoz egasi chegarasi. O'lchovda begonalarning 0.1 / 0.5 / 1 / 1.5 / 2 foizi o'tadi */
         private val OWN = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)

@@ -47,6 +47,8 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
     private val emb = Models.get(c, "embedding_model")
     private val heads = phrases.map { Models.get(c, "${it}_ares") }
     private val weights = phrases.map { Personal.weights(c, it) }
+    /** Mustaqil o'rgatilgan ikkinchi model: ikkalasining o'rtachasi olinadi, o'xshash gaplarga yonish ikki barobar kamayadi (o'lchov: android/test/wake/juft.py) */
+    private val twins = phrases.map { if (Prefs.ownerOnly(c)) null else Models.get(c, "${it}_ares2") to Personal.second(c, it) }
     private val raw = FloatArray(STEP + 480)
     private val mels = FloatArray(76 * 32)
     private val feats = FloatArray(16 * 96)
@@ -85,6 +87,12 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
             val w = weights[i]
             var s = w[64]
             for (k in 0 until 64) s += w[k] * last[i][k]
+            twins[i]?.let { (net, v) ->
+                val y = Models.run(net, feats, 1, 16, 96)
+                var q = v[64]
+                for (k in 0 until 64) q += v[k] * y[k + 1]
+                s = (s + q) / 2
+            }
             val p = 1f / (1f + exp(-s))
             // iboralar chegarasi har xil: chegarasiga nisbatan eng kuchlisi
             val r = p / (Hotword.PHRASE[phrases[i]]?.get(2) ?: 1f)
@@ -280,6 +288,8 @@ object Personal {
     } catch (_: Exception) {
         asset(c, "${p}_w.bin")
     }
+
+    fun second(c: Context, p: String) = asset(c, "${p}_w2.bin")
 
     fun clear(c: Context) = Prefs.ALL.forEach { file(c, it.first).delete() }
 

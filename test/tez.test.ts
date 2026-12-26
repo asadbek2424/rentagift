@@ -72,3 +72,10 @@ test("egasi buyurgan ish so'ralmaydi, aytilmagani va to'lov so'raladi", () => {
   assert.ok(!noAsk("delete", "xabarlarni o'qib keraksizini o'chir", { tainted: true }));
   assert.deepEqual(freeKinds("Doniyorga yoz"), ["send"]);
 });
+test("«ha» oldingi buyruqni tasdiqlaydi, boshqa qisqa gap esa yo'q", async () => {
+  const { ownerWords } = await import("../src/life/consent.js");
+  ownerWords("x", "Doniyorga kelaman deb yoz");
+  assert.ok(noAsk("send", ownerWords("x", "ha, mayli")));
+  ownerWords("y", "Doniyorga kelaman deb yoz");
+  assert.ok(!noAsk("send", ownerWords("y", "ekranda nima bor")));
+});

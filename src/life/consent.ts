@@ -36,7 +36,7 @@ export function noAsk(kind: Kind | undefined, ownerText: string, o: { tainted?: 
 const last = new Map<string, { text: string; at: number }>();
 export function ownerWords(lane: string, prompt: string): string {
   const p = last.get(lane);
-  const short = prompt.trim().split(/\s+/).length <= 6;
+  const short = prompt.trim().split(/\s+/).length <= 6 && /^(ha|xa|xop|xo|mayli|ok|okey|boldi|togri|albatta|davom|shunday|bajar|qil|da|davay)\b/.test(flat(prompt).trim());
   const full = short && p && Date.now() - p.at < 10 * 60_000 ? `${p.text}\n${prompt}` : prompt;
   last.set(lane, { text: full.slice(-600), at: Date.now() });
   return full;

@@ -113,7 +113,14 @@ class MainActivity : Activity() {
         }
         // «Yordamchi» sifatida chaqirildi — darhol tinglaymiz
         if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) {
-            if (Prefs.paired(this)) AresService.start(this, AresService.ACTION_LISTEN)
+            if (Prefs.paired(this)) {
+                val by = if (i.action == Intent.ACTION_VOICE_COMMAND) "naushnik tugmasi" else "telefon tugmasi"
+                val s = AresService.instance
+                if (s != null) {
+                    s.listenNow(by = by)
+                    moveTaskToBack(true) // musiqa yoki boshqa ilova ustini yopmasin
+                } else AresService.start(this, AresService.ACTION_LISTEN)
+            }
         }
         // paneldagi ⌨ tugmasi — yozish maydoni ochiladi
         if (i?.getBooleanExtra(EXTRA_TYPE, false) == true) {

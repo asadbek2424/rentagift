@@ -69,7 +69,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
         }
         when (intent?.action) {
-            ACTION_LISTEN -> listenNow()
+            ACTION_LISTEN -> listenNow(by = intent.getStringExtra("by") ?: "tugma")
             ACTION_WAKE_CHANGED -> applyWake()
             ACTION_RECONNECT -> reconnect()
             ACTION_CANCEL -> cancel()
@@ -540,7 +540,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     }
 
     /** ready — uyg'onish iborasidan keyin to'xtamay aytilgan buyruq (bo'lsa, qayta tinglanmaydi) */
-    fun listenNow(follow: Boolean = false, fromWake: Boolean = false, ready: ByteArray? = null, phrase: String? = null) {
+    fun listenNow(follow: Boolean = false, fromWake: Boolean = false, ready: ByteArray? = null, phrase: String? = null, by: String = "tugma") {
         if (listening || pinning) return // tinglab turibdi; tugagach tinglagich o'zi davom etadi
         if (follow) followCount++ else followCount = 0
         if (!has(android.Manifest.permission.RECORD_AUDIO)) {
@@ -577,7 +577,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 // signal tugashini kutamiz: o'z ovozi yozuvga tushmasin
                 try {
                     if (follow) Thread.sleep(150) else if (Prefs.aha(this)) sayAha() else Sound.chime(true)
-                    if (!fromWake) send(JSONObject().put("type", "woke").put("locked", ListenActivity.locked(this)))
+                    if (!fromWake) send(JSONObject().put("type", "woke").put("by", if (follow) "suhbat" else by).put("locked", ListenActivity.locked(this)))
                     val mic = Mic.open(this, headset = !fromWake)
                     wav = try { Recorder.record(this, mic, waitMs = if (follow) 4500 else 5500) } finally { mic.close() }
                 } catch (_: InterruptedException) { // o'chirildi
@@ -605,7 +605,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                         follow -> { followCount = 0; Overlay.remove() } // suhbat tugadi
                         err != null -> Overlay.reply(this@AresService, "Mikrofon band: $err", false)
                         fromWake -> { Prefs.bump(this@AresService, "false"); Overlay.remove() }
-                        else -> Overlay.reply(this@AresService, "Gapingizni eshitmadim.", false)
+                        else -> Overlay.remove() // tugma tasodifan bosilgan bo'lishi mumkin: gapirmaydi
                     }
                     MainActivity.refresh()
                 }

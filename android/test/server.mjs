@@ -108,7 +108,7 @@ const kD=asks.length;mic('salom');await until(()=>asks[kD],22000);ws.send(JSON.s
 a=await wake('birga');ck('to\'xtamay aytilgan gap ham buyruq bo\'ldi',a&&wavs(a)>1&&wavs(a)<6,gl());
 let k0=asks.length,l0=wl().length;for(const n of ['b1','b2']){const a=await wake(n);ck('boshqa odam aytsa ham yonadi ('+n+')',a&&wavs(a)>1,gl())}
 k0=asks.length;l0=wl().length;mic('oxshash');await zz(36000);ck('«Ares», «Salom», «salom Aziz»… (9 ta): ko\'pi bilan 1 marta yonadi',wl().slice(l0).filter(ok1).length<=1,wl().slice(l0));console.log('    oxshash:',wl().slice(l0).join(' | '));
-k0=asks.length;mic('jim');await zz(12000);ck('buyruq aytilmasa: jim yopiladi, hech narsa yuborilmaydi',asks.length===k0,asks.length-k0);
+k0=asks.length;l0=wl().length;mic('taq');await zz(21000);ck('taqillash va cholg\'uga yonmaydi',wl().length===l0&&asks.length===k0,wl().slice(l0));k0=asks.length;mic('jim');await zz(12000);ck('buyruq aytilmasa: jim yopiladi, hech narsa yuborilmaydi',asks.length===k0,asks.length-k0);
 // o'chirish: ish tugasa o'zi jim turadi; ekranga tegilsa hammasi o'chadi
 const lg=()=>adb('logcat','-d','-s','ARES:I');const cnt=x=>lg().split(x).length-1,panel=()=>(adb('shell','dumpsys','window','windows').match(/Window\{\w+ u0 (uz\.ares\.phone|ARES|)\}/g)||[]).length,tap1=()=>{const[w,h]=(adb('shell','wm','size').match(/(\d+)x(\d+)\s*$/)||[0,320,640]).slice(1).map(Number);adb('shell','input','tap',String(w>>1),String(h*.3|0))};
 adb('shell','input','keyevent','3');await zz(1500);const p0=panel(),f0=cnt('davomi: true'),s0=cnt('tinglash boshlandi');await wake('salom');await zz(3000);

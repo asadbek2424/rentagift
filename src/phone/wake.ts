@@ -68,7 +68,7 @@ async function view() {
         ...(!c.w.assistant ? ["Ilova → Ruxsatlar → «Asosiy yordamchi» ni yoqing: shunda telefon qayta yonganda ham tinglaydi."] : []),
         ...(!c.w.finger ? ["Telefonda barmoq izi yoki PIN yo'q: xavfli amallar bajarilmaydi."] : []),
       ];
-  const w = (link.wokes?.() ?? []).map((x) => `${new Date(x.at).toLocaleTimeString("ru-RU", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit" })} «${PHRASES[x.phrase] ?? x.phrase}» ${Math.round(x.p * 100)}%${x.heard ? `: ${x.heard}` : ""}`);
+  const w = (link.wokes?.() ?? []).map((x) => `${new Date(x.at).toLocaleTimeString("ru-RU", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit" })} ${PHRASES[x.phrase] ? `«${PHRASES[x.phrase]}» ${Math.round(x.p * 100)}%` : x.phrase}${x.heard ? `: ${x.heard}` : ""}`);
   if (w.length) l.push("", "Oxirgi yonishlar:", ...w);
   return { text: `🎙 Uyg'otish iborasi\n\n${l.join("\n")}\n\nYonadigan iboralar: ${c.phrases.map((p) => PHRASES[p]).join(", ")}\nSezgirlik: ${SENS[c.sens]}`, kb };
 }

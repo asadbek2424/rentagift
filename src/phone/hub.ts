@@ -654,8 +654,8 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
             text = hidePin(text);
             if (m.wake) {
               if (isJunk(text)) return void (heardAs(me.device.id, "(bo'sh)"), timingOf.delete(m.rid), sendTo(me, { type: "drop", rid: m.rid }));
-              heardAs(me.device.id, text);
             }
+            heardAs(me.device.id, text);
             sendTo(me, { type: "heard", rid: m.rid, text });
           }
           if (!text) return sendTo(me, { type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
@@ -673,7 +673,8 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
       }
       // iborani eshitdi: buyruq aytilguncha javob beradigan jarayon tayyor bo'lib turadi
       if (m?.type === "woke") {
-        if (m.phrase) wokes.push({ at: Date.now(), dev: me.device.id, phrase: String(m.phrase).slice(0, 20), p: Number(m.p) || 0 }), wokes.length > 30 && wokes.shift();
+        wokes.push({ at: Date.now(), dev: me.device.id, phrase: String(m.phrase || m.by || "tugma").slice(0, 20), p: Number(m.p) || 0 });
+        if (wokes.length > 30) wokes.shift();
         return void core?.warmPhone({ extraSystem: channel(m.locked === true, Boolean(m.phrase)), approvalChatId: OWNER }, Date.now() - lastAskAt > 30 * 60_000 ? null : phoneSession);
       }
       if (m?.type === "cancel") {
