@@ -156,10 +156,12 @@ class WakeService : Service() {
     private val watchdog = object : Runnable {
         override fun run() {
             val h = hotword
-            if (h != null && !paused && !idle && h.stuck()) {
+            if (h != null && !paused && !idle && h.stuck() && ++dead >= 2) { // ikki marta ketma-ket: endigina yoqilayotganini uzib qo'ymaymiz
+                dead = 0
                 Log.i(AresService.TAG, "hotword to'xtab qolgan — qayta ochilmoqda")
                 h.restart()
             }
+            if (h?.stuck() != true) dead = 0
             // tinglagich to'xtatib qo'yilgan, lekin hech kim mikrofon ishlatmayapti: uxlab qolgan, uyg'otamiz
             val used = AresService.listening || AresService.talking || enrolling || h?.firing == true || FingerActivity.open
             if (h != null && !idle && !used && (paused || h.halted)) {
@@ -173,6 +175,7 @@ class WakeService : Service() {
         }
     }
     private var asleep = 0
+    private var dead = 0
 
     @Volatile private var paused = false
     @Volatile private var idle = false
