@@ -325,7 +325,8 @@ object Personal {
         return z.any { x -> var s = w[64]; for (k in 0 until 64) s += w[k] * x[k]; 1f / (1f + exp(-s)) > th }
     }
 
-    fun adapt(c: Context, p: String, pos: List<FloatArray>) {
+    /** pos — uning «Ares»lari, yot — uning o'zi aytgan o'xshash so'zlar («Adres», «Salom Aziz»): bularga yonmasin */
+    fun adapt(c: Context, p: String, pos: List<FloatArray>, yot: List<FloatArray>) {
         if (pos.size < 6) return
         val w0 = asset(c, "${p}_w.bin")
         val neg = asset(c, "${p}_neg.bin")
@@ -338,6 +339,13 @@ object Personal {
                 var s = w[64]
                 for (k in 0 until 64) s += w[k] * x[k]
                 val e = (1 / (1 + exp(-s)) - 1) * 0.5 / pos.size
+                for (k in 0 until 64) g[k] += e * x[k]
+                g[64] += e
+            }
+            for (x in yot) {
+                var s = w[64]
+                for (k in 0 until 64) s += w[k] * x[k]
+                val e = 1 / (1 + exp(-s)) * 0.5 / yot.size
                 for (k in 0 until 64) g[k] += e * x[k]
                 g[64] += e
             }

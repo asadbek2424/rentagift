@@ -143,11 +143,11 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 val e = who.embed(said)
                 val sv = if (e == null) -9f else owner.rank(ctx, e)
                 // suhbat ichida aytilgan «Ares»: ovoz juda aniq bo'lmasa, yonmaydi
-                val inside = spokenBefore(v) > if (name == "ares") 34 else 50
+                val inside = spokenBefore(v) > if (name == "ares") 30 else 48
                 val need = Owner.SHORT[sens] + if (inside) 0.7f else 0f
                 Log.i(AresService.TAG, "wake «$name» ibora=%.2f egasi=%.2f chegara=%.2f%s".format(peak, sv, need, if (inside) " (gap ichida)" else ""))
                 val pr = probe
-                val mine = sv >= need
+                val mine = sv >= need && (!inside || peak >= 0.8f)
                 val quiet = SystemClock.elapsedRealtime() < quietUntil
                 val shown = peak
                 peak = 0f

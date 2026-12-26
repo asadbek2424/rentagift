@@ -25,7 +25,7 @@ def sure(who,t,k):
 sil=lambda s:np.zeros(int(s*SR),np.float32)
 def save(n,*p):x=np.concatenate(p);x=x+H.standard_normal(len(x))*22;np.clip(x,-32767,32767).astype('<i2').tofile(f'{T}/{n}.pcm');print(n,round(len(x)/SR,1),'s')
 CM=['арес, телефонни кулфла','арес, музика куйиб бер','арес, бугун кандай режаларим бор','арес, телеграмни очиб бер','арес, овозни бироз пасайтир','арес, экран кулфини оч']
-P=['арес']*10+['салом арес']*6+CM
+P=['арес']*10+['салом арес']*6+['адрес','салом','салом азиз','ака, келинг']+CM
 save('orgat',sil(2.5),*sum(([say('irina',t,vol=.35 if i%10<5 else .2),sil(2.7)] for i,t in enumerate(P+CM[:3])),[]))
 C='сколько будет два плюс два'
 for n,t in(('ares','арес'),('salom','салом арес')):save(n,sil(1.5),sure('irina',t,n),sil(2.2),say('irina',C),sil(8))
