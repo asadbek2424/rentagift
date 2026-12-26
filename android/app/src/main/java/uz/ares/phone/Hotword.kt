@@ -240,9 +240,9 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
     class Event(val mine: Boolean, val phrase: String, val score: Float)
 
     companion object {
-        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/juft.py, 17,6 soat olti tildagi begona nutq) */
+        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: juft.py, yolgiz.py). «Ares»: moslashgandan keyin 89 / 94 / 97 / 98 / 100% eshitadi, begona nutqda soatiga 0 / 0 / 0,1 / 0,35 / 1 marta (ovoz egasi tekshiruvidan OLDIN) */
         val PHRASE = mapOf(
-            "ares" to floatArrayOf(0.95f, 0.85f, 0.6f, 0.35f, 0.2f),
+            "ares" to floatArrayOf(0.5f, 0.3f, 0.1f, 0.05f, 0.02f),
             "salom" to floatArrayOf(0.85f, 0.5f, 0.2f, 0.1f, 0.05f),
         )
         /** Uyg'otgan so'zning o'zi: buyruq bilan birga tekshiriladi */
