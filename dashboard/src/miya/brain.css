@@ -161,4 +161,14 @@ canvas{transition:none}
  #sregs{display:flex;gap:8px;overflow-x:auto;margin:8px 0 0;padding:0 16px;scrollbar-width:none}
  #sregs button{flex:none;width:auto;min-height:44px;background:var(--glass);border:1px solid var(--line);padding:0 12px;gap:8px;font-size:14px}
 }
+#orqaga{left:24px;top:64px;font-weight:700}#orqaga[hidden]{display:none}
+&.koinot[data-body=''] :is(#regs,#note,#thought,#tags){display:none}
+&.koinot:not([data-body='']):not([data-body=miya]) :is(#regs,#thought,#tags,#devs){display:none}
+&.koinot:not([data-body='']) #side h1{margin-bottom:64px}
+&.koinot #stags div{font-size:14px;line-height:1.25;text-align:center}&.koinot #stags small{display:block;width:auto;margin:0;padding:0;border:0;background:none;color:var(--dim);font-weight:500;font-size:12px;white-space:nowrap;text-shadow:0 1px 5px #000,0 0 3px #000}
+&.koinot #stags [data-id=halqalar]{text-align:left}&.koinot #stags [data-id=halqalar] small{width:92px;white-space:normal}&.koinot #stags [data-id=miya] small{display:none}
+&.koinot #ask{position:fixed}&.koinot #ask input{padding-right:52px}&.koinot #ask button:not(#halt){position:absolute;right:98px;top:0;width:46px;min-height:46px;padding:0;border:0;background:none;font-size:18px}
+&.koinot #halt{position:static;flex:none;width:86px;min-width:0;padding:0 6px;min-height:46px;background:rgba(255,91,91,.12);border-color:rgba(255,91,91,.6);color:#ffb3b3}&.koinot #halt[data-on='1']{background:#ff5b5b;border-color:#ff5b5b;color:#1c0202}
+&.koinot #card{bottom:84px}&.koinot #stags div::before{display:none}&.koinot #stags div[data-on='1']{opacity:1;font-size:16px}
+@media(max-width:760px){&.koinot #orqaga{left:16px;top:66px}&.koinot #devs{display:none}&.koinot:not([data-body='']) #side h1{margin-bottom:58px}&.koinot #zoom{display:none}&.koinot #stags div{font-size:13px}&.koinot #stags small{font-size:11px}&.koinot #stags [data-id=halqalar] small{width:70px}&.koinot #card{bottom:112px}&.koinot[data-body=''] #feed{display:none}}
 }
