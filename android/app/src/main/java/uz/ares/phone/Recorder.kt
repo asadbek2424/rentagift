@@ -17,7 +17,7 @@ object Recorder {
      * head — uyg'onish iborasidan keyin to'xtamay davom etgan gapning boshi (bo'lsa, gap boshlangan hisoblanadi).
      * strict — gap aniqlanmasa hech narsa qaytarmaydi.
      */
-    fun record(c: Context, mic: Mic, head: ShortArray? = null, waitMs: Int = 6000, maxMs: Int = 25_000): ByteArray? {
+    fun record(c: Context, mic: Mic, head: ShortArray? = null, waitMs: Int = 5000, maxMs: Int = 25_000): ByteArray? {
         val gate = SpeechGate(c)
         val out = ArrayList<ShortArray>()
         var spoke = 0
@@ -45,7 +45,7 @@ object Recorder {
                 if (first < 0) first = out.size
             } else silent += 32
             // qisqa gapdan keyin biroz ko'proq kutamiz: odam davomini o'ylayotgan bo'lishi mumkin
-            if (spoke >= 160 && silent >= if (spoke < 900) 1200 else 900) break
+            if (spoke >= 160 && silent >= if (spoke < 900) 950 else 700) break
             if (spoke < 160 && total > waitMs) break
         }
         Fx.level = 0f

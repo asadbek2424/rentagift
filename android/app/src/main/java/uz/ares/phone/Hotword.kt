@@ -13,7 +13,7 @@ import kotlin.math.abs
  *  2) ovoz bo'lsa — ibora modeli har 80 ms tekshiradi;
  *  3) faqat to'liq iboraga yonadi, kim aytsa ham. «Faqat mening ovozimga» yoqilgan bo'lsa, ovoz egasi ham tekshiriladi.
  */
-class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -> Unit) {
+class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?, phrase: String) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var loop: Thread? = null
     @Volatile var running = false
@@ -81,6 +81,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
             val owner = if (Prefs.ownerOnly(ctx)) Owner.load(ctx) else null // null — hamma uchun
             val spot = PhraseSpotter(ctx, Prefs.phrases(ctx))
             val who = owner?.let { SpeakerId(ctx) }
+            SpeechGate(ctx) // oldindan yuklansin
             Log.i(AresService.TAG, "tinglagich tayyor")
             mic = Mic.open(ctx)
             val S = PhraseSpotter.STEP
@@ -95,6 +96,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
             var top = 0f
             var topName = ""
             var after = -1
+            var music = false
             while (loop === me && !paused) {
                 val b = ShortArray(S)
                 if (!mic.read(b)) throw IllegalStateException("mikrofon uzildi")
@@ -113,9 +115,10 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                     top = 0f; peak = 0f; after = -1; continue
                 }
                 var p: Pair<Float, String> = 0f to ""
-                if (!was) { spot.reset(); for (r in ring) p = spot.push(r) } else p = spot.push(b)
+                if (!was) { music = Sound.loudHere(ctx); spot.reset(); for (r in ring) p = spot.push(r) } else p = spot.push(b)
                 val sens = Prefs.sens(ctx)
-                val th = PHRASE[p.second]?.get(sens) ?: 1f
+                // telefon karnayidan musiqa yoki video chalinyapti: qo'shiq so'zlariga yonib ketmasin (bir pog'ona)
+                val th = PHRASE[p.second]?.get(if (music) maxOf(0, sens - 1) else sens) ?: 1f
                 if (p.first > top) { top = p.first; topName = p.second }
                 if (p.first > th) {
                     if (p.first > peak) { peak = p.first; name = p.second }
@@ -125,6 +128,14 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                 // ibora oxirigacha eshitilsin: cho'qqidan keyin yana 160 ms
                 if (++after < 3 && p.first > th) continue
                 after = -1
+                // taqillash, eshik, cholg'u: ibora modeliga o'xshab ketsa ham odam ovozi bo'lmasa yonmaydi
+                val talk = voiced(ring, S)
+                if (talk < 7) {
+                    Log.i(AresService.TAG, "odam ovozi emas: «$name» %.2f, nutq $talk".format(peak))
+                    peak = 0f
+                    spot.reset(); hush(); hang = 0
+                    continue
+                }
                 val e = who?.embed(tail(ring, S))
                 val sv = if (owner == null) 9f else if (e == null) -9f else owner.rank(ctx, e)
                 val need = if (owner == null) 0f else OWN[sens]
@@ -132,6 +143,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                 val pr = probe
                 val mine = sv >= need
                 val quiet = SystemClock.elapsedRealtime() < quietUntil
+                val shown = peak
                 peak = 0f
                 if (pr != null) { // «Sinov» bo'limi: faqat sanaymiz
                     pr(Event(mine, name, sv))
@@ -144,7 +156,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                     else -> {
                         Prefs.bump(ctx, "wake")
                         quiet(3000)
-                        fire(mic, me)
+                        fire(mic, me, name, shown)
                         return
                     }
                 }
@@ -165,12 +177,13 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
      * Yondi. «Salom Ares, Chrome och» deb to'xtamay aytilgan bo'lsa — shu gapning o'zi buyruq bo'ladi;
      * to'xtab turilgan bo'lsa — signal chiqadi va buyruq kutiladi.
      */
-    private fun fire(mic: Mic, me: Thread) {
+    private fun fire(mic: Mic, me: Thread, name: String, p: Float) {
         firing = true
         paused = true
         loop = null
         running = false
         main.post { Overlay.listening(ctx) } // darhol ko'rinsin
+        AresService.instance?.woke(name, p) // javob beruvchi tayyorlanib tursin (ovoz yuborilmaydi)
         var cmd: ByteArray? = null
         try {
             val gate = SpeechGate(ctx)
@@ -187,7 +200,18 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
             Log.w(AresService.TAG, "fire: ${e.message}")
         }
         mic.close()
-        main.post { firing = false; onWake(cmd) }
+        main.post { firing = false; onWake(cmd, name) }
+    }
+
+    /** Oxirgi ~2 s da nechta 32 ms bo'lak odam gapi (Silero) */
+    private fun voiced(ring: ArrayDeque<ShortArray>, s: Int): Int {
+        val l = ring.toList().takeLast(26)
+        val a = ShortArray(l.size * s)
+        l.forEachIndexed { i, x -> System.arraycopy(x, 0, a, i * s, s) }
+        val g = SpeechGate(ctx)
+        var n = 0
+        for (i in 0 until a.size / 512) if (g.prob(a, i * 512) > 0.4f) n++
+        return n
     }
 
     /** Iboraning o'zi: oxirgi ~1.7 s, boshidagi jimliksiz */
@@ -201,11 +225,11 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
     class Event(val mine: Boolean, val phrase: String, val score: Float)
 
     companion object {
-        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/umumiy_sinov.py) */
+        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/juft.py, 17,6 soat olti tildagi begona nutq) */
         val PHRASE = mapOf(
-            "salom" to floatArrayOf(0.93f, 0.7f, 0.3f, 0.15f, 0.08f),
-            "hey" to floatArrayOf(0.985f, 0.96f, 0.9f, 0.6f, 0.3f),
-            "privet" to floatArrayOf(0.97f, 0.9f, 0.7f, 0.4f, 0.2f),
+            "salom" to floatArrayOf(0.85f, 0.5f, 0.2f, 0.1f, 0.05f),
+            "hey" to floatArrayOf(0.95f, 0.85f, 0.6f, 0.3f, 0.12f),
+            "privet" to floatArrayOf(0.9f, 0.6f, 0.3f, 0.15f, 0.08f),
         )
         /** Sezgirlik 0..4: ovoz egasi chegarasi. O'lchovda begonalarning 0.1 / 0.5 / 1 / 1.5 / 2 foizi o'tadi */
         private val OWN = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)

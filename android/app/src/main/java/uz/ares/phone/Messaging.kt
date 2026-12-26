@@ -188,7 +188,7 @@ object Messaging {
             app.startsWith("w") -> "WhatsApp"
             else -> "SMS"
         }
-        val ok = confirm(c, "$appName: $who ga yuborilsinmi?", "«${text.take(300)}»")
+        val ok = "send" in Commands.kinds(a) || confirm(c, "$appName: $who ga yuborilsinmi?", "«${text.take(300)}»")
         if (!ok) return JSONObject().put("sent", false).put("cancelled", true).put("note", "Egasi rad etdi — matn chat maydonida qoldi, yuborilmadi")
 
         val btn = findSend(acc, chatPkg) ?: return JSONObject().put("sent", false).put("error", "«Yuborish» tugmasi topilmadi — matn yozib qo'yildi, egasi o'zi bossin").put("screen", acc.dump())

@@ -9,8 +9,9 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const fmt = (d: Date | string) =>
   new Date(d).toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" });
 
-export const remindersServer = createSdkMcpServer({
+export const createRemindersServer = (alwaysLoad = false) => createSdkMcpServer({
   name: "reminders",
+  ...(alwaysLoad ? { alwaysLoad } : {}),
   version: "1.0.0",
   tools: [
     tool(
@@ -44,6 +45,7 @@ export const remindersServer = createSdkMcpServer({
     }),
   ],
 });
+export const remindersServer = createRemindersServer();
 
 /** Eslatma vaqti kelganda qo'shimcha kanallar (masalan telefon ilovasi) */
 const reminderHooks: ((text: string) => void)[] = [];

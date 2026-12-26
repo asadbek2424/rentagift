@@ -45,7 +45,7 @@ class AresAssistant : VoiceInteractionService() {
         }
 
         fun talk(c: Context) {
-            if (Prefs.paired(c)) AresService.instance?.listenNow() ?: AresService.start(c, AresService.ACTION_LISTEN)
+            if (Prefs.paired(c)) AresService.instance?.listenNow(by = "yordamchi tugmasi") ?: AresService.start(c, AresService.ACTION_LISTEN)
             else c.startActivity(Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }

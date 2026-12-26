@@ -113,7 +113,14 @@ class MainActivity : Activity() {
         }
         // «Yordamchi» sifatida chaqirildi — darhol tinglaymiz
         if (i?.action == Intent.ACTION_ASSIST || i?.action == Intent.ACTION_VOICE_COMMAND) {
-            if (Prefs.paired(this)) AresService.start(this, AresService.ACTION_LISTEN)
+            if (Prefs.paired(this)) {
+                val by = if (i.action == Intent.ACTION_VOICE_COMMAND) "naushnik tugmasi" else "telefon tugmasi"
+                val s = AresService.instance
+                if (s != null) {
+                    s.listenNow(by = by)
+                    moveTaskToBack(true) // musiqa yoki boshqa ilova ustini yopmasin
+                } else AresService.start(this, AresService.ACTION_LISTEN)
+            }
         }
         // paneldagi ⌨ tugmasi — yozish maydoni ochiladi
         if (i?.getBooleanExtra(EXTRA_TYPE, false) == true) {
@@ -623,6 +630,7 @@ class MainActivity : Activity() {
         text(c, "Yonmay qolsa, yumshoqroq qiling. O'zi yonib ketsa, qattiqroq.", 12f, DIM)
         divider(c)
         switchRow(c, R.drawable.ic_phone, "Qulf va o'chiq ekranda ham", "Batareyani ko'proq oladi", Prefs.screenOffListen(this)) { v -> Prefs.setScreenOffListen(this, v); WakeService.instance?.applyScreen() }
+        switchRow(c, R.drawable.ic_phone, "PIN'ni aytib qulfni ochish", "Qulfda «telefonni och» deb PIN'ni aytasiz. PIN saqlanmaydi, lekin yoningizdagilar eshitadi", Prefs.voicePin(this)) { v -> Prefs.setVoicePin(this, v) }
         switchRow(c, R.drawable.ic_ear, "Faqat mening ovozimga", if (Owner.ready(this)) "O'chiq bo'lsa, kim aytsa ham yonadi" else "Avval ovozingizni o'rgatasiz, 2 daqiqa", Prefs.ownerOnly(this)) { v ->
             if (v && !Owner.ready(this)) go2(EnrollActivity::class.java)
             else { Prefs.setOwnerOnly(this, v); WakeService.instance?.reloadAudio() }
@@ -881,7 +889,7 @@ class MainActivity : Activity() {
             Perm("Asosiy yordamchi", "ekran o'chiq va telefon qayta yonganda ham tinglaydi", AresAssistant.chosen(this)) {
                 open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
             },
-            Perm("Barmoq izi yoki qulf", "yuborish, o'chirish, o'rnatish va to'lovni tasdiqlash", FingerActivity.ready(this)) { open(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
+            Perm("Barmoq izi yoki qulf", "to'lov va siz aytmagan ishni tasdiqlash", FingerActivity.ready(this)) { open(Intent(Settings.ACTION_SECURITY_SETTINGS)) },
             Perm("Mikrofon va bildirishnoma", "ovozli buyruq, «Salom Ares»", has(Manifest.permission.RECORD_AUDIO) && (Build.VERSION.SDK_INT < 33 || has(Manifest.permission.POST_NOTIFICATIONS))) { askBasics() },
             Perm("Maxsus imkoniyatlar", "ekranni o'qish, bosish, yozish, ilova ochish, skrinshot", AresAccessibility.instance != null) {
                 open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))

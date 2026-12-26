@@ -26,10 +26,10 @@ object Commands {
         "info" -> info(c)
         "unlock" -> JSONObject().put("open", true) // qulf ochiqligi yuqorida tekshirildi
         "apps" -> apps(c, a.optString("query"))
-        "open_app" -> openApp(c, a.getString("query"))
+        "open_app" -> openApp(c, a.getString("query"), a.optBoolean("fast"))
         "open_url" -> openUrl(c, a.getString("url"))
         "screen" -> AresAccessibility.need().dump()
-        "tap" -> AresAccessibility.need().tap(if (a.has("ref")) a.getInt("ref") else null, a.optString("text").ifBlank { null }, a.optBoolean("long"))
+        "tap" -> AresAccessibility.need().tap(if (a.has("ref")) a.getInt("ref") else null, a.optString("text").ifBlank { null }, a.optBoolean("long"), kinds(a))
         "type" -> AresAccessibility.need().type(if (a.has("ref")) a.getInt("ref") else null, a.getString("text"))
         "scroll" -> AresAccessibility.need().scroll(a.optString("dir", "down"))
         "nav" -> AresAccessibility.need().nav(a.getString("key"))
@@ -40,6 +40,7 @@ object Commands {
         "contacts" -> Messaging.contactsJson(Messaging.find(c, a.getString("query")))
         "message" -> Messaging.send(c, a)
         "dial" -> Messaging.dial(c, a)
+        "play" -> Music.play(c, a)
         "media" -> Device.media(c, a.optString("action", "status"))
         "volume" -> Device.volume(c, a)
         "alarm" -> Device.alarm(c, a)
@@ -85,11 +86,14 @@ object Commands {
         return JSONArray().apply { list.take(300).forEach { put(JSONObject().put("name", it.label).put("pkg", it.pkg)) } }
     }
 
-    private fun openApp(c: Context, q: String): JSONObject {
+    /** Egasi shu ishda buyurgan amallar: qayta so'ralmaydi (server: life/consent.ts) */
+    fun kinds(a: JSONObject): Set<String> = a.optJSONArray("free")?.let { l -> (0 until l.length()).map { l.optString(it) }.toSet() } ?: emptySet()
+
+    private fun openApp(c: Context, q: String, fast: Boolean = false): JSONObject {
         val ql = q.trim().lowercase()
         val all = launchable(c)
         val app = all.firstOrNull { it.pkg.lowercase() == ql } ?: all.firstOrNull { it.label.lowercase() == ql }
-            ?: all.firstOrNull { it.label.lowercase().startsWith(ql) } ?: all.firstOrNull { it.label.lowercase().contains(ql) || it.pkg.lowercase().contains(ql) }
+            ?: all.firstOrNull { it.label.lowercase().startsWith(ql) } ?: all.takeIf { !fast }?.firstOrNull { it.label.lowercase().contains(ql) || it.pkg.lowercase().contains(ql) }
             ?: throw IllegalArgumentException("«$q» ilovasi topilmadi")
         val full = try {
             c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(app.pkg, 0)).toString()
@@ -99,6 +103,7 @@ object Commands {
         if (Maxfiy.app(app.pkg, "${app.label} $full")) throw SecurityException("«${app.label}» bank yoki parol ilovasi. Uni o'zingiz oching")
         val i = c.packageManager.getLaunchIntentForPackage(app.pkg) ?: throw IllegalStateException("${app.label} ochilmaydi")
         start(c, i)
+        if (fast) return JSONObject().put("opened", app.label).put("pkg", app.pkg)
         return afterOpen(JSONObject().put("opened", app.label).put("pkg", app.pkg))
     }
 

@@ -45,9 +45,10 @@ const save = (p: Partial<State>) => kvSet(KV, (state = { ...state, ...p }));
 export const fullMode = () => state.mode === "toliq";
 export const pickedModel = () => state.model;
 /** query() uchun model va fikrlash chuqurligi: egasi tanlagani → Railway'dagi → standart */
-export function modelOptions(): { model?: string; effort: any } {
+/** voice: telefonda ovozda kutib turibdi — egasi chuqurlikni tanlamagan bo'lsa, tez javob */
+export function modelOptions(voice = false): { model?: string; effort: any } {
   const model = state.model || process.env.ARES_MODEL;
-  return { ...(model ? { model } : {}), effort: state.effort || process.env.ARES_EFFORT || (state.mode === "toliq" ? "medium" : "high") };
+  return { ...(model ? { model } : {}), effort: state.effort || process.env.ARES_EFFORT || (voice ? "low" : state.mode === "toliq" ? "medium" : "high") };
 }
 
 const nameOf = (id: string | null) => MODELS.find((m) => m.id === id)?.name ?? (process.env.ARES_MODEL || "standart (Claude o'zi tanlaydi)");

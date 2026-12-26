@@ -1,20 +1,21 @@
 /**
  * RUXSAT DARVOZASI — yuborish, o'chirish, o'rnatish, to'lov. Qaysi rejim (/avto, ONG rejasi, "shu ish oxirigacha") bo'lmasin,
- * bu amallar egasi «Ruxsat» bosgandagina bajariladi (botda yoki miyada). Qaror kodda: modelning niyatiga bog'liq emas.
+ * bu amallar egasi o'zi buyurgan bo'lsa (life/consent.ts) yoki «Ruxsat» bosganda bajariladi (botda yoki miyada). To'lov har doim so'raladi. Qaror kodda: modelning niyatiga bog'liq emas.
  * Mustasno: natija va faylni egasining o'ziga yuborish; telefondan xabar (telefonning o'zi har safar so'raydi);
  *           xotira va eslatmani unutish (egasi aytganda; xotira nusxasi memory_archive da qoladi).
  */
 import fs from "node:fs";
 import path from "node:path";
 import { PAY_WORDS } from "../autonomy.js";
+import type { Kind } from "./consent.js";
 
-export type Ask = { title: string; detail: string };
+export type Ask = { title: string; detail: string; kind?: Kind; to?: string };
 const s = (v: unknown, n = 1500) => String(v ?? "").slice(0, n);
 const pc = (i: any) => (i.device ? `\nKompyuter: ${s(i.device, 60)}` : "");
 
 /** Bash: ish boshlanishidan oldin bor bo'lgan faylni o'chirish yoki ma'lumotni tashqariga yuborish */
 export function bashAsk(cmd: string, ws: string, since: number): Ask | null {
-  const del = (why: string): Ask => ({ title: "Fayl o'chirilsinmi?", detail: `${why}\n\n${s(cmd, 800)}` });
+  const del = (why: string): Ask => ({ kind: "delete", title: "Fayl o'chirilsinmi?", detail: `${why}\n\n${s(cmd, 800)}` });
   for (const seg of cmd.split(/\|\||&&|;|\||\n/).map((x) => x.trim())) {
     const a = (seg.match(/"[^"]*"|'[^']*'|\S+/g) ?? []).map((x) => x.replace(/^['"]|['"]$/g, ""));
     if (/^(rm|rmdir|unlink|shred)$/.test(a[0] ?? "")) {
@@ -33,7 +34,7 @@ export function bashAsk(cmd: string, ws: string, since: number): Ask | null {
     /\b(scp|sftp|rsync|sendmail|mailx?|nc|ncat)\s+\S/.test(cmd.replace(/["'][^"']*["']/g, "''")) ||
     /\b(requests|httpx)\.(post|put|patch|delete)\s*\(|smtplib|method:\s*['"](POST|PUT|PATCH|DELETE)/i.test(cmd)
   )
-    return { title: "Internetga yuborilsinmi?", detail: s(cmd, 1200) };
+    return { kind: "send", title: "Internetga yuborilsinmi?", detail: s(cmd, 1200) };
   return null;
 }
 
@@ -42,28 +43,28 @@ export function gate(name: string, i: any, ctx: { ws: string; since: number; soc
   if (name === "Bash") return bashAsk(String(i?.command ?? ""), ctx.ws, ctx.since);
   switch (name.replace(/^mcp__[a-z0-9]+__/, "")) {
     case "telegram_send":
-      return { title: "Xabar yuborilsinmi?", detail: `Kimga: ${s(i.to, 100)}\n\n${s(i.text, 3000)}` };
+      return { kind: "send", to: s(i.to, 100), title: "Xabar yuborilsinmi?", detail: `Kimga: ${s(i.to, 100)}\n\n${s(i.text, 3000)}` };
     case "social_tg_post":
     case "social_ig_post":
-      return ctx.socialAsks ? null : { title: "Post joylansinmi?", detail: Object.entries(i ?? {}).map(([k, v]) => `${k}: ${s(v, 1500)}`).join("\n") };
+      return ctx.socialAsks ? null : { kind: "send", title: "Post joylansinmi?", detail: Object.entries(i ?? {}).map(([k, v]) => `${k}: ${s(v, 1500)}`).join("\n") };
     case "pc_file_delete":
-      return { title: "Kompyuterdagi fayl o'chirilsinmi?", detail: `${s(i.path, 300)}\n(Savatga tushadi, qaytarsa bo'ladi)${pc(i)}` };
+      return { kind: "delete", title: "Kompyuterdagi fayl o'chirilsinmi?", detail: `${s(i.path, 300)}\n(Savatga tushadi, qaytarsa bo'ladi)${pc(i)}` };
     case "pc_app_install":
-      return { title: "Dastur o'rnatilsinmi?", detail: `${s(i.name ?? i.id, 200)}${pc(i)}` };
+      return { kind: "install", title: "Dastur o'rnatilsinmi?", detail: `${s(i.name ?? i.id, 200)}${pc(i)}` };
     case "pc_app_uninstall":
-      return { title: "Dastur o'chirilsinmi?", detail: `${s(i.name ?? i.id, 200)}${pc(i)}` };
+      return { kind: "delete", title: "Dastur o'chirilsinmi?", detail: `${s(i.name ?? i.id, 200)}${pc(i)}` };
     case "pc_app_upgrade":
-      return { title: "Dastur yangilansinmi?", detail: `${s(i.name ?? i.id ?? "hammasi", 200)}${pc(i)}` };
+      return { kind: "install", title: "Dastur yangilansinmi?", detail: `${s(i.name ?? i.id ?? "hammasi", 200)}${pc(i)}` };
     case "pc_activate":
-      return { title: "Windows kaliti o'rnatilsinmi?", detail: `Kalit yashirildi${pc(i)}` };
+      return { kind: "install", title: "Windows kaliti o'rnatilsinmi?", detail: `Kalit yashirildi${pc(i)}` };
     case "project_delete":
-      return { title: "Loyiha o'chirilsinmi?", detail: s(i.name ?? i.id ?? JSON.stringify(i), 200) };
+      return { kind: "delete", title: "Loyiha o'chirilsinmi?", detail: s(i.name ?? i.id ?? JSON.stringify(i), 200) };
     case "jarvis_rule_delete":
-      return { title: "Qoida o'chirilsinmi?", detail: `#${s(i.id, 40)}` };
+      return { kind: "delete", title: "Qoida o'chirilsinmi?", detail: `#${s(i.id, 40)}` };
     case "reminder_add": // begona xabar yoki sahifa ta'sirida o'zini keyin ishga tushirib qo'ymasin
-      return i.run && ctx.tainted ? { title: "Vaqti kelganda shu ish bajarilsinmi?", detail: `${s(i.at, 40)}\n${s(i.text, 600)}` } : null;
+      return i.run && ctx.tainted ? { kind: "run", title: "Vaqti kelganda shu ish bajarilsinmi?", detail: `${s(i.at, 40)}\n${s(i.text, 600)}` } : null;
     case "devops_redeploy":
-      return { title: "Server qayta yuklansinmi?", detail: "ARES bir necha daqiqa javob bermaydi." };
+      return { kind: "system", title: "Server qayta yuklansinmi?", detail: "ARES bir necha daqiqa javob bermaydi." };
   }
   return null;
 }
@@ -78,7 +79,7 @@ const CHAT_TITLE = /(telegram|whatsapp|instagram|facebook|messenger|gmail|outloo
 /** Kompyuterdagi ilova oynasi (sichqoncha/klaviatura) */
 export function appAsk(o: { name: string; proc: string; title: string; enter?: boolean; text?: string }): Ask | null {
   const browser = /^(chrome|msedge|firefox|opera|browser|brave)$/i.test(o.proc);
-  if (o.enter) return CHAT_APP.test(o.proc) || (browser && CHAT_TITLE.test(o.title)) ? { title: "Yozilgani yuborilsinmi?", detail: `Oyna: ${o.title || o.proc}${o.text ? `\n\n${o.text.slice(0, 1500)}` : ""}` } : null;
+  if (o.enter) return CHAT_APP.test(o.proc) || (browser && CHAT_TITLE.test(o.title)) ? { kind: "send", title: "Yozilgani yuborilsinmi?", detail: `Oyna: ${o.title || o.proc}${o.text ? `\n\n${o.text.slice(0, 1500)}` : ""}` } : null;
   const a = webAsk({ label: o.name, url: "" });
   return a && { ...a, detail: `Oyna: ${o.title || o.proc}\nTugma: ${o.name.slice(0, 120)}` };
 }
@@ -91,12 +92,12 @@ export function webAsk(o: { label: string; url: string; enter?: boolean; text?: 
     host = u.hostname;
     at = u.pathname;
   } catch {}
-  const mk = (title: string): Ask => ({ title, detail: `Sayt: ${host || "?"}\nTugma: ${label.slice(0, 120) || (o.enter ? "Enter" : "?")}${o.text ? `\n\n${o.text.slice(0, 1500)}` : ""}` });
-  if (PAY_WORDS.test(label) || /(checkout|payment|\/pay\b|\/oplata|\/cart\/confirm)/i.test(at)) return mk("To'lov qilinsinmi?");
-  if (o.enter) return CHAT_SITE.test(host) ? mk("Yozilgani yuborilsinmi?") : null;
+  const mk = (kind: Kind, title: string): Ask => ({ kind, title, detail: `Sayt: ${host || "?"}\nTugma: ${label.slice(0, 120) || (o.enter ? "Enter" : "?")}${o.text ? `\n\n${o.text.slice(0, 1500)}` : ""}` });
+  if (PAY_WORDS.test(label) || /(checkout|payment|\/pay\b|\/oplata|\/cart\/confirm)/i.test(at)) return mk("pay", "To'lov qilinsinmi?");
+  if (o.enter) return CHAT_SITE.test(host) ? mk("send", "Yozilgani yuborilsinmi?") : null;
   if (/qidir|search|поиск|найти/i.test(label)) return null;
-  if (DELETE.test(label)) return mk("Saytda o'chirilsinmi?");
-  if (SEND.test(label)) return mk("Saytda yuborilsinmi?");
-  if (INSTALL.test(label)) return mk("O'rnatilsinmi?");
+  if (DELETE.test(label)) return mk("delete", "Saytda o'chirilsinmi?");
+  if (SEND.test(label)) return mk("send", "Saytda yuborilsinmi?");
+  if (INSTALL.test(label)) return mk("install", "O'rnatilsinmi?");
   return null;
 }
