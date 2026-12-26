@@ -111,7 +111,7 @@ export async function start(B) {
   };
   B.onAsk = async (q) => {
     say("Buyruq", q);
-    const { id, paused, scene } = await get("/api/miya/ask", { q, ...(window.AresScenes ? { sahna: true } : {}) });
+    const { id, paused, scene } = await get("/api/miya/ask", { q, ...(window.AresScenes ? { sahna: window.AresScenes.names ?? true } : {}) });
     if (scene) return B.close(), { text: scene === "miya" ? "Miya ochildi." : "Ochildi.", ids: [], quiet: true };
     if (paused) say("Navbatda", "ARES to‘xtatilgan. Davom ettirish uchun yurakni bosing.");
     last = id;

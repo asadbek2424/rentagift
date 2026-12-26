@@ -1,6 +1,7 @@
 /**
  * MIYA SAHNALARI — /api/scenes/:nom. Faqat bazadagi haqiqiy yozuvlar; bo'sh bo'lsa bo'sh ro'yxat (sahna «Hali bo'sh» deydi).
  *  galaktika  loyihalar, ularning vazifa va fayllari, oxirgi ishi
+ *  tuynuk     eskirgan va takror xotiralar (hole.ts): qaytarish, tasdiq bilan butunlay o'chirish
  * Bog'lanish: gapida yoki fayl nomida loyiha nomi bor YANGI yozuv o'zi bog'lanadi; eskilari taklif bo'lib turadi — egasi tasdiqlaydi.
  */
 import path from "node:path";
@@ -9,6 +10,7 @@ import { api, HttpError } from "../server.js";
 import { audit } from "../security/audit.js";
 import { bus } from "../events.js";
 import { flat } from "../phone/quick.js";
+import { erase, restore, tuynuk } from "./hole.js";
 import { files as diskFiles } from "./items.js";
 
 export async function migrateScenes() {
@@ -110,13 +112,15 @@ async function galaktika() {
 }
 
 /** Tayyor sahnalar. Qolganlari navbat bilan qo'shiladi */
-export const SCENES: Record<string, () => Promise<unknown>> = { galaktika };
+export const SCENES: Record<string, () => Promise<unknown>> = { galaktika, tuynuk };
 
-/** «Loyihalarimni ko'rsat» → galaktika, «miyani och» → miya. Boshqa gap — null */
+/** «Loyihalarimni ko'rsat» → galaktika, «miyani och» → miya, «nimalarni unutding» → qora tuynuk. Boshqa gap — null */
 export function sceneOf(q: string): string | null {
   const t = ` ${flat(q).replace(/[^a-z0-9]+/g, " ").trim()} `;
+  if (t.length <= 60 && / nima\w* (unutding|unutgansan|unutib yubording)/.test(t)) return "tuynuk";
   if (t.length > 80 || !/ (korsat|och|ochib|qani|korib|koray|pokaji)/.test(t)) return null;
   if (/ (miya|miyani|miyangni) /.test(t)) return "miya";
+  if (/ (tuynuk\w*|(eskirgan|takror|unutilgan|unutgan) (xotira|narsa)\w*) /.test(t)) return "tuynuk";
   if (/ (loyiha|proyekt|proekt|galaktika)\w* /.test(t) && !/ (yoz|yubor|qosh|ochir|telegram)\w* /.test(t)) return "galaktika";
   return null;
 }
@@ -127,6 +131,8 @@ export function registerScenes() {
     if (!Object.hasOwn(SCENES, params[0])) throw new HttpError(404, "Bu sahna hali tayyor emas");
     return SCENES[params[0]]();
   });
+  api("POST", /^\/api\/scenes\/tuynuk\/restore$/, ({ body }) => restore(Number(body?.id) || 0));
+  api("POST", /^\/api\/scenes\/tuynuk\/delete$/, ({ body }) => erase(Number(body?.id) || 0, body?.tasdiq));
   api("POST", /^\/api\/scenes\/galaktika\/hint$/, async ({ body }) => {
     const [h] = await sql(`SELECT id, item, project_id, title FROM project_hints WHERE id=$1 AND status='pending'`, [Number(body?.id) || 0]);
     if (!h) throw new HttpError(404, "Bu taklif endi yo'q");

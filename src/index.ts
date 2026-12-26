@@ -42,6 +42,7 @@ import { initInner } from "./life/inner.js";
 import { initPersona } from "./life/persona.js";
 import { budget, initControl, onBudgetNotice, setLimit } from "./life/control.js";
 import { migrateLife, startLife } from "./life/heartbeat.js";
+import { registerHole } from "./life/hole.js";
 import { runSinov, sinovAfterRestart } from "./life/sinov.js";
 import { toolLabel } from "./life/labels.js";
 import { migrateMind, registerMindApi, startMind } from "./mind/mind.js";
@@ -229,6 +230,7 @@ bot.use(async (ctx, next) => {
 registerApprovalHandlers(bot, OWNER_ID);
 registerClaudeTokenOwner(bot); // /token
 registerApprovals(bot, OWNER_ID); // o'zlik takliflari
+registerHole(bot, OWNER_ID); // muddati tugagan xotiralar: o'chirishdan oldin so'raydi
 registerCoreMode(bot, OWNER_ID); // /model, /rejim
 registerTgAccounts(bot, OWNER_ID); // /telegram — qo'shimcha akkauntlar (faqat o'qish)
 registerJarvisOwner(bot);

@@ -1,24 +1,27 @@
 /**
  * KOINOT — hammasi bitta 3D fazoda, har birining doimiy joyi bor. Miya markazda, qolganlari tola bilan unga ulangan.
- * HOZIR: JOYLASHUV NAMUNASI. Miya va yurak haqiqiy, qolganlari oddiy chizma (haqiqiy shakllar egasi tasdiqlagandan keyin).
+ * TAYYOR: miya, yurak, galaktika (spiral.js), qora tuynuk (hole.js). DNK, shar va halqalar hali oddiy chizma — SHOW ga qo'shilmaguncha ko'rinmaydi.
  * pct — bosh ko'rinishda ekrandagi kattaligi, miyaga nisbatan. Uzoqdagisi shunga moslab kattaroq yasaladi.
  */
+import{makeHole}from'./hole.js';
+import{makeSpiral}from'./spiral.js';
 const $=i=>document.getElementById(i);
 const FLY=1.2,REST=.3,FAR=.1; // uchish vaqti, tinch yorqinlik, birortasi ochiq paytda qolganlariniki
 const BR=1.42; // miyaning yarim eni — 100%
 // at — kompyuter, ph — tik telefon
+const SHOW=['miya','yurak','galaktika','tuynuk']; // egasi 2026-12-26: hozircha faqat shu to'rttasi
 const BODIES=[ // joylashuv — egasining chizmasi (2026-12-26)
   {id:'miya',name:'Miya',sub:'hozirgi ish',pct:1,at:[0,0,0],c:0},
   {id:'halqalar',name:'Halqalar',sub:'limit, qurilma, joriy ish',pct:1.3,at:[0,0,0],c:0},
   {id:'galaktika',name:'Galaktika',sub:'loyihalar',pct:.85,at:[0,2.42,-1.5],ph:[0,2.62,-1.5],c:1},
   {id:'dnk',name:'DNK',sub:'shaxsiyat',pct:.6,at:[.5,-2.92,0],c:1},
   {id:'shar',name:'Shar',sub:'reja',pct:.3,at:[2.95,.55,0],ph:[2.26,.78,0],c:2},
-  {id:'tuynuk',name:'Qora tuynuk',sub:'eskirganlar',pct:.42,at:[2.75,-2.05,0],ph:[2.12,-2.5,0],c:1},
-  {id:'yurak',name:'Yurak',sub:'agent holati',pct:.45,at:[-2.4,-2.15,.2],ph:[-1.98,-2.5,.2],c:5}];
-const TABS=['miya','galaktika','dnk','shar','tuynuk','halqalar'];
+  {id:'tuynuk',name:'Qora tuynuk',sub:'eskirganlar',pct:.72,at:[2.62,-1.95,0],ph:[1.72,-2.6,0],c:1},
+  {id:'yurak',name:'Yurak',sub:'agent holati',pct:.45,at:[-2.4,-2.15,.2],ph:[-1.98,-2.5,.2],c:5}].filter(b=>SHOW.includes(b.id));
+const TABS=['miya','yurak','galaktika','dnk','shar','tuynuk','halqalar'].filter(i=>SHOW.includes(i));
 
 export function makeScenes(C){
-  const{T,scene,cam,U,mat,cols,view,want,base,PHONE,CALM,ease,clamp,lerp,el,rnd}=C,root=$('miya');
+  const{T,scene,cam,U,mat,cols,view,want,base,PHONE,CALM,ease,clamp,lerp,el,day,rnd}=C,root=$('miya');
   root.classList.add('sahna','koinot');root.dataset.body='';root.dataset.scene='miya';
   const B=Object.fromEntries(BODIES.map(b=>[b.id,b])),hb=C.sizes()[1],heartH=(hb.max.y-hb.min.y)/2,heartC=(hb.max.y+hb.min.y)/2;
   BODIES.forEach(b=>{b.pos=new T.Vector3();b.r=1;b.dim=b.id==='miya'||b.id==='yurak'?1:REST});
@@ -27,18 +30,16 @@ export function makeScenes(C){
   const VS='varying vec3 vN,vV;void main(){vec4 m=modelViewMatrix*vec4(position,1.);vN=normalMatrix*normal;vV=-m.xyz;gl_Position=projectionMatrix*m;}',SG=PHONE?72:140;
   const LINE='uniform float uD;uniform vec3 uK;varying vec3 vN,vV;void main(){gl_FragColor=vec4(uK*(.4+.6*clamp(dot(normalize(vN),normalize(vV)),0.,1.))*uD,1.);}',GLASS='uniform float uD;uniform vec3 uK;varying vec3 vN,vV;void main(){float f=clamp(dot(normalize(vN),normalize(vV)),0.,1.);gl_FragColor=vec4(uK*(pow(1.-f,2.2)*.9+.07)*uD,1.);}';
   const add=(b,g,frag=LINE,o={})=>{const m=new T.Mesh(g,mat({vertexShader:VS,fragmentShader:frag,...o},b.own));m.frustumCulled=false;m.renderOrder=3;b.grp.add(m);return m},ring=(b,R,w=.014)=>add(b,new T.TorusGeometry(R,w,8,SG));
-  for(const b of BODIES){if(b.id==='miya'||b.id==='yurak')continue;b.own={uD:{value:0},uK:{value:cols[b.c]}};b.grp=new T.Group();scene.add(b.grp)}
-  B.halqalar.rings=[1,.945,.89].map(k=>ring(B.halqalar,k,.0085));
-  {const g=B.galaktika;for(const[R,w]of[[1,.014],[.64,.014],[.2,.014]])ring(g,R,w).rotation.x=Math.PI/2;const c=add(g,new T.SphereGeometry(.17,24,14),GLASS);c.scale.y=.45;g.grp.rotation.x=.52}
-  {const d=B.dnk,W=.24;for(const p of[0,Math.PI]){class H extends T.Curve{getPoint(t,o=new T.Vector3()){const a=p+t*Math.PI*3;return o.set(Math.cos(a)*W,1-2*t,Math.sin(a)*W)}}add(d,new T.TubeGeometry(new H(),PHONE?60:110,.026,7))}
+  for(const b of BODIES){if(b.id==='miya'||b.id==='yurak'||b.id==='galaktika'||b.id==='tuynuk')continue;b.own={uD:{value:0},uK:{value:cols[b.c]}};b.grp=new T.Group();scene.add(b.grp)}
+  if(B.halqalar)B.halqalar.rings=[1,.945,.89].map(k=>ring(B.halqalar,k,.0085));
+  if(B.dnk){const d=B.dnk,W=.24;for(const p of[0,Math.PI]){class H extends T.Curve{getPoint(t,o=new T.Vector3()){const a=p+t*Math.PI*3;return o.set(Math.cos(a)*W,1-2*t,Math.sin(a)*W)}}add(d,new T.TubeGeometry(new H(),PHONE?60:110,.026,7))}
     for(let i=1;i<12;i++){const t=i/12,a=t*Math.PI*3,m=add(d,new T.CylinderGeometry(.009,.009,W*2,5));m.position.y=1-2*t;m.rotation.set(0,-a,Math.PI/2,'YXZ')}}
-  {const q=B.shar;add(q,new T.SphereGeometry(1,40,26),GLASS);for(const a of[0,Math.PI/3,-Math.PI/3])ring(q,1,.016).rotation.y=a;for(const y of[0,.5,-.5]){const m=ring(q,Math.sqrt(1-y*y),.016);m.rotation.x=Math.PI/2;m.position.y=y}q.grp.rotation.x=.22}
-  {const t=B.tuynuk;const k=add(t,new T.SphereGeometry(.36,32,20),'void main(){gl_FragColor=vec4(0.,0.,0.,1.);}',{blending:T.NormalBlending,depthWrite:true});k.renderOrder=2;add(t,new T.SphereGeometry(.365,32,20),GLASS.replace('pow(1.-f,2.2)*.9+.07','pow(1.-f,4.)*.9'));for(const R of[1,.8,.6])ring(t,R,.017).rotation.x=Math.PI/2;t.grp.rotation.x=.24}
+  if(B.shar){const q=B.shar;add(q,new T.SphereGeometry(1,40,26),GLASS);for(const a of[0,Math.PI/3,-Math.PI/3])ring(q,1,.016).rotation.y=a;for(const y of[0,.5,-.5]){const m=ring(q,Math.sqrt(1-y*y),.016);m.rotation.x=Math.PI/2;m.position.y=y}q.grp.rotation.x=.22}
   // ---- tolalar: har biridan miyaga
   const fibers=[];
-  for(const id of['galaktika','dnk','shar','tuynuk']){const g=new T.BufferGeometry(),own={uD:{value:0},uK:{value:cols[1]}},m=new T.LineSegments(g,mat({vertexShader:'attribute float t;varying float vT;void main(){vT=t;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform float uD;uniform vec3 uK;varying float vT;void main(){gl_FragColor=vec4(uK*uD*(.35+.4*vT),1.);}'},own));m.frustumCulled=false;m.renderOrder=2;scene.add(m);fibers.push({b:B[id],g,own,seed:Array.from({length:PHONE?4:7},()=>[rnd()-.5,rnd()-.5,rnd()-.5])})}
+  for(const id of['galaktika','dnk','shar','tuynuk'].filter(i=>B[i])){const g=new T.BufferGeometry(),own={uD:{value:0},uK:{value:cols[1]},uP:{value:-1}},m=new T.LineSegments(g,mat({vertexShader:'attribute float t;varying float vT;void main(){vT=t;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform float uD,uP;uniform vec3 uK;varying float vT;void main(){float d=vT-uP;gl_FragColor=vec4(uK*(uD*(.35+.4*vT)*(1.-smoothstep(.8,1.,vT))+exp(-d*d*220.)*1.6*step(0.,uP)),1.);}'},own));m.frustumCulled=false;m.renderOrder=2;scene.add(m);fibers.push({b:B[id],g,own,m,seed:Array.from({length:PHONE?4:7},()=>[rnd()-.5,rnd()-.5,rnd()-.5])})}
   const ROOT={galaktika:[0,.98,-.1],dnk:[.42,-1.7,.05],shar:[1.25,.15,0],tuynuk:[.95,-.75,0]}; // miyadagi ulanish joyi
-  const TIP={galaktika:.12,dnk:.98,shar:1,tuynuk:.72}; // jismning chetigacha
+  const TIP={galaktika:.12,dnk:.98,shar:1,tuynuk:.62}; // jismning chetigacha
   function wires(){for(const f of fibers){const b=f.b,a=new T.Vector3(...ROOT[b.id]),dir=a.clone().sub(b.pos).normalize(),e=b.pos.clone().addScaledVector(dir,b.r*TIP[b.id]),L=e.distanceTo(a),pos=[],t=[],S=26;
       for(const s of f.seed){const o=new T.Vector3(...s),p1=a.clone().lerp(e,.35).addScaledVector(o,.16*L).add(new T.Vector3(0,-.06*L,0)),p2=a.clone().lerp(e,.72).addScaledVector(o,.1*L).add(new T.Vector3(0,-.04*L,0)),c=new T.CubicBezierCurve3(a.clone().addScaledVector(o,.05),p1,p2,e.clone().addScaledVector(o,.08));
         for(let i=0;i<S;i++)for(const k of[i,i+1]){pos.push(...c.getPoint(k/S).toArray());t.push(k/S)}}
@@ -46,7 +47,7 @@ export function makeScenes(C){
 
   // ---- interfeys
   const mk=(tag,id,cls='ui')=>{const e=document.createElement(tag);e.id=id;e.className=cls;root.append(e);return e};
-  const tabs=mk('nav','tabs'),halt=mk('button','halt'),tagBox=mk('div','stags',''),fps=mk('div','fps',''),backB=mk('button','orqaga');
+  const tabs=mk('nav','tabs'),halt=mk('button','halt'),tagBox=mk('div','stags',''),fps=mk('div','fps',''),backB=mk('button','orqaga'),listB=mk('button','royxat'),empty=mk('div','bosh',''),recBox=mk('div','rtags','');fps.hidden=new URLSearchParams(location.search).get('test')!=='1';listB.type='button';listB.hidden=empty.hidden=true;
   tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Koinot');halt.type=backB.type='button';halt.textContent='STOP';$('ask').append(halt);backB.textContent='← Orqaga';backB.hidden=true;backB.onclick=()=>open('');
   const tab={};TABS.forEach(id=>{const b=el('button',B[id].name,tabs);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',false);b.onclick=()=>open(id===cur?'':id);tab[id]=b});
   BODIES.forEach(b=>{b.tag=el('div',b.name,tagBox);el('small',b.sub,b.tag);b.tag.dataset.id=b.id;b.tag.style.opacity=0});$('q').placeholder='Aresdan so‘rang';
@@ -63,46 +64,72 @@ export function makeScenes(C){
   const tan=()=>Math.tan(cam.fov*Math.PI/360),ph=()=>C.phoneView;
   /** Shu jism ekranni to'ldiradigan masofa */
   const reach=b=>b.r/tan()/Math.min(1,cam.aspect)*(ph()?1.12:b.id==='miya'?1.45:1.38);
-  function goal(id){if(!id)return{t:new T.Vector3(ph()?0:.2,ph()?-.86:-.42,0),d:D0,pitch:.05};const b=B[id],t=b.pos.clone();if(id==='miya'&&!ph())t.y-=.15;return{t,d:reach(b),pitch:id==='galaktika'?.3:.05}}
+  function goal(id){if(!id)return{t:new T.Vector3(ph()?0:.2,ph()?-.86:-.42,0),d:D0,pitch:.05};const b=B[id],t=b.pos.clone();if(id==='miya'&&!ph())t.y-=.15;
+    if(b.mod){const k=.9*tan()*cam.aspect,wide=!ph();t.y+=b.r*(id==='tuynuk'?wide?.1:.2:wide?-.1:0);const R=b.r*(id==='tuynuk'?.95:1.04);return{t,d:Math.max(R*Math.sqrt(1+1/(k*k)),wide?b.r*2.3:0),pitch:0}} // eni ekranning 90%
+    return{t,d:reach(b),pitch:.05}}
   function place(){const p=ph();
     D0=p?Math.max(9.4/2/tan(),5.75/2/tan()/cam.aspect):Math.max(7.35/2/tan(),8.1/2/tan()/cam.aspect);
-    BODIES.forEach(b=>{b.pos.set(...(p&&b.ph||b.at));b.r=b.pct*BR*(D0-b.pos.z)/D0;if(b.grp){b.grp.position.copy(b.pos);b.grp.scale.setScalar(b.r)}});
+    BODIES.forEach(b=>{b.pos.set(...(p&&b.ph||b.at));b.r=b.pct*BR*(D0-b.pos.z)/D0;if(b.grp){b.grp.position.copy(b.pos);b.grp.scale.setScalar(b.r*(b.id==='tuynuk'?1/7:1))}});
     const s=B.yurak.r/heartH;C.heart.grp.scale.setScalar(s);C.heart.grp.position.copy(B.yurak.pos).y-=heartC*s;wires()}
   function open(id){if(id===cur&&!fly||id&&!B[id])return;if(C.busy)C.touch();C.closeCard();if(!miyaNote)miyaNote=note.textContent;
     if($('split').getAttribute('aria-pressed')==='true')$('split').click();
     cur=id;const g=goal(id);C.D=g.d;base.copy(g.t);C.still();fly={t:0,y:view.yaw,p:view.pitch,d:view.d,a:view.t.clone(),g};
     root.dataset.body=id;backB.hidden=!id;for(const k in tab)tab[k].setAttribute('aria-selected',k===id);if(tab[id])tab[id].scrollIntoView({inline:'center',block:'nearest'});
-    note.textContent=id==='miya'?miyaNote:id?'Joylashuv namunasi. Haqiqiy shakl va yozuvlar tasdiqdan keyin.':''}
+    labelsOn();if(B[id]?.mod)load(B[id])}
+  // ---- haqiqiy sahnalar: galaktika va qora tuynuk
+  const req=async(u,body)=>{const r=await fetch(u,{credentials:'same-origin',cache:'no-store',...(body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})}).catch(()=>null);if(!r)throw Error('Aloqa yo‘q. Qayta urinib ko‘ring.');const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Bajarilmadi. Qayta urinib ko‘ring.');return d};
+  const cardOpen=()=>!$('card').hidden;
+  function card(title){const b=$('cardb');$('card').dataset.id='';b.replaceChildren();el('h2',title,b);$('card').hidden=false;$('card').scrollTop=0;return b}
+  /** Yozuvlar bir-birini va tugmalarni yopmaydi: o'ng, chap, past, tepa — bo'sh joyiga qo'yiladi */
+  function labels(box,l,max,area,no){const used=no?[no]:[],out=[],mine=new Set();let n=0;while(box.children.length<max){const d=el('div','',box);d.append('');el('small','',d);d.style.opacity=0}
+    for(const it of l){if(n>=max)break;const k=it.key+it.t+it.s,d=[...box.children].find(e=>e.dataset.k===k)??[...box.children].find(e=>!mine.has(e)&&e.style.opacity==='0');if(!d)continue;if(d.dataset.k!==k){d.dataset.k=k;d.firstChild.data=it.t.length>24?it.t.slice(0,23)+'…':it.t;d.lastChild.textContent=it.s;d._w=d.offsetWidth;d._h=d.offsetHeight}
+      const w=d._w,h=d._h;let q=null;if(area&&it.z<1)for(const[x,y]of[[it.x+14,it.y-h/2],[it.x-14-w,it.y-h/2],[it.x-w/2,it.y+12],[it.x-w/2,it.y-12-h]]){const r=[x,y,x+w,y+h];if(x>area[0]&&y>area[1]&&r[2]<area[2]&&r[3]<area[3]&&!used.some(u=>r[0]<u[2]+6&&r[2]>u[0]-6&&r[1]<u[3]+3&&r[3]>u[1]-3)){q=r;break}}
+      if(!q)continue;used.push(q);out.push([...q,it.it]);d.style.transform=`translate(${q[0].toFixed(1)}px,${q[1].toFixed(1)}px)`;d.style.opacity=1;mine.add(d);n++}
+    for(const d of box.children)if(!mine.has(d))d.style.opacity=0;return out}
+  const ctx=b=>({...C,b,T,cam,U,mat,DOT_F:C.DOT_F,PHONE,CALM,clamp,lerp,el,day,rnd,card,cardOpen,labels,closeCard:C.closeCard,post:req,reload:()=>load(b),refresh:labelsOn,brainPos:()=>B.miya.pos,goHome:()=>open(''),landed:()=>{b.wake=U.uTime.value+1.5;b.pulse=0},
+    ask:t=>{const q=$('q');q.value=t;q.focus();q.setSelectionRange(t.length,t.length)}});
+  B.galaktika.mod=makeSpiral(ctx(B.galaktika));B.tuynuk.mod=makeHole(ctx(B.tuynuk));const MODS=[B.galaktika,B.tuynuk];
+  for(const b of MODS){b.grp=b.mod.grp;b.own=null;b.f=0;scene.add(b.grp)}
+  function labelsOn(){const b=B[cur],m=b?.mod;note.textContent=cur==='miya'?miyaNote:m?m.note:'';listB.hidden=!m||!b.ok||!m.count();if(m)listB.textContent=m.listName();
+    empty.hidden=!m||!(b.err||b.ok&&!m.count());if(!empty.hidden){empty.replaceChildren();if(b.err)el('b',b.err,empty);else{el('b',m.empty[0],empty);el('span',m.empty[1],empty)}}}
+  listB.onclick=()=>B[cur]?.mod?.list();
+  async function load(b){try{const d=await req(b.mod.url);b.ok=true;b.err='';if(b.mod.set(d)){b.wake=U.uTime.value+2.5;b.pulse=0}}catch(e){b.err=b.ok?'':e.message}if(B[cur]===b)labelsOn()} // yangilansa: tolada bitta impuls, shakl 100% yonadi
+  MODS.forEach(load);let light=false;const glow0=C.bloom.strength;let glowOff=false;
   const project=(p,out)=>{out.copy(p).project(cam);out.x=(out.x+1)/2*innerWidth;out.y=(1-out.y)/2*innerHeight;return out};
   const pxR=b=>b.r*U.uPx.value/U.uDpr.value/Math.max(.1,cam.position.distanceTo(b.pos));
   /** Bosilgan jism: eng yaqin turgani */
-  function hit(x,y){let best=null,bd=1e9;for(const b of BODIES){if(b.id==='halqalar'||b.id==='miya')continue;project(b.pos,v);if(v.z>1)continue;const d=Math.hypot(v.x-x,v.y-y),r=Math.max(24,pxR(b)*1.05);if(d<r&&d/r<bd){bd=d/r;best=b}
+  function hit(x,y){let best=null,bd=1e9;for(const b of BODIES){if(b.id==='halqalar'||b.id==='miya'||b.dim<.15)continue;project(b.pos,v);if(v.z>1)continue;const d=Math.hypot(v.x-x,v.y-y),r=Math.max(24,pxR(b)*1.05);if(d<r&&d/r<bd){bd=d/r;best=b}
       const q=b.box;if(q&&x>q[0]-6&&x<q[2]+6&&y>q[1]-6&&y<q[3]+6)return b}
-    if(best)return best;if(C.pickBrain(x,y))return B.miya;project(B.halqalar.pos,v);const d=Math.hypot(v.x-x,v.y-y)/pxR(B.halqalar);return d>.7&&d<1.1?B.halqalar:null}
+    if(best)return best;if(B.miya.dim>.15&&C.pickBrain(x,y))return B.miya;if(!B.halqalar)return null;project(B.halqalar.pos,v);const d=Math.hypot(v.x-x,v.y-y)/pxR(B.halqalar);return d>.7&&d<1.1?B.halqalar:null}
   // telefonda tez surish: keyingi yoki oldingi jism
   let sw=null;const cv=$('c');cv.addEventListener('pointerdown',e=>sw=e.isPrimary?[e.clientX,e.clientY,performance.now()]:null);
-  cv.addEventListener('pointerup',e=>{if(!sw||e.pointerType==='mouse')return;const dx=e.clientX-sw[0],dy=e.clientY-sw[1],ms=performance.now()-sw[2];sw=null;if(ms<280&&Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy)){const i=TABS.indexOf(cur),n=(i+(dx<0?1:-1)+TABS.length)%TABS.length;open(i<0?(dx<0?'galaktika':'halqalar'):TABS[n])}});
+  cv.addEventListener('pointerup',e=>{if(!sw||e.pointerType==='mouse')return;const dx=e.clientX-sw[0],dy=e.clientY-sw[1],ms=performance.now()-sw[2];sw=null;if(ms<280&&Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy)){const i=TABS.indexOf(cur),n=(i+(dx<0?1:-1)+TABS.length)%TABS.length;open(i<0?(dx<0?'galaktika':'tuynuk'):TABS[n])}});
 
   const api=window.AresScenes={
     get on(){return cur!=='miya'},
     tap:()=>false,
-    open:id=>open(id==='miya'?'':id),
-    fit(){place();const g=goal(cur);C.D=g.d;base.copy(g.t);if(!fly){want.d=g.d;want.t.copy(g.t)}},
+    names:['miya',...TABS.filter(i=>i!=='miya')],open:id=>open(id==='miya'?'':id),
+    fit(){MODS.forEach(b=>b.grp||(b.grp=b.mod.grp));place();const g=goal(cur);C.D=g.d;base.copy(g.t);if(!fly){want.d=g.d;want.t.copy(g.t)}},
     before(dt){
       if(fly){fly.t=Math.min(1,fly.t+dt/(CALM?.01:FLY));const k=ease(fly.t),g=fly.g;view.t.copy(fly.a).lerp(g.t,k);view.d=Math.exp(lerp(Math.log(fly.d),Math.log(g.d),k))*(1+.12*Math.sin(Math.PI*k));view.yaw=lerp(fly.y,0,k);view.pitch=lerp(fly.p,g.pitch,k);
         Object.assign(want,{yaw:view.yaw,pitch:view.pitch,d:view.d});want.t.copy(view.t);if(fly.t>=1)fly=null}
-      const seen=C.film?0:1,s=1-Math.exp(-dt/.28);
-      for(const b of BODIES){const main=b.id==='miya'||b.id==='yurak',to=cur?(b.id===cur?1:b.id==='miya'?.22:FAR):main?1:REST;b.dim+=((to)*(main?1:seen)-b.dim)*s;if(b.own)b.own.uD.value=b.dim}
+      else if(B[cur]?.mod)want.t.copy(goal(cur).t); // shakl doim markazda
+      const seen=C.film?0:1,s=1-Math.exp(-dt/.28),now=U.uTime.value,solo=B[cur]?.mod;
+      for(const b of BODIES){const main=b.id==='miya'||b.id==='yurak',to=cur?(b.id===cur?1:solo?0:b.id==='miya'?.22:FAR):main||b.wake>now?1:REST;b.dim+=((to)*(main?1:seen)-b.dim)*s;if(b.own)b.own.uD.value=b.dim}
+      for(const b of MODS){b.f+=((cur===b.id)-b.f)*(1-Math.exp(-dt/.35));const T_=b.mod.tilt,on=b.dim>.012;b.grp.visible=on;if(!on)continue;const k=ease(clamp(b.f,0,1));b.grp.rotation.x=lerp(T_.home,T_.focus,k);b.grp.rotation.z=T_.roll;b.mod.detail(b.f,light);b.mod.frame(dt,b.dim,b.f)}
+      C.bloom.strength=lerp(glow0,B.tuynuk.f>B.galaktika.f?0:.16,ease(clamp(Math.max(B.galaktika.f,B.tuynuk.f),0,1)));{const off=C.bloom.strength<.012;if(off!==glowOff&&(off?C.bloom.enabled:true)){glowOff=off;C.bloom.enabled=!off}} // tuynuk ichi qop-qora qolsin
+      C.brain.grp.visible=B.miya.dim>.012;C.heart.grp.visible=B.yurak.dim>.012;C.flowPts.visible=B.miya.dim>.012;
       U.uDimB.value=B.miya.dim;U.uDimH.value=B.yurak.dim;C.fib.forEach(f=>f.visible=B.yurak.dim>.5&&B.miya.dim>.5);
-      for(const f of fibers)f.own.uD.value=f.b.dim*(cur&&cur!==f.b.id?.5:1);
-      const t=U.uTime.value,R=B.halqalar.rings;for(let i=0;i<3;i++){const a=t*(.16-.03*i)+i*2.1;R[i].rotation.set(Math.cos(a)*(.24+.05*i),Math.sin(a)*(.24+.05*i),0)}B.dnk.grp.rotation.y=t*.25;B.shar.grp.rotation.y=t*.12},
-    after(dt){C.devsOff(cur!==''&&cur!=='miya'||ph());
+      for(const f of fibers){const b=f.b,p=b.pulse;f.own.uD.value=cur?0:b.dim;if(p>=0){b.pulse=p+dt/1.3>1.1?-1:p+dt/1.3}f.own.uP.value=!cur&&b.pulse>=0?1-b.pulse:-1;f.m.visible=!cur}
+      const t=now,R=B.halqalar?.rings;if(R)for(let i=0;i<3;i++){const a=t*(.16-.03*i)+i*2.1;R[i].rotation.set(Math.cos(a)*(.24+.05*i),Math.sin(a)*(.24+.05*i),0)}if(B.dnk)B.dnk.grp.rotation.y=t*.25;if(B.shar)B.shar.grp.rotation.y=t*.12},
+    after(dt){{const m=B[cur]?.mod,t=note.textContent;if(m&&t!==m.note){if(t)miyaNote=t;note.textContent=m.note}}C.devsOff(cur!==''&&cur!=='miya'||ph());
       const used=[];for(const b of BODIES){const g=b.tag,home=!cur;if(!g._w){g._w=g.offsetWidth;g._h=g.offsetHeight}project(b.pos,v);const r=pxR(b);let x=v.x,y=v.y+r+4;
-        if(b.id==='miya')y=v.y-r*.8-g._h;else if(b.id==='galaktika')y=v.y-r*.42-g._h-2;else if(b.id==='halqalar'){x=v.x-r*.86-g._w/2;y=v.y-r*.98}else if(b.id==='tuynuk')y=v.y+r*.42+4;else if(b.id==='dnk'&&!ph()){x=v.x+r*.3+g._w/2+8;y=v.y-g._h/2}
+        if(b.id==='miya')y=v.y-r*.8-g._h;else if(b.id==='galaktika')y=v.y-r*.42-g._h-2;else if(b.id==='halqalar'){x=v.x-r*.86-g._w/2;y=v.y-r*.98}else if(b.id==='tuynuk')y=v.y+r*.34+4;else if(b.id==='dnk'&&!ph()){x=v.x+r*.3+g._w/2+8;y=v.y-g._h/2}
         x=clamp(x,g._w/2+8,innerWidth-g._w/2-8);const top=ph()?72:14,bot=innerHeight-(ph()?134:72),q=[x-g._w/2,y,x+g._w/2,y+g._h],ok=home&&!fly&&!C.busy&&v.z<1&&y>top&&q[3]<bot&&!used.some(u=>q[0]<u[2]+4&&q[2]>u[0]-4&&q[1]<u[3]+2&&q[3]>u[1]-2);
         if(ok)used.push(q);b.box=ok?q:null;g.style.transform=`translate(${q[0].toFixed(1)}px,${y.toFixed(1)}px)`;g.style.opacity=ok?1:0}
-      cnt++;t0||=performance.now();const t=performance.now()-t0;if(t>1000){fps.textContent=Math.round(cnt*1000/t)+' FPS';t0+=t;cnt=0}},
-    pick(x,y){if(fly)return;const b=hit(x,y);if(b&&b.id!==cur)open(b.id);else if(!b)C.hideCard()},
-    lighter(){},changed(){},
-    _get:()=>({cur,fly:!!fly,D0,d:view.d,bodies:BODIES.map(b=>{project(b.pos,v);return{id:b.id,x:v.x,y:v.y,r:pxR(b),dim:b.dim}})})};
+      {const b=B[cur],m=b?.mod,on=m&&!fly&&!cardOpen();if(m&&b.grp.visible)m.tags(recBox,on?[ph()?6:200,ph()?118:70,innerWidth-(ph()?6:70),innerHeight-(ph()?170:110)]:null);else for(const d of recBox.children)d.style.opacity=0;recBox.style.visibility=on?'':'hidden'}
+      if(!fps.hidden){cnt++;t0||=performance.now();const t=performance.now()-t0;if(t>1000){fps.textContent=Math.round(cnt*1000/t)+' FPS';t0+=t;cnt=0}}},
+    pick(x,y){if(fly)return;if(B[cur]?.mod?.pick(x,y))return;const b=hit(x,y);if(b&&b.id!==cur)open(b.id);else if(!b)C.hideCard()},
+    lighter(){light=true},changed(){MODS.forEach(load)},
+    _get:()=>({hole:B.tuynuk.mod._get(),galaxy:B.galaktika.mod._get(),pts:Object.fromEntries(MODS.map(b=>[b.id,b.mod.points()])),seen:BODIES.filter(b=>(b.grp??(b.id==='miya'?C.brain:C.heart).grp).visible).map(b=>b.id),cur,fly:!!fly,D0,d:view.d,bodies:BODIES.map(b=>{project(b.pos,v);return{id:b.id,x:v.x,y:v.y,r:pxR(b),dim:b.dim}})})};
   return api}
