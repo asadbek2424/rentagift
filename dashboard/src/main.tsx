@@ -15,14 +15,6 @@ import { setState, useStore } from "./lib/store";
 import { useAres } from "./lib/useAres";
 import "./styles.css";
 
-// yangi sahnalarni sinash havolasi (?sahna=1): kirish sahifasidan o'tganda ham yo'qolmasin
-try {
-  const q = new URLSearchParams(location.search).get("sahna");
-  if (q === "0" || q === "1") localStorage.setItem("sahna", q);
-} catch {
-  /* xotira yopiq */
-}
-
 /** ARES — yagona asosiy ko'rinish: 3D miya (home/Home.tsx). Bo'limlar (navbat, kontaktlar, chat, studio…) uning ustida ochiladi. */
 function App() {
   useAres();

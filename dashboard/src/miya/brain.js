@@ -16,8 +16,8 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
-// Yangi sahnalar (galaktika…) hozircha faqat ?sahna=1 yoki Menyu → «Yangi ko'rinish» bilan. Tanlov shu qurilmada saqlanadi
-const SAHNA=(()=>{const q=new URLSearchParams(location.search).get('sahna');try{return q??localStorage.getItem('sahna')??''}catch{return q??''}})(); // '1' — sahnalar, '2' — koinot joylashuvi (tasdiq kutyapti)
+// Asosiy ko'rinish — koinot (cosmos.js): miya, yurak, galaktika, qora tuynuk. Avvalgilari faqat tekshirish uchun: ?sahna=0 (yolg'iz miya), ?sahna=1 (scenes.js)
+const SAHNA=(q=>q==='0'||q==='1'?q:'2')(new URLSearchParams(location.search).get('sahna'));
 let SC=null; // scenes.js ulanganda
 await window.MIYA_GEO; // geometriya (loader.ts) kelguncha kutadi
 /* ───────── 1. SOZLAMALAR: boshqa loyihaga moslash uchun shu yerni o'zgartiring ───────── */
