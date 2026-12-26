@@ -45,7 +45,7 @@ public class Main extends Activity{
   public void onCreate(Bundle b){super.onCreate(b);am=getSystemService(AudioManager.class);
     t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).setAudioFormat(new AudioFormat.Builder().setSampleRate(8000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(16000).build();
     t.write(new short[8000],0,8000);t.setLoopPoints(0,8000,-1);
-    fr=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener(c->{if(c==AudioManager.AUDIOFOCUS_GAIN){if(on)st(true);}else if(c==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)st(false);else{on=false;st(false);}}).build();
+    fr=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener(new AudioManager.OnAudioFocusChangeListener(){public void onAudioFocusChange(int c){if(c==AudioManager.AUDIOFOCUS_GAIN){if(on)st(true);}else if(c==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)st(false);else{on=false;st(false);}}}).build();
     s=new MediaSession(this,"tube");s.setCallback(new MediaSession.Callback(){
       public void onPlay(){go();}public void onPause(){on=false;st(false);}public void onSkipToNext(){n++;md();go();}public void onSkipToPrevious(){n--;md();go();}});
     s.setActive(true);in(getIntent());}

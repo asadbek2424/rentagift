@@ -62,6 +62,8 @@ const PC_WORD = /(kompyut|kampyut|kompyt|komp\b|noutbuk|notebook|laptop|\bpc\b|�
 /** "kompyuterimda och", "noutbukda ochib ber", "uydagida och" (kompyuter nomi bilan) … */
 const wantsOpenOnPc = (t: string) => (PC_WORD.test(t) || Boolean(deviceFromText(t))) && /(\boch|ochib|ochgin|ochin|open|откр|ko'rsat|tushir)/i.test(t);
 /** Egasi ishni o'z kompyuterida (Chrome/ilova) ko'rmoqchi: "chrome'ga kirib qidir", "kompyuterimda …", "noutbukda …" */
+/** Telefondan aytilganda «telegramda yoz», «ovozni balandlat» — telefonning ishi; kompyuter faqat aniq aytilsa */
+const pcFromPhone = (t: string) => PC_WORD.test(t) || Boolean(deviceFromText(t));
 const wantsPcWork = (t: string) => PC_WORD.test(t) || /(chrome|xrom|хром|\bedge\b|telegramga kir|telegram desktop|telegramdan yoz|telegramda .{0,40}(yoz|yubor)|(faylni|papka|hujjatni|rasmni).{0,30}(ko.?chir|nusxa|o.?chir|nomini|yarat|sozla)|qulfla|ekranni yop|(kompyuter|kampyuter|noutbuk|komp).{0,15}(o.?chir|qayta yoq|uxlat|uyqu|restart)|(dastur|ilova|program).{0,20}(o.?rnat|o.?chir|yop)|winget|nima ishlayapti|qotib qol|hammasini tuzat|muammo.{0,15}bartaraf|admin rejim|(fayl|hujjat|rasm).{0,20}(top|qidir)|ekranga yoz|ovozni (balan|pasa)|(chrome|edge|yandex).{0,20}parol|(kompyuter|kampyuter|noutbuk|компьютер|ноутбук|\bpc\b).{0,40}(tahlil|analiz|tekshir|diagnost|muammo|sekin|qotyap|тормоз|провер|анализ)|(tahlil|analiz|tekshir|diagnost).{0,30}(kompyuter|kampyuter|noutbuk|\bpc\b))/i.test(t) || Boolean(deviceFromText(t));
 /** "wordni ochib … yoz", "wpsda yozib ber" — Word/WPS'ni kompyuterda ochib, ko'z oldida yozish */
 const wantsWordOnPc = (t: string) => /(\bword|ворд|\bwps|\bvord)/i.test(t) && /(yoz|och|написа|напиш|откр)/i.test(t);
@@ -357,7 +359,7 @@ export function createCore(bot: Bot, workspace: string) {
     // TEZ YO'LAK: oddiy savolga darhol javob (faqat birinchi urinishda, Word/kompyuter ishi bo'lmasa). To'liq rejimda model o'zi hal qiladi
     if (!full && !retried && isFastLookup(prompt) && !wantsPcWork(prompt) && !wantsWordOnPc(prompt)) return runFast(prompt, sink, abort);
     // TELEFON TEZ YO'LAGI: telefondan kelgan qisqa telefon buyrug'i
-    if (!retried && sink.lane === "phone" && isPhoneCommand(prompt) && !wantsPcWork(prompt)) return runFast(prompt, sink, abort, "phone");
+    if (!retried && sink.lane === "phone" && isPhoneCommand(prompt) && !pcFromPhone(prompt)) return runFast(prompt, sink, abort, "phone");
     const subByToolUse = new Map<string, AgentId>(); // Agent tool_use id → subagent
     const announced = new Set<string>();
     const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
@@ -798,7 +800,7 @@ export function createCore(bot: Bot, workspace: string) {
         ? "[ARES tizim eslatmasi: MAJBURIY — egasi Word'ni o'z kompyuterida ochib, yozilayotganini ko'rmoqchi. Matnni o'zing tayyorla (so'ralgan hajmda, paragraflarga bo'lib) " +
           "va bitta chaqiruvda mcp__pc__pc_word_write bilan yoz. Reja tuzma, subagent chaqirma, serverda fayl yasama, bash/python ishlatma. Yozilgach qisqa ayt: qayerga saqlandi.]\n\n"
         : "";
-      await runPass(wordHint + (wantsPcWork(prompt) || wordMode ? pcHint(prompt) + prompt : prompt), 1);
+      await runPass(wordHint + ((sink.lane === "phone" ? pcFromPhone(prompt) : wantsPcWork(prompt)) || wordMode ? pcHint(prompt) + prompt : prompt), 1);
       if (plan && !failedMsg && !abort.signal.aborted) {
         const issues = verify();
         if (issues.length) {
