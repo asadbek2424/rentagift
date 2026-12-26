@@ -461,6 +461,7 @@ class MainActivity : Activity() {
             thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#8090b0")))
             trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(BLUE, Color.parseColor("#2a3550")))
             setOnCheckedChangeListener { _, v -> cb(v) }
+            r.setOnClickListener { toggle() } // yozuvi bosilsa ham o'zgaradi
         })
         c.addView(r)
     }
