@@ -1,9 +1,7 @@
 # Uyg'otish iborasi: sherpa-onnx va openWakeWord'ni o'zbekcha talaffuzda solishtirish (faqat claude/** branch'larda)
 name: Uyg'otish so'zi sinovi
 on:
-  push:
-    branches: ["claude/**"]
-    paths: ["android/test/wake/**", ".github/workflows/wake-test.yml"]
+  workflow_dispatch: {} # faqat qo'lda: natijani branch'ga yozadi
 permissions:
   contents: write
 jobs:
