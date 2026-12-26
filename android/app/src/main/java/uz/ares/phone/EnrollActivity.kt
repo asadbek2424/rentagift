@@ -16,18 +16,16 @@ import kotlin.math.abs
 import kotlin.math.min
 
 /**
- * Ovozni o'rgatish: 24 namuna. Har biridan faqat raqamli belgi olinadi, ovoz yozuvi saqlanmaydi.
+ * Ovozni o'rgatish: 10 marta «Ares», 6 marta «Salom Ares», 6 ta buyruq. Har biridan faqat raqamli belgi olinadi, ovoz yozuvi saqlanmaydi.
  * Turli holat (uzoqdan, sekin, tez, musiqa bilan) — keyin ko'chada ham tanishi uchun.
  */
 class EnrollActivity : Activity() {
-    private class Step(val phrase: String, val how: String)
+    /** say — ekranda ko'rinadigan gap; phrase — ibora modeli (buyruqda null) */
+    private class Step(val phrase: String?, val say: String, val how: String)
 
-    private val steps = List(5) { Step("salom", "Oddiy ovozda ayting") } +
-        List(3) { Step("salom", "Telefonni bir qadam uzoqroq qo'yib ayting") } +
-        List(2) { Step("salom", "Past ovozda ayting") } +
-        List(2) { Step("salom", "Tezroq ayting") } +
-        List(6) { Step("hey", if (it < 4) "Endi boshqa ibora. Oddiy ovozda" else "Uzoqroqdan ayting") } +
-        List(6) { Step("privet", if (it < 4) "Oxirgi ibora. Oddiy ovozda" else "Tezroq ayting") }
+    private val steps = List(10) { Step("ares", "Ares", if (it < 5) "Oddiy ovozda ayting" else if (it < 7) "Telefonni bir qadam uzoqroq qo'yib ayting" else if (it < 9) "Past ovozda ayting" else "Tezroq ayting") } +
+        List(6) { Step("salom", "Salom Ares", if (it < 3) "Oddiy ovozda ayting" else if (it < 5) "Uzoqroqdan ayting" else "Tezroq ayting") } +
+        listOf("Ares, telefonni qulfla", "Ares, musiqa qo'yib ber", "Ares, bugun qanday rejalarim bor", "Ares, Telegramni ochib ber", "Ares, ovozni biroz pasaytir", "Ares, ekran qulfini och").map { Step(null, it, "Endi buyruq bilan, to'xtamay ayting") }
 
     private lateinit var big: TextView
     private lateinit var how: TextView
@@ -85,7 +83,7 @@ class EnrollActivity : Activity() {
 
     private fun intro() {
         big.text = "Ovozingizni o'rgatamiz"
-        how.text = "${steps.size} marta «Salom Ares», «Hey Ares» va «Privet Ares» deysiz, 2 daqiqa. Shundan keyin ARES faqat sizning ovozingizga yonadi.\n\nTinch xonada boshlang."
+        how.text = "Ekranda chiqqan ${steps.size} ta gapni aytasiz, 2 daqiqa. Shundan keyin ARES faqat sizning ovozingizga yonadi va faqat sizning buyrug'ingizni bajaradi.\n\nTinch xonada, yolg'iz o'zingiz ayting."
         info.text = "Ovoz yozuvi saqlanmaydi. Telefonda faqat raqamli belgisi qoladi."
         btn.text = "Boshlash"
         btn.setOnClickListener { begin() }
@@ -118,6 +116,7 @@ class EnrollActivity : Activity() {
             Thread.sleep(500) // tinglagich mikrofonni bo'shatsin
             val id = SpeakerId(this)
             val got = ArrayList<FloatArray>()
+            val cmds = ArrayList<FloatArray>()
             val heard = HashMap<String, ArrayList<List<FloatArray>>>()
             val belgi = HashMap<String, ArrayList<FloatArray>>()
             Personal.clear(this) // moslash umumiy modeldan boshlanadi
@@ -128,18 +127,19 @@ class EnrollActivity : Activity() {
                     pass = false
                     ui { info.text = "${i + 1} / ${steps.size}" }
                     while (!stop && !pass) {
-                        val name = Prefs.ALL.first { it.first == s.phrase }.second
+                        val name = s.say
                         ui { big.text = "«$name»"; how.text = s.how; Fx.mode = Fx.Mode.LISTEN }
                         val a = utter(mic) ?: continue
                         val why0 = when {
-                            a.size < 16000 * 5 / 10 -> "Juda qisqa eshitildi"
-                            a.size > 16000 * 28 / 10 -> "Uzun gap bo'lib ketdi. Faqat «$name» deng"
+                            a.size < if (s.phrase == null) 16000 else 16000 * 28 / 100 -> "Juda qisqa eshitildi"
+                            a.size > if (s.phrase == null) 16000 * 6 else 16000 * 22 / 10 -> "Uzun gap bo'lib ketdi. Faqat «$name» deng"
                             else -> null
                         }
                         if (why0 == null) {
                             // hisob orqa fonda: keyingi iborani kutmasdan aytish mumkin
                             calc.execute {
                                 val e = id.embed(a)
+                                if (s.phrase == null) { if (e != null) cmds += e; return@execute }
                                 val m = marks(a, s.phrase, 0f)
                                 if (e != null) {
                                     got += e
@@ -165,26 +165,28 @@ class EnrollActivity : Activity() {
             ui { big.text = "Hisoblanmoqda…"; how.text = "Ovozingizga moslayapman"; info.text = ""; skip.visibility = android.view.View.INVISIBLE }
             calc.awaitTermination(3, java.util.concurrent.TimeUnit.MINUTES)
             if (stop) return
-            if (got.size < 18) return again("Namunalar yetmadi (${got.size} ta). Tinchroq joyda qayta urinib ko'ring.")
+            if (got.size < 12 || cmds.size < 4) return again("Namunalar yetmadi (${got.size + cmds.size} ta). Tinchroq joyda qayta urinib ko'ring.")
             // boshqalariga o'xshamagan namuna (yo'tal, begona ovoz) chiqariladi
             var l: List<FloatArray> = got
             repeat(2) { val o = Owner(l); l = l.filter { o.score(it) > o.self - 0.2f } }
-            if (l.size < 16) return again("Namunalar bir-biriga o'xshamadi. Yoningizda boshqa odam gapirmasin, qayta urinib ko'ring.")
+            if (l.size < 11) return again("Namunalar bir-biriga o'xshamadi. Yoningizda boshqa odam gapirmasin, qayta urinib ko'ring.")
+            var m: List<FloatArray> = cmds
+            Owner(cmds).let { o -> m = m.filter { o.score(it) > o.self - 0.25f } }
+            if (m.size < 3) return again("Buyruqlar bir-biriga o'xshamadi. Yoningizda boshqa odam gapirmasin, qayta urinib ko'ring.")
             for ((p, x) in belgi) Personal.adapt(this, p, x)
             val known = Prefs.ALL.joinToString(", ") { (p, n) -> "$n ${heard[p]?.count { Personal.knows(this, p, it) } ?: 0}/${heard[p]?.size ?: 0}" }
             android.util.Log.i(AresService.TAG, "o'rgatildi: $known")
-            Owner.save(this, l)
-            Prefs.setOwnerOnly(this, true)
+            Owner.save(this, l, m)
             Prefs.resetStats(this)
             ui {
                 big.text = "Tayyor!"
-                how.text = "Endi ARES faqat sizning ovozingizga yonadi. «Salom Ares» deb ko'ring."
-                info.text = "${l.size} ta namuna o'rganildi. Tanildi: $known"
+                how.text = "Endi ARES faqat sizning ovozingizga yonadi. «Ares» deb ko'ring."
+                info.text = "${l.size + m.size} ta namuna o'rganildi. Tanildi: $known"
                 skip.visibility = android.view.View.INVISIBLE
                 btn.text = "Yopish"
                 btn.setOnClickListener { finish() }
             }
-            runOnUiThread { WakeService.sync(this); WakeService.resume(); WakeService.instance?.reloadAudio() }
+            runOnUiThread { WakeService.enrolling = false; WakeService.sync(this); WakeService.resume(); WakeService.instance?.reloadAudio() }
         } catch (e: Exception) {
             if (!stop) again("Xato: ${e.message}")
         }

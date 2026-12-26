@@ -1,5 +1,5 @@
 /**
- * «Salom Ares» sozlamalari botdan: /uygotish. Telefonga yuboriladi, holat esa telefonning o'zidan keladi (taxmin emas).
+ * «Ares» sozlamalari botdan: /uygotish. Telefonga yuboriladi, holat esa telefonning o'zidan keladi (taxmin emas).
  * Ovozni tanish telefon ichida — serverga uyg'ongandan keyingi buyruqgina keladi.
  */
 import { InlineKeyboard, type Bot } from "grammy";
@@ -9,7 +9,7 @@ import { audit } from "../security/audit.js";
 import { listVoices, setVoice, synthesize, ttsEnabled, voiceId } from "../jarvis/voice.js";
 import { InputFile } from "grammy";
 
-export const PHRASES: Record<string, string> = { salom: "Salom Ares", hey: "Hey Ares", privet: "Privet Ares" };
+export const PHRASES: Record<string, string> = { ares: "Ares", salom: "Salom Ares" };
 const SENS = ["juda qattiq", "qattiq", "o'rtacha", "yumshoq", "juda yumshoq"];
 export type WakeSet = { rev: number; phrases?: string[]; sens?: number; on?: boolean; locked?: boolean; glow?: boolean; owner?: boolean };
 export type WakeState = { phrases: string[]; sens: number; on: boolean; locked: boolean; glow: boolean; owner?: boolean; enrolled: boolean; assistant: boolean; running: boolean; finger: boolean };
@@ -31,15 +31,14 @@ export async function changeWake(p: Omit<WakeSet, "rev">, via: string) {
   return { set: v, sent: link.send({ type: "wake_set", ...v }) };
 }
 
-/** Egasining gapidagi iboralar: «salom ares, hey ares va provet ares» → kalitlar; tanilmagani alohida */
+/** Egasining gapidagi iboralar: «ares, salom ares» → kalitlar; tanilmagani alohida */
 export function parsePhrases(t: string) {
   const ids = new Set<string>(), bad: string[] = [];
   for (const raw of t.toLowerCase().replace(/[«»"“”.!?]/g, " ").split(/,|;|\n|\bva\b|\bi\b|(?<=ar[ei]s)\s+/)) {
     const x = raw.replace(/\s+/g, " ").trim();
     if (!x) continue;
     if (/^(salom|salam|salyam|assalom)\w* ar[ei]s$/.test(x)) ids.add("salom");
-    else if (/^(h?ey|xey|hay) ar[ei]s$/.test(x)) ids.add("hey");
-    else if (/^pr[ioy]vy?[ei]t ar[ei]s$/.test(x)) ids.add("privet");
+    else if (/^ar[ei]s$/.test(x)) ids.add("ares");
     else bad.push(x.slice(0, 40));
   }
   return { ids: [...ids], bad };
@@ -57,14 +56,13 @@ async function view() {
   const kb = new InlineKeyboard();
   for (const [k, n] of Object.entries(PHRASES)) kb.text(`${c.phrases.includes(k) ? "✅" : "▫️"} ${n}`, `wk:p:${k}`).row();
   kb.text("➖ Qattiqroq", "wk:s:-1").text("➕ Yumshoqroq", "wk:s:1").row();
-  if (c.w?.enrolled) kb.text(`${c.w.owner ? "✅" : "▫️"} Faqat mening ovozim`, "wk:owner").row();
   kb.text(`${c.locked ? "✅" : "▫️"} Qulfda ham`, "wk:locked").text(`${c.glow ? "✅" : "▫️"} Ekran nuri`, "wk:glow").row();
   kb.text(c.on ? "⏸ Tinglashni to'xtatish" : "▶️ Tinglashni yoqish", "wk:on").text("🔊 Ovozi", "wk:v");
   const l = !c.w
     ? ["⚪ Telefon hozir ulanmagan. O'zgartirsangiz, ulanganda qo'llanadi."]
     : [
         `📱 ${c.name}: ${c.w.running ? "tinglayapti" : !c.on ? "to'xtatilgan" : "hozir tinglamayapti"}`,
-        c.w.owner ? "Faqat sizning ovozingizga yonadi." : "Kim aytsa ham yonadi.",
+        c.w.enrolled ? "Faqat sizning ovozingizga yonadi." : "Ovozingiz hali o'rgatilmagan, shuning uchun ovozga yonmaydi. Ilovada «Ovozimni o'rgatish»ni bosing.",
         ...(!c.w.assistant ? ["Ilova → Ruxsatlar → «Asosiy yordamchi» ni yoqing: shunda telefon qayta yonganda ham tinglaydi."] : []),
         ...(!c.w.finger ? ["Telefonda barmoq izi yoki PIN yo'q: xavfli amallar bajarilmaydi."] : []),
       ];
@@ -78,13 +76,13 @@ export function registerWake(bot: Bot, ownerId: number) {
     const t = String(ctx.match ?? "").trim();
     if (t) {
       const { ids, bad } = parsePhrases(t);
-      if (bad.length || !ids.length) return void ctx.reply(`Hozircha uchta iborani taniydi: ${Object.values(PHRASES).join(", ")}.${bad.length ? `\nTanilmadi: ${bad.join(", ")}` : ""}`);
+      if (bad.length || !ids.length) return void ctx.reply(`Faqat shularga yonadi: ${Object.values(PHRASES).join(", ")}.${bad.length ? `\nTanilmadi: ${bad.join(", ")}` : ""}`);
       await changeWake({ phrases: ids }, "bot");
     }
     const v = await view();
     await ctx.reply(v.text, { reply_markup: v.kb });
   });
-  bot.callbackQuery(/^wk:(p|s|locked|glow|on|owner|v)(?::(.+))?$/, async (ctx) => {
+  bot.callbackQuery(/^wk:(p|s|locked|glow|on|v)(?::(.+))?$/, async (ctx) => {
     if (ctx.from.id !== ownerId) return ctx.answerCallbackQuery();
     const [, k, a] = ctx.match!;
     if (k === "v") {
@@ -104,7 +102,7 @@ export function registerWake(bot: Bot, ownerId: number) {
       const s = Math.max(0, Math.min(4, c.sens + Number(a)));
       if (s === c.sens) return ctx.answerCallbackQuery("Bu eng chekkasi");
       await changeWake({ sens: s }, "bot");
-    } else await changeWake({ [k]: k === "owner" ? !c.w?.owner : !c[k as "locked" | "glow" | "on"] }, "bot");
+    } else await changeWake({ [k]: !c[k as "locked" | "glow" | "on"] }, "bot");
     await ctx.answerCallbackQuery(link.states().length ? "O'zgardi" : "Saqlandi, telefon ulanganda qo'llanadi");
     await new Promise((r) => setTimeout(r, 1600)); // telefon haqiqiy holatini qaytarsin
     const v = await view();

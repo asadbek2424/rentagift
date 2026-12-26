@@ -10,7 +10,7 @@ def say(who,t,ls=None,vol=.35):
     sr=V[who].config.sample_rate;g=gcd(sr,SR);a=resample_poly(a,SR//g,sr//g);i=np.where(np.abs(a)>300)[0];a=a[max(0,i[0]-400):i[-1]+800];return a/np.abs(a).max()*vol*32767
 # Ilova oqimini sinash uchun ibora modelga aniq eshitiladigan bo'lsin (qanchalik tanishi alohida o'lchanadi: wake/umumiy_sinov.py)
 import onnxruntime as ort,os
-W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/assets/wake/');MD={n:ort.InferenceSession(W+n+'.onnx') for n in('melspectrogram','embedding_model','salom_ares','hey_ares','privet_ares','salom_ares2','hey_ares2','privet_ares2')}
+W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/assets/wake/');MD={n:ort.InferenceSession(W+n+'.onnx') for n in('melspectrogram','embedding_model','salom_ares','ares_ares','salom_ares2','ares_ares2')}
 def prob(a,k):
     x=np.concatenate([np.zeros(32000),a,np.zeros(6400)])+H.standard_normal(38400+len(a))*22;x=x.astype(np.float32)[None];m=MD['melspectrogram'];M=m.run(None,{m.get_inputs()[0].name:x})[0].squeeze()/10+2
     e=MD['embedding_model'];E=np.stack([e.run(None,{e.get_inputs()[0].name:M[i:i+76][None,...,None].astype(np.float32)})[0].ravel() for i in range(0,len(M)-75,8)]);w=np.fromfile(W+k+'_w.bin',np.float32);h=MD[k+'_ares'];w2=np.fromfile(W+k+'_w2.bin',np.float32);h2=MD[k+'_ares2'];f=lambda h,w,x:h.run(None,{'x':x})[0][0,1:]@w[:64]+w[64]
@@ -24,18 +24,17 @@ def sure(who,t,k):
     print(who,t,'p=%.2f'%best[0],n+1,'urinish');return best[1]
 sil=lambda s:np.zeros(int(s*SR),np.float32)
 def save(n,*p):x=np.concatenate(p);x=x+H.standard_normal(len(x))*22;np.clip(x,-32767,32767).astype('<i2').tofile(f'{T}/{n}.pcm');print(n,round(len(x)/SR,1),'s')
-P=['салом арес']*12+['эй арес']*6+['привет арес']*6
-save('orgat',sil(2.5),*sum(([say('irina',t,vol=.35 if i%12<5 else .18),sil(2.6)] for i,t in enumerate(P+['привет арес']*3)),[]))
+CM=['арес, телефонни кулфла','арес, музика куйиб бер','арес, бугун кандай режаларим бор','арес, телеграмни очиб бер','арес, овозни бироз пасайтир','арес, экран кулфини оч']
+P=['арес']*10+['салом арес']*6+CM
+save('orgat',sil(2.5),*sum(([say('irina',t,vol=.35 if i%10<5 else .2),sil(2.7)] for i,t in enumerate(P+CM[:3])),[]))
 C='сколько будет два плюс два'
-save('salom',sil(1.5),sure('irina','салом арес','salom'),sil(2.2),say('irina',C),sil(8))
-save('hey',sil(1.5),sure('irina','эй арес','hey'),sil(2.2),say('irina',C),sil(8))
-save('privet',sil(1.5),sure('irina','привет арес','privet'),sil(2.2),say('irina',C),sil(8))
-save('birga',sil(1.5),sure('irina','салом арес','salom'),sil(.35),say('irina',C),sil(8))
-save('begona',sil(1.5),*sum(([say(w,t),sil(1.6)] for w,t in(('dmitri','салом арес'),('dfki','salom ares'),('dmitri','эй арес'),('dfki','hey ares'),('dmitri','привет арес'),('dmitri','салом, арес'))),[]),sil(2))
-save('oxshash',sil(1.5),*sum(([say('irina',t),sil(1.6)] for t in('арес','салом','салом азиз','арес','скажи адрес','привет андрей','это интересно','как дела сегодня','салом ака')),[]),sil(2))
-save('jim',sil(1.5),sure('irina','салом арес','salom'),sil(12))
-save('b1',sil(1.5),sure('dmitri','салом арес','salom'),sil(2.2),say('dmitri',C),sil(8))
-save('b2',sil(1.5),sure('dfki','hey ares','hey'),sil(2.2),say('dmitri',C),sil(8))
+for n,t in(('ares','арес'),('salom','салом арес')):save(n,sil(1.5),sure('irina',t,n),sil(2.2),say('irina',C),sil(8))
+save('birga',sil(1.5),sure('irina','арес','ares'),sil(.35),say('irina',C),sil(8))
+save('almashdi',sil(1.5),sure('irina','арес','ares'),sil(2.2),say('dmitri',C),sil(8)) # egasi uyg'otdi, buyruqni boshqa odam aytdi
+save('almashdi2',sil(1.5),sure('irina','салом арес','salom'),sil(.35),say('dfki','telefonu kapat hemen simdi'),sil(8))
+save('begona',sil(1.5),*sum(([sure(w,t,k),sil(1.6)] for w,t,k in(('dmitri','арес','ares'),('dfki','ares','ares'),('dmitri','салом арес','salom'),('dfki','salom ares','salom'),('dmitri','арес','ares'),('dfki','ares','ares'))),[]),sil(3))
+save('oxshash',sil(1.5),*sum(([say('irina',t),sil(1.6)] for t in('адрес','салом','салом азиз','арест','скажи адрес','привет андрей','это интересно','как дела сегодня','вчера арес приходил к нам домой')),[]),sil(3))
+save('jim',sil(1.5),sure('irina','арес','ares'),sil(12))
 save('gap',sil(.6),say('irina',C),sil(10))
 k=np.zeros(20*SR,np.float32) # taqillash, chertish, ohang
 for t in np.arange(1.5,9,.55):n=int(.09*SR);i=int(t*SR);k[i:i+n]+=H.standard_normal(n)*np.exp(-np.arange(n)/300)*14000

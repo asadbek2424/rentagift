@@ -44,8 +44,8 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
       }),
       tool(
         "phone_wake",
-        "«Salom Ares» uyg'otish sozlamasi: qaysi iboralarga yonishi, sezgirlik, qulfda tinglash, ekran nuri, yoqish/to'xtatish. Egasi «hey ares desam ham yonsin», «tinglashni to'xtat», «o'zi yonib ketyapti» desa shu.",
-        { phrases: z.string().max(200).optional().describe("Qoladigan iboralarning TO'LIQ ro'yxati, vergul bilan: salom ares, hey ares, privet ares"), sens: z.number().int().min(0).max(4).optional().describe("0 — juda qattiq, 2 — o'rtacha, 4 — juda yumshoq"), on: z.boolean().optional(), locked: z.boolean().optional(), glow: z.boolean().optional() },
+        "«Ares» uyg'otish sozlamasi (faqat egasining ovoziga yonadi): qaysi iboralarga yonishi, sezgirlik, qulfda tinglash, ekran nuri, yoqish/to'xtatish. Egasi «tinglashni to'xtat», «o'zi yonib ketyapti» desa shu.",
+        { phrases: z.string().max(200).optional().describe("Qoladigan iboralarning TO'LIQ ro'yxati, vergul bilan: ares, salom ares"), sens: z.number().int().min(0).max(4).optional().describe("0 — juda qattiq, 2 — o'rtacha, 4 — juda yumshoq"), on: z.boolean().optional(), locked: z.boolean().optional(), glow: z.boolean().optional() },
         async ({ phrases, ...o }) => {
           const p = phrases ? parsePhrases(phrases) : null;
           if (p && (p.bad.length || !p.ids.length)) return fail(`Telefon faqat shularni taniydi: ${Object.values(PHRASES).join(", ")}. Tanilmadi: ${p.bad.join(", ") || phrases}`);
@@ -170,11 +170,11 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
       }),
       tool(
         "phone_files",
-        "Telefondagi papka ichi: dir — «downloads», «dcim» (kamera), «pictures», «documents», «music», «movies» yoki to'liq yo'l (/storage/emulated/0/...). recent=true — eng yangi rasm/videolar.",
-        { dir: z.string().max(300).optional(), recent: z.boolean().optional() },
+        "Telefondagi fayllar. query — butun ichki xotiradan nomi bo'yicha qidirish. Yoki papka ichi: dir — «downloads», «dcim» (kamera), «pictures», «documents», «music», «movies» yoki to'liq yo'l (/storage/emulated/0/...). recent=true — eng yangi rasm/videolar.",
+        { query: z.string().max(100).optional(), dir: z.string().max(300).optional(), recent: z.boolean().optional() },
         async (a) => {
           try {
-            return ok(await phoneCommand("files", { dir: a.dir ?? "downloads", recent: Boolean(a.recent) }, 20_000));
+            return ok(await phoneCommand("files", { dir: a.dir ?? "downloads", recent: Boolean(a.recent), ...(a.query ? { query: a.query } : {}) }, 20_000));
           } catch (e) {
             return fail(e);
           }
@@ -336,10 +336,47 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
           return fail(e);
         }
       }),
+      tool("phone_lock", "Telefonni darhol qulflash (ekran o'chadi).", {}, async () => {
+        try {
+          return ok(await phoneCommand("lock", {}, 10_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool("phone_power", "Telefonni o'chirish (off) yoki qayta yoqish (restart). FAQAT egasi shu gapida aniq so'ragan bo'lsa.", { action: z.enum(["off", "restart"]) }, async ({ action }) => {
+        try {
+          return ok(await phoneCommand("power", { action }, 15_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
+      tool(
+        "phone_toggle",
+        "Telefonda yoqish/o'chirish: wifi, bluetooth, airplane (samolyot rejimi), data (mobil internet), location, dnd (bezovta qilmang), saver (quvvat tejash), hotspot, dark (qorong'i rejim), nfc. O'zi bosadi va natijasini tekshiradi.",
+        { what: z.enum(["wifi", "bluetooth", "airplane", "data", "location", "dnd", "saver", "hotspot", "dark", "nfc"]), on: z.boolean() },
+        async (a) => {
+          try {
+            return ok(await phoneCommand("toggle", a, 40_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_tune",
+        "Oynasiz o'zgaradigan sozlamalar: rotate (ekran aylanishi), timeout (ekran necha soniyada o'chishi), font (yozuv kattaligi, 1 — odatdagi).",
+        { rotate: z.boolean().optional(), timeout: z.number().int().min(15).max(1800).optional(), font: z.number().min(0.85).max(1.6).optional() },
+        async (a) => {
+          try {
+            return ok(await phoneCommand("tune", a, 10_000));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
       tool(
         "phone_settings",
-        "Telefon sozlama oynasini ochish: wifi, internet, bluetooth, volume, location, display, sound, battery, airplane, dnd, nfc, hotspot, apps. " +
-          "Android Wi-Fi/Bluetooth/samolyot rejimini ilovaga o'zi yoqishga ruxsat bermaydi — oyna ochiladi, tugmani egasi bosadi (shuni ayt).",
+        "Telefon sozlama oynasini ochish. Boshqa har qanday sozlama uchun: oynani och, phone_screen bilan ko'r, phone_tap/phone_scroll bilan o'zing o'zgartir va natijasini qayta ko'rib tekshir. Yoqish/o'chirishning o'zi uchun phone_toggle tezroq.",
         { panel: z.enum(["wifi", "internet", "bluetooth", "volume", "location", "display", "sound", "battery", "airplane", "dnd", "nfc", "hotspot", "apps", "main"]) },
         async ({ panel }) => {
           try {

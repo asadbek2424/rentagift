@@ -48,7 +48,7 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
     private val heads = phrases.map { Models.get(c, "${it}_ares") }
     private val weights = phrases.map { Personal.weights(c, it) }
     /** Mustaqil o'rgatilgan ikkinchi model: ikkalasining o'rtachasi olinadi, o'xshash gaplarga yonish ikki barobar kamayadi (o'lchov: android/test/wake/juft.py) */
-    private val twins = phrases.map { if (Prefs.ownerOnly(c)) null else Models.get(c, "${it}_ares2") to Personal.second(c, it) }
+    private val twins = phrases.map { if (Personal.fitted(c, it)) null else Models.get(c, "${it}_ares2") to Personal.second(c, it) }
     private val raw = FloatArray(STEP + 480)
     private val mels = FloatArray(76 * 32)
     private val feats = FloatArray(16 * 96)
@@ -207,8 +207,11 @@ class SpeakerId(c: Context) {
 }
 
 /** O'rgatilgan ovoz: faqat raqamli belgilar saqlanadi (ovoz yozuvi emas). Faqat shu telefonda. */
-class Owner(val list: List<FloatArray>) {
-    private val center: FloatArray = SpeakerId.norm(FloatArray(list[0].size) { i -> list.sumOf { it[i].toDouble() }.toFloat() })
+class Owner(val list: List<FloatArray>, private val cmds: List<FloatArray> = emptyList()) {
+    private fun mean(l: List<FloatArray>) = SpeakerId.norm(FloatArray(l[0].size) { i -> l.sumOf { it[i].toDouble() }.toFloat() })
+    private val center: FloatArray = mean(list)
+    /** Uzunroq gap (buyruq) uchun: qisqa so'z va buyruq namunalari teng ulushda */
+    private val wide: FloatArray = if (cmds.isEmpty()) center else mean(listOf(center, mean(cmds)))
     /** O'z namunalarining o'zaro o'xshashligi (har biri qolganlarining markazi bilan) */
     val self: Float = list.indices.map { k ->
         val c = SpeakerId.norm(FloatArray(center.size) { i -> list.indices.filter { it != k }.sumOf { list[it][i].toDouble() }.toFloat() })
@@ -219,6 +222,7 @@ class Owner(val list: List<FloatArray>) {
     fun score(e: FloatArray): Float = SpeakerId.cos(center, e)
 
     @Volatile private var mine: Pair<Float, Float>? = null
+    @Volatile private var mineWide: Pair<Float, Float>? = null
 
     /**
      * Begonalarga nisbatan o'xshashlik: bu ovoz egasiga 339 xil odamga qaraganda qanchalik yaqin.
@@ -229,6 +233,15 @@ class Owner(val list: List<FloatArray>) {
         val m = mine ?: top(co, center).also { mine = it }
         val t = top(co, e)
         val s = score(e)
+        return ((s - m.first) / m.second + (s - t.first) / t.second) / 2
+    }
+
+    /** Buyruq (1,5–6 s) uchun xuddi shu hisob */
+    fun rankLong(c: Context, e: FloatArray): Float {
+        val co = cohort(c)
+        val m = mineWide ?: top(co, wide).also { mineWide = it }
+        val t = top(co, e)
+        val s = SpeakerId.cos(wide, e)
         return ((s - m.first) / m.second + (s - t.first) / t.second) / 2
     }
 
@@ -243,30 +256,35 @@ class Owner(val list: List<FloatArray>) {
 
     companion object {
         private var co: FloatArray? = null
+        /** Sezgirlik 0..4: chegaralar (o'lchov: android/test/wake/yolgiz.py) */
+        val SHORT = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)
+        val LONG = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)
 
         @Synchronized
         private fun cohort(c: Context): FloatArray = co ?: java.nio.ByteBuffer.wrap(c.assets.open("wake/speaker_cohort.bin").use { it.readBytes() })
             .order(java.nio.ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { b -> FloatArray(b.remaining()).also { b.get(it) } }.also { co = it }
 
-        private fun file(c: Context) = java.io.File(c.filesDir, "ovozim.bin")
+        private fun file(c: Context) = java.io.File(c.filesDir, "ovozim2.bin") // 2: «Ares» va buyruq namunalari bilan
         @Volatile private var cached: Owner? = null
         fun ready(c: Context) = file(c).exists()
 
         fun load(c: Context): Owner? = cached ?: try {
             java.io.DataInputStream(file(c).inputStream().buffered()).use { s ->
-                val n = s.readInt(); val d = s.readInt()
-                Owner(List(n) { FloatArray(d) { s.readFloat() } }).also { cached = it }
+                val n = s.readInt(); val m = s.readInt(); val d = s.readInt()
+                fun rows(k: Int) = List(k) { FloatArray(d) { s.readFloat() } }
+                Owner(rows(n), rows(m)).also { cached = it }
             }
         } catch (_: Exception) {
             null
         }
 
-        fun save(c: Context, l: List<FloatArray>) {
+        fun save(c: Context, l: List<FloatArray>, m: List<FloatArray>) {
             java.io.DataOutputStream(file(c).outputStream().buffered()).use { s ->
-                s.writeInt(l.size); s.writeInt(l[0].size)
-                for (e in l) for (v in e) s.writeFloat(v)
+                s.writeInt(l.size); s.writeInt(m.size); s.writeInt(l[0].size)
+                for (e in l + m) for (v in e) s.writeFloat(v)
             }
-            cached = Owner(l)
+            java.io.File(c.filesDir, "ovozim.bin").delete()
+            cached = Owner(l, m)
         }
 
         fun clear(c: Context) { file(c).delete(); Personal.clear(c); cached = null }
@@ -282,9 +300,11 @@ object Personal {
     private fun asset(c: Context, n: String) = floats(c.assets.open("wake/$n").use { it.readBytes() })
     private fun file(c: Context, p: String) = java.io.File(c.filesDir, "ibora_$p.bin")
 
-    /** Moslash faqat «Faqat mening ovozimga» rejimida; hamma uchun umumiy model */
+    /** Egasining talaffuziga moslanganmi */
+    fun fitted(c: Context, p: String) = file(c, p).length() == 65L * 4
+
     fun weights(c: Context, p: String): FloatArray = try {
-        if (Prefs.ownerOnly(c) && file(c, p).length() == 65L * 4) floats(file(c, p).readBytes()) else asset(c, "${p}_w.bin")
+        if (fitted(c, p)) floats(file(c, p).readBytes()) else asset(c, "${p}_w.bin")
     } catch (_: Exception) {
         asset(c, "${p}_w.bin")
     }

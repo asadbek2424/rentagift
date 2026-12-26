@@ -34,7 +34,7 @@ fi
 pid=$(adb shell pidof uz.ares.phone || true)
 if [ -z "$pid" ]; then echo "❌ jarayon yo'q"; exit 1; fi
 grep -q "AresService" smoke/services.txt || { echo "❌ AresService ishlamayapti"; exit 1; }
-# «Hey ARES» tinglagichi: alohida mikrofon xizmati ochiq bildirishnoma bilan ishga tushishi kerak
+# «Ares» tinglagichi yoqilgan sozlama bilan
 # emulyatorning virtual audio qurilmasi AEC/NS effektlarida o'chib qoladi — sinovda bu himoya o'chiriladi
 sed 's/name="wake" value="false"/name="wake" value="true"/; s#</map>#<boolean name="echo_guard" value="false" /></map>#' smoke/ares.xml > smoke/ares2.xml
 adb push smoke/ares2.xml /data/local/tmp/ares2.xml
@@ -52,8 +52,8 @@ adb logcat -d > smoke/logcat2.txt
 if grep -E "FATAL EXCEPTION" smoke/logcat2.txt; then
   echo "❌ tinglash yoqilganda quladi"; grep -A30 "FATAL EXCEPTION" smoke/logcat2.txt | head -60; exit 1
 fi
-grep -q "WakeService" smoke/services2.txt || { echo "❌ WakeService ishlamayapti"; exit 1; }
-adb shell dumpsys notification --noredact | grep -E "Hey ARES" | head -3 || true
+# ovoz o'rgatilmagan: mikrofon tinglagichi yoqilmasligi kerak (tinglash server.mjs da o'rgatilgandan keyin sinaladi)
+if grep -q "WakeService" smoke/services2.txt; then echo "❌ ovoz o'rgatilmagan, lekin tinglayapti"; exit 1; fi
 # dizaynni tekshirish uchun kichraytirilgan skrinshotlar (logda base64)
 shot() {
   adb exec-out screencap -p > smoke/$1.png

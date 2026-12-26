@@ -17,7 +17,9 @@ object Recorder {
      * head — uyg'onish iborasidan keyin to'xtamay davom etgan gapning boshi (bo'lsa, gap boshlangan hisoblanadi).
      * strict — gap aniqlanmasa hech narsa qaytarmaydi.
      */
-    fun record(c: Context, mic: Mic, head: ShortArray? = null, waitMs: Int = 5000, maxMs: Int = 25_000): ByteArray? {
+    fun record(c: Context, mic: Mic, head: ShortArray? = null, waitMs: Int = 5000, maxMs: Int = 25_000, wake: ShortArray? = null): Heard? {
+        val take = Take(c, wake)
+        var asked = false
         val gate = SpeechGate(c)
         val out = ArrayList<ShortArray>()
         var spoke = 0
@@ -42,17 +44,27 @@ object Recorder {
             if (p > 0.5f || (p > 0.35f && silent == 0 && spoke > 0)) {
                 spoke += 32
                 silent = 0
+                if (asked) { asked = false; take.more() }
                 if (first < 0) first = out.size
             } else silent += 32
+            // gap to'xtashi bilan ovoz egasi tekshiriladi va yuboriladi; davom etsa bekor bo'ladi
+            if (!asked && spoke >= 320 && silent >= 224) {
+                asked = true
+                val part = out.subList(maxOf(0, first - 12), out.size).toList()
+                take.pause(join(part)) { wav(part) }
+            }
             // qisqa gapdan keyin biroz ko'proq kutamiz: odam davomini o'ylayotgan bo'lishi mumkin
-            if (spoke >= 160 && silent >= if (spoke < 900) 950 else 700) break
+            if (spoke >= 160 && silent >= if (spoke < 700) 720 else 560) break
             if (spoke < 160 && total > waitMs) break
         }
         Fx.level = 0f
         if (spoke < 160) return null
         val from = maxOf(0, first - 12)
-        return wav(out.subList(from, out.size))
+        val l = out.subList(from, out.size)
+        return take.done(join(l), wav(l))
     }
+
+    private fun join(l: List<ShortArray>): ShortArray { val a = ShortArray(l.size * F); l.forEachIndexed { i, x -> System.arraycopy(x, 0, a, i * F, F) }; return a }
 
     private fun wav(l: List<ShortArray>): ByteArray {
         var peak = 1

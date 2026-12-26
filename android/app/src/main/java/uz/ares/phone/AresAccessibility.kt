@@ -204,6 +204,148 @@ class AresAccessibility : AccessibilityService() {
         return true
     }
 
+    // ------------------------------------------------------------ qulflash, o'chirish, tezkor tugmalar
+    fun lockNow(): JSONObject {
+        if (Build.VERSION.SDK_INT < 28) throw UnsupportedOperationException("Qulflash Android 9 dan ishlaydi")
+        if (!performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)) throw IllegalStateException("Telefon qulflanmadi")
+        return JSONObject().put("locked", true)
+    }
+
+    private fun systemui() = windows.mapNotNull { it.root }.filter { it.packageName?.toString()?.let { p -> p.contains("systemui") || p == "android" || p.contains("miui") } == true }
+
+    private fun find(re: Regex, ms: Long): AccessibilityNodeInfo? {
+        val end = android.os.SystemClock.elapsedRealtime() + ms
+        do {
+            Halt.check()
+            var hit: AccessibilityNodeInfo? = null
+            for (r in systemui()) each(r, { n -> if (hit == null && n.isVisibleToUser && listOfNotNull(n.text, n.contentDescription).any { re.containsMatchIn(it.toString().trim().lowercase()) }) hit = n })
+            if (hit != null) return hit
+            Thread.sleep(120)
+        } while (android.os.SystemClock.elapsedRealtime() < end)
+        return null
+    }
+
+    /**
+     * Android ilovaga telefonni o'zi o'chirishga ruxsat bermaydi: tizimning quvvat oynasi ochiladi va kerakli tugma bosiladi.
+     * Ba'zi telefonlarda (Xiaomi) tugma o'rniga surgich bor: bosish yordam bermasa, pastga (o'chirish) yoki tepaga (qayta yoqish) suriladi.
+     */
+    fun power(action: String): JSONObject {
+        val off = action != "restart"
+        if (!performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)) throw IllegalStateException("Quvvat oynasi ochilmadi")
+        val re = if (off) OFF else REBOOT
+        var n = find(re, 3_000)
+        if (n == null) {
+            val x = find(if (off) REBOOT else OFF, 200)
+            if (x == null) { drag(null, off); if (find(ANY, 700) != null) throw IllegalStateException("Quvvat oynasida tugma topilmadi, o'zingiz bosing") }
+        }
+        var tries = 0
+        while (n != null && tries++ < 3) { // ayrimlari ikkinchi marta tasdiqlashni so'raydi
+            val b = clickableOf(n)
+            if (tries == 1 && b != null) b.performAction(AccessibilityNodeInfo.ACTION_CLICK) else if (tries == 2) { if (!gestureTap(n, false)) drag(n, off) } else drag(n, off)
+            Thread.sleep(900)
+            n = find(re, 300)
+        }
+        return JSONObject().put("power", if (off) "off" else "restart")
+    }
+
+    private fun drag(n: AccessibilityNodeInfo?, down: Boolean) {
+        val dm = resources.displayMetrics
+        val x = dm.widthPixels / 2f
+        val r = Rect()
+        n?.getBoundsInScreen(r)
+        val y0 = dm.heightPixels / 2f
+        val y1 = if (n != null && !r.isEmpty) r.exactCenterY() + (if (down) 60 else -60) else y0 + dm.heightPixels * (if (down) 0.3f else -0.3f)
+        gesture(GestureDescription.StrokeDescription(Path().apply { moveTo(if (r.isEmpty) x else r.exactCenterX(), y0); lineTo(if (r.isEmpty) x else r.exactCenterX(), y1) }, 0, 450))
+    }
+
+    /** Tezkor sozlamalar pardasidagi tugma: hozirgi holati o'qiladi, kerak bo'lsa bosiladi va natija qayta tekshiriladi */
+    fun toggle(what: String, on: Boolean): JSONObject {
+        val re = TILES[what] ?: throw IllegalArgumentException("Noma'lum sozlama: $what")
+        return try {
+            tile(what, re, on)
+        } catch (e: IllegalStateException) {
+            Halt.check()
+            page(what, on) ?: throw e
+        }
+    }
+
+    /** Tugma pardada bo'lmasa: sozlama oynasidagi asosiy kalit */
+    private fun page(what: String, on: Boolean): JSONObject? {
+        val i = when (what) {
+            "wifi" -> if (Build.VERSION.SDK_INT >= 29) android.provider.Settings.Panel.ACTION_WIFI else android.provider.Settings.ACTION_WIFI_SETTINGS
+            "bluetooth" -> android.provider.Settings.ACTION_BLUETOOTH_SETTINGS
+            "location" -> android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS
+            "airplane" -> android.provider.Settings.ACTION_AIRPLANE_MODE_SETTINGS
+            "nfc" -> android.provider.Settings.ACTION_NFC_SETTINGS
+            "saver" -> android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS
+            else -> return null
+        }
+        launch(Intent(i))
+        fun key(): AccessibilityNodeInfo? {
+            var hit: AccessibilityNodeInfo? = null
+            rootInActiveWindow?.takeIf { it.packageName?.toString()?.contains("settings") == true }?.let { r -> each(r, { n -> if (hit == null && n.isCheckable && n.isVisibleToUser && n.className?.contains("Switch") == true) hit = n }) }
+            return hit
+        }
+        fun wait(ms: Long, ok: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+            val end = android.os.SystemClock.elapsedRealtime() + ms
+            while (android.os.SystemClock.elapsedRealtime() < end) { Halt.check(); key()?.let { if (ok(it)) return it }; Thread.sleep(200) }
+            return null
+        }
+        try {
+            val k = wait(4_000) { true } ?: return null
+            if (k.isChecked == on) return JSONObject().put("what", what).put("on", on).put("changed", false)
+            val b = clickableOf(k) ?: k
+            if (!b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) gestureTap(k, false)
+            wait(5_000) { it.isChecked == on } ?: throw IllegalStateException("Bosildi, lekin holati o'zgarmadi")
+            return JSONObject().put("what", what).put("on", on).put("changed", true).put("checked", true)
+        } finally {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+    }
+
+    private fun tile(what: String, re: Regex, on: Boolean): JSONObject {
+        if (!performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)) throw IllegalStateException("Tezkor sozlamalar ochilmadi")
+        try {
+            var t = find(re, 2_500)
+            var page = 0
+            while (t == null && page++ < 3) { side(); t = find(re, 600) }
+            if (t == null) throw IllegalStateException("Bu tugma tezkor sozlamalarda yo'q")
+            val was = state(t)
+            if (was == on) return JSONObject().put("what", what).put("on", on).put("changed", false)
+            val b = clickableOf(t) ?: t
+            if (!b.performAction(AccessibilityNodeInfo.ACTION_CLICK) && !gestureTap(b, false)) throw IllegalStateException("Tugma bosilmadi")
+            var now: Boolean? = null
+            val end = android.os.SystemClock.elapsedRealtime() + 4_000
+            while (android.os.SystemClock.elapsedRealtime() < end) { Thread.sleep(250); now = find(re, 300)?.let { state(it) }; if (now == on) break }
+            if (now != null && now != on) throw IllegalStateException("Bosildi, lekin holati o'zgarmadi")
+            return JSONObject().put("what", what).put("on", on).put("changed", true).put("checked", now != null)
+        } finally {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            Thread.sleep(150)
+            if (systemui().any { r -> var q = false; each(r, { n -> if (re.containsMatchIn((n.contentDescription ?: n.text ?: "").toString().lowercase())) q = true }); q }) performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+    }
+
+    /** Tugma yoqilganmi. null — bilib bo'lmadi */
+    private fun state(n: AccessibilityNodeInfo): Boolean? {
+        var x: AccessibilityNodeInfo? = n
+        repeat(4) {
+            val m = x ?: return null
+            if (m.isCheckable) return m.isChecked
+            val s = listOfNotNull(if (Build.VERSION.SDK_INT >= 30) m.stateDescription else null, m.contentDescription, m.text).joinToString(" ").lowercase()
+            if (Regex("(^|[\\s,.])(off|выкл\\w*|отключен\\w*|o.chiq|o.chirilgan|disabled)([\\s,.]|$)").containsMatchIn(s)) return false
+            if (Regex("(^|[\\s,.])(on|вкл\\w*|включен\\w*|yoqilgan|yoniq|connected|подключен\\w*|ulangan)([\\s,.]|$)").containsMatchIn(s)) return true
+            x = m.parent
+        }
+        return null
+    }
+
+    private fun side() {
+        val dm = resources.displayMetrics
+        gesture(GestureDescription.StrokeDescription(Path().apply { moveTo(dm.widthPixels * 0.85f, dm.heightPixels * 0.35f); lineTo(dm.widthPixels * 0.15f, dm.heightPixels * 0.35f) }, 0, 250))
+        Thread.sleep(500)
+    }
+
     fun type(ref: Int?, text: String): JSONObject {
         val n = if (ref != null) node(ref, null) else open().findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: throw IllegalArgumentException("Fokusdagi maydon yo'q — ref bering")
         if (n.isPassword) throw SecurityException("Parol maydoniga ARES yozmaydi")
@@ -336,6 +478,22 @@ class AresAccessibility : AccessibilityService() {
         @Volatile var gestureAt = 0L
 
         @Volatile var instance: AresAccessibility? = null
+
+        private val OFF = Regex("^(power ?off|shut ?down|turn off|выключ\\w*|выключить питание|отключить питание|o.chirish|ochirish|quvvatni o.chirish|завершение работы)")
+        private val REBOOT = Regex("^(restart|reboot|перезагруз\\w*|перезапус\\w*|qayta (yoqish|yuklash|ishga)|o.chirib yoqish)")
+        private val ANY = Regex("(power|restart|reboot|выключ|перезагруз|o.chirish|qayta yuklash)")
+        private val TILES = mapOf(
+            "wifi" to Regex("^(wi-?fi|wlan)"),
+            "bluetooth" to Regex("^(bluetooth|блютуз)"),
+            "airplane" to Regex("^(airplane|flight|aeroplane|авиа|самол[её]т|в самол[её]те|parvoz|samolyot)"),
+            "data" to Regex("^(mobile data|cellular|мобильн\\w* (данн|интернет|передача)|mobil (internet|ma.lumot|aloqa))"),
+            "location" to Regex("^(location|gps|геолокац|местоположен|геоданн|joylashuv)"),
+            "dnd" to Regex("^(do not disturb|не беспокоить|bezovta)"),
+            "saver" to Regex("^(battery saver|power saving|экономия|энергосбереж|quvvat(ni)? tejash|batareya(ni)? tejash)"),
+            "hotspot" to Regex("^(hotspot|mobile hotspot|точка доступа|ulanish nuqtasi|kirish nuqtasi)"),
+            "dark" to Regex("^(dark (theme|mode)|т[её]мн\\w* (тем|режим)|qorong|tungi (mavzu|rejim))"),
+            "nfc" to Regex("^nfc"),
+        )
 
         private val PAY = Regex("\\bpay|buy|order|transfer|checkout|to'la|tola|sotib|xarid|оплат|купить|заказ|перевест|заплат")
         private val DEL = Regex("delete|remove|erase|uninstall|o'chir|ochir|удал|стереть")

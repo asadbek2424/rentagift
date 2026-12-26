@@ -26,7 +26,7 @@ class TestActivity : Activity() {
     private class Kind(val id: String, val title: String, val note: String, val total: Int)
 
     private val kinds = listOf(
-        Kind("men", "Men: 50 marta", "Signal chiqqanda «Salom Ares» deng", 50),
+        Kind("men", "Men: 50 marta", "Signal chiqqanda «Ares» deng", 50),
         Kind("b1", "Odam 1: 50 marta", "Boshqa odam aytadi", 50),
         Kind("b2", "Odam 2: 50 marta", "Boshqa odam aytadi", 50),
         Kind("b3", "Odam 3: 50 marta", "Boshqa odam aytadi", 50),
@@ -121,7 +121,7 @@ class TestActivity : Activity() {
 
     private fun start(k: Kind) {
         if (!WakeService.want(this) || WakeService.instance == null) {
-            android.widget.Toast.makeText(this, "Avval «Salom Ares» tinglashni yoqing", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(this, "Avval ovozingizni o'rgating va «Ares» tinglashni yoqing", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         run = k
@@ -173,7 +173,7 @@ class TestActivity : Activity() {
 
     private fun show() {
         val k = run ?: return
-        live?.text = if (k.total > 0) "$n / ${k.total}\n\nyondi: $hit" + if (Prefs.ownerOnly(this)) "\nbegona deb rad etildi: $foreign" else ""
+        live?.text = if (k.total > 0) "$n / ${k.total}\n\nyondi: $hit" + "\nbegona deb rad etildi: $foreign"
         else { val s = (SystemClock.elapsedRealtime() - t0) / 1000; "%d:%02d:%02d\n\nyolg'on yondi: %d\nbegona deb rad etildi: %d".format(s / 3600, s / 60 % 60, s % 60, hit, foreign) }
     }
 
