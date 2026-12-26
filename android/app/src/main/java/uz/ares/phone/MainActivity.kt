@@ -63,6 +63,7 @@ class MainActivity : Activity() {
     private var focusInput = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        restored = savedInstanceState != null
         super.onCreate(savedInstanceState)
         current = WeakReference(this)
         window.statusBarColor = BG
@@ -102,7 +103,10 @@ class MainActivity : Activity() {
     private fun handleIntent(i: Intent?) {
         // QR yoki havola: ares://ulash?kod=ARES-…@manzil
         val d = i?.data
-        if (i?.action == Intent.ACTION_VIEW && d?.scheme == "ares" && d.host == "ulash") {
+        // ilova qayta tiklanganda eski havola yana so'ramasin
+        val old = restored || (i?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        restored = false
+        if (!old && i?.action == Intent.ACTION_VIEW && d?.scheme == "ares" && d.host == "ulash") {
             i.data = null // oyna qayta yaralsa, ikkinchi marta so'ralmasin
             val key = (d.getQueryParameter("kod") ?: "").trim()
             main.post { askPair(key) }
@@ -162,6 +166,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ ko'rinish
     private var lastSig = ""
     private var renders = 0
+    private var restored = false
 
     private fun render() {
         renders++

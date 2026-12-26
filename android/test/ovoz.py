@@ -16,7 +16,7 @@ C='сколько будет два плюс два'
 save('salom',sil(1.5),say('irina','салом арес'),sil(2.2),say('irina',C),sil(8))
 save('hey',sil(1.5),say('irina','эй арес'),sil(2.2),say('irina',C),sil(8))
 save('privet',sil(1.5),say('irina','привет арес'),sil(2.2),say('irina',C),sil(8))
-save('birga',sil(1.5),say('irina','салом арес'),sil(.12),say('irina',C),sil(8))
+save('birga',sil(1.5),say('irina','салом арес'),sil(.35),say('irina',C),sil(8))
 save('begona',sil(1.5),*sum(([say(w,t),sil(1.6)] for w,t in(('dmitri','салом арес'),('dfki','salom ares'),('dmitri','эй арес'),('dfki','hey ares'),('dmitri','привет арес'),('dmitri','салом, арес'))),[]),sil(2))
 save('oxshash',sil(1.5),*sum(([say('irina',t),sil(1.6)] for t in('арес','салом','салом азиз','арес','скажи адрес','привет андрей','это интересно','как дела сегодня','салом ака')),[]),sil(2))
 save('jim',sil(1.5),say('irina','салом арес'),sil(12))
