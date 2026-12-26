@@ -111,8 +111,11 @@ export async function start(B) {
   };
   B.onAsk = async (q) => {
     say("Buyruq", q);
-    const { id, paused, scene } = await get("/api/miya/ask", { q, ...(window.AresScenes ? { sahna: window.AresScenes.names ?? true } : {}) });
-    if (scene) return B.close(), { text: scene === "miya" ? "Miya ochildi." : "Ochildi.", ids: [], quiet: true };
+    const { id, paused, scene, text } = await get("/api/miya/ask", { q, ...(window.AresScenes ? { sahna: window.AresScenes.names ?? true } : {}) });
+    if (scene) {
+      if (text) say("Loyiha", text);
+      return B.close(), { text: text ?? (scene === "miya" ? "Miya ochildi." : "Ochildi."), ids: [], quiet: true };
+    }
     if (paused) say("Navbatda", "ARES to‘xtatilgan. Davom ettirish uchun yurakni bosing.");
     last = id;
     return new Promise((ok, no) => {
@@ -221,6 +224,7 @@ export async function start(B) {
     control,
     answer: settle,
     scene_open: (id) => window.AresScenes?.open(id),
+    scene_work: (id) => window.AresScenes?.work?.(id),
     scene_changed: () => window.AresScenes && !often("scene", 700) && setTimeout(() => window.AresScenes.changed(), 750),
     // bot, sayt chati, telefon: javob shu yerda ham oqib chiqadi. Kartani yopsangiz, shu javob qayta ochilmaydi
     live(a) {

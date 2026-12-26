@@ -1,4 +1,4 @@
-import { toHole } from "../life/hole.js";
+import { keepOld, KEEP_TAGS, toHole } from "../life/hole.js";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
@@ -36,14 +36,15 @@ export const memoryServer = createSdkMcpServer({
         category: z.enum(CATEGORIES),
         title: z.string().describe("Qisqa sarlavha, masalan 'GiftRent — deploy'"),
         content: z.string(),
-        tags: z.array(z.string()).optional(),
+        tags: z.array(z.string()).optional().describe("'muhim' — egasi «muhim, eslab qol, o'chirma» desa; 'shaxsiy' — egasining shaxsiy ma'lumoti. Bu ikkisi tozalashda hech qachon olib tashlanmaydi"),
         id: z.string().optional(),
         agent: z.enum(["core", "telegram", "developer", "research", "computer", "business", "secretary", "security", "memory", "planner", "critic", "ops", "social", "data", "browser", "devops", "cs2"]).optional().describe("Yozuvni saqlayotgan agent (o'z id'ing)"),
       },
       async (a) => {
         if (a.id) {
+          await keepOld(a.id, a.content);
           const r = await sql(
-            `UPDATE memory SET category=$2, title=$3, content=$4, tags=COALESCE($5, tags), agent_id=COALESCE($6, agent_id), updated_at=now()
+            `UPDATE memory SET category=$2, title=$3, content=$4, tags=CASE WHEN $5::text[] IS NULL THEN tags ELSE ${KEEP_TAGS("$5")} END, agent_id=COALESCE($6, agent_id), updated_at=now()
              WHERE id=$1 RETURNING id`,
             [a.id, a.category, a.title, a.content, a.tags ?? null, a.agent ?? null]
           );
@@ -121,7 +122,7 @@ export const memoryServer = createSdkMcpServer({
       { id: z.string() },
       async ({ id }) => {
         const r = await sql(toHole("egasi unutishni so'radi"), [id]);
-        if (r.length) void forgetNode(`memory:${id}`);
+        if (r.length) void forgetNode(`memory:${id}`), bus.emit("scenes");
         return text(r.length ? "O'chirildi (30 kun qora tuynukda turadi, qaytarsa bo'ladi)." : "Topilmadi.");
       }
     ),
