@@ -175,6 +175,16 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             return
         }
         setStatus("Aloqa yo'q — qayta ulanmoqda…")
+        // internet uzildi (masalan samolyot rejimi yoqildi): javob kelmaydi, panel osilib qolmasin
+        val rid = curRid
+        if (busy) main.postDelayed({
+            if (!connected && busy && curRid == rid) {
+                busy = false
+                curRid = ""
+                Overlay.reply(this, if (acted) "Bajarildi. Internet uzildi, qaytganda davom etaman." else "Internet uzildi.", acted)
+                MainActivity.refresh()
+            }
+        }, 5000)
         main.postDelayed({ if (!connected) connect() }, retryMs)
         retryMs = (retryMs * 2).coerceAtMost(60_000)
     }

@@ -53,8 +53,11 @@ class Take(private val c: Context, private val wake: ShortArray?) {
             val e = SpeakerId(c).embed(if (all.size > 16000 * 6) all.copyOf(16000 * 6) else all) ?: return false
             val s = o.rankLong(c, e)
             val need = Owner.LONG[Prefs.sens(c)]
-            Log.i(AresService.TAG, "buyruq egasi=%.2f chegara=%.2f (%.1f s, %d ms)".format(s, need, all.size / 16000f, android.os.SystemClock.elapsedRealtime() - t))
-            return s >= need
+            // buyruqning o'zi alohida ham: «Ares»ni egasi aytib, davomini boshqa odam gapirsa, o'tib ketmasin
+            val own = if (wake == null) s else SpeakerId(c).embed(if (cut.size > 16000 * 5) cut.copyOf(16000 * 5) else cut)?.let { o.rankLong(c, it) } ?: return false
+            val low = need - if (cut.size < 16000) 0.9f else 0.4f // qisqa gapda o'lchov noaniqroq
+            Log.i(AresService.TAG, "buyruq egasi=%.2f chegara=%.2f, o'zi=%.2f/%.2f (%.1f s, %d ms)".format(s, need, own, low, all.size / 16000f, android.os.SystemClock.elapsedRealtime() - t))
+            return s >= need && own >= low
         }
     }
 }
