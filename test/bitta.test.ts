@@ -53,3 +53,10 @@ test("parol: egasi xohlaganicha", () => {
   for (const p of ["1234", "salom", "uzun-parol-ham-boladi", "Ab3$x9"]) assert.equal(passwordProblem(p), null, p);
   assert.ok(passwordProblem("abc") && passwordProblem("a b c d"));
 });
+
+test("ovozda aytilgan PIN yashiriladi, oddiy raqamlar qoladi", () => {
+  assert.equal(hidePin("ekran qulfini och paroli 4821"), "ekran qulfini och paroli [PIN yashirildi]");
+  assert.equal(hidePin("Pin kod 4 8 2 1 9 0"), "Pin kod [PIN yashirildi]");
+  assert.equal(hidePin("soat 7 30 da uyg'ot"), "soat 7 30 da uyg'ot");
+  assert.equal(hidePin("998901234567 ga qo'ng'iroq qil"), "998901234567 ga qo'ng'iroq qil");
+});

@@ -217,6 +217,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 val f = pool.submit {
                     val res = JSONObject().put("type", "result").put("id", id)
                     try {
+                        if (ListenActivity.locked(this)) w.send(JSONObject().put("type", "hold").put("id", id).toString()) // qulf ochilishini kutamiz
                         res.put("ok", true).put("data", Commands.run(this, action, args))
                     } catch (e: InterruptedException) {
                         res.put("ok", false).put("error", Halt.MSG)
@@ -360,6 +361,9 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    /** Qulf ochilishi kutilayotgani ekranda ko'rinsin (faqat shu telefondan so'ralgan ish bo'lsa) */
+    fun hold(text: String) { if (busy) Overlay.status(this, text) }
+
     /** «Sinov» natijasini botga yuborish */
     fun report(text: String): Boolean = send(JSONObject().put("type", "test_report").put("text", text))
 
@@ -468,7 +472,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     /** Suhbat tugagach musiqa davom etadi, qulf ustidagi oyna yopiladi */
     private val calm = object : Runnable {
         override fun run() {
-            if (listening || busy || speaking || pendingVoice != null || FingerActivity.open) { main.postDelayed(this, 700); return }
+            if (listening || busy || speaking || pendingVoice != null || FingerActivity.open || UnlockActivity.open) { main.postDelayed(this, 700); return }
             Sound.release(this@AresService)
         }
     }

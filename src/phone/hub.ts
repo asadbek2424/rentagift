@@ -26,7 +26,7 @@ import { deviceCmd, devicesChanged, keyOf } from "../devices/log.js";
 import { Offline } from "../devices/offline.js";
 import { remember, talkSince } from "../chat/context.js";
 import { isStop, stopEverything } from "../life/stop.js";
-import { cleanNotif, HIDDEN } from "../life/private.js";
+import { cleanNotif, hidePin, HIDDEN } from "../life/private.js";
 import { linkWake, wakeSet, type WakeState } from "./wake.js";
 import { answerPending, listPending } from "../permissions.js";
 import { bus } from "../events.js";
@@ -115,7 +115,7 @@ export async function revokePhone(id: number) {
 type Conn = { ws: WebSocket; device: PhoneDevice; info: Record<string, unknown>; since: number; alive: boolean };
 const conns = new Map<number, Conn>();
 let lastUsed = 0; // egasi oxirgi gapirgan yoki ishlatgan telefon
-const waiting = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; dev: number }>();
+const waiting = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout; dev: number; late?: () => NodeJS.Timeout }>();
 const isOpen = (c?: Conn | null): c is Conn => Boolean(c && c.ws.readyState === WebSocket.OPEN);
 const online = () => [...conns.values()].filter(isOpen);
 const plain = (t: string) => t.toLowerCase().replace(/[‘’ʻʼ`´]/g, "'").trim();
@@ -168,11 +168,12 @@ export function phoneCommand<T = any>(action: string, args: Record<string, unkno
   return new Promise<T>((ok, no) => {
     const resolve = (v: T) => (log(true), ok(v));
     const reject = (e: Error) => (log(false, e.message), no(e));
-    const timer = setTimeout(() => {
+    const late = () => {
       waiting.delete(id);
       reject(new Error(`«${c.device.name}» javob bermadi (vaqt tugadi)`));
-    }, timeoutMs);
-    waiting.set(id, { resolve, reject, timer, dev: c.device.id });
+    };
+    const timer = setTimeout(late, timeoutMs);
+    waiting.set(id, { resolve, reject, timer, dev: c.device.id, late: () => setTimeout(late, timeoutMs + 50_000) });
     sendTo(c, { type: "cmd", id, action, args });
   });
 }
@@ -264,7 +265,7 @@ async function ask(from: Conn, rid: string, text: string, voice = false, locked 
       "Wi-Fi/Bluetooth — phone_settings (oyna ochiladi), vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
       "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining barmoq izi bilan tasdiqlanadi." +
-      (locked ? " TELEFON HOZIR QULFLANGAN: ilova ochish, ekranni o'qish va bosish ishlamaydi. Shunday ish so'ralsa, «Telefonni qulfdan chiqaring» deb ayt. Savol, eslatma, budilnik, musiqa, xotira va kompyuterdagi ish qulfda ham bo'laveradi." : ""),
+      (locked ? " TELEFON HOZIR QULFDA, lekin hamma ishni ODATDAGIDEK bajar: ilova ochish, ekran, bosish va xabar kerak bo'lsa, kerakli tool'ni chaqiraver — telefonning o'zi egasidan barmoq izi yoki PIN so'raydi, ochilgach ish davom etadi. «Avval qulfdan chiqaring» deb to'xtama. Tool «egasi ochmadi» desa, bir gapda shuni ayt. PIN yoki parolni so'rama, terma va takrorlama. Egasi PIN'ni aytsa: uni aytish shart emasligini, barmoq izi yetishini ayt." : ""),
     context: async () => {
       const from = talkSeen;
       talkSeen = Date.now();
@@ -502,6 +503,12 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
         await enter();
         return;
       }
+      // telefon qulfda: egasi ochguncha kutamiz (bir marta)
+      if (m?.type === "hold" && typeof m.id === "string") {
+        const w = waiting.get(m.id);
+        if (w?.late) clearTimeout(w.timer), (w.timer = w.late()), (w.late = undefined);
+        return;
+      }
       if (m?.type === "result" && typeof m.id === "string") {
         const w = waiting.get(m.id);
         if (!w) return;
@@ -520,9 +527,11 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
             timingOf.set(m.rid, { at: new Date().toISOString(), t0: s0, text: "" });
             text = (await transcribe(Buffer.from(m.audio, "base64"), `ares.${String(m.ext ?? "m4a").replace(/\W/g, "")}`, String(m.mime ?? "audio/mp4"))).trim();
             noteTiming(m.rid, { stt_ms: Date.now() - s0 });
+            text = hidePin(text);
             sendTo(me, { type: "heard", rid: m.rid, text });
           }
           if (!text) return sendTo(me, { type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
+          text = hidePin(text);
           await ask(me, m.rid, text.slice(0, 4000), m.speak === true, m.locked === true);
         } catch (e: any) {
           sendTo(me, { type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });

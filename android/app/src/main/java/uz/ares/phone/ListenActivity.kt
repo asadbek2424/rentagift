@@ -95,7 +95,9 @@ class ListenActivity : Activity() {
 
         fun close() {
             wanted = false
-            current?.get()?.finish()
+            val a = current?.get() ?: return
+            current = null // keyingi xabar yangi joyda chiqsin
+            a.runOnUiThread { a.finish() }
         }
     }
 }

@@ -74,6 +74,14 @@
             android:taskAffinity="uz.ares.phone.finger"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Qulfni ochishni so'rash: tizimning o'z oynasi -->
+        <activity
+            android:name=".UnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="uz.ares.phone.unlock"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Qulf ekrani ustidagi oyna: miya, nur, javob -->
         <activity
             android:name=".ListenActivity"
