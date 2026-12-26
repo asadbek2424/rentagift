@@ -110,6 +110,15 @@ export function Home() {
   );
 }
 
+/** Yangi sahnalar yoqilganmi (sinovda) — brain.js ham shuni o'qiydi */
+const newLook = () => {
+  try {
+    return localStorage.getItem("sahna") === "1";
+  } catch {
+    return false;
+  }
+};
+
 function Menu({ open, close }: { open: boolean; close: () => void }) {
   const tg = useStore((s) => s.snapshot?.telegram);
   const studio = useStore((s) => s.snapshot?.studio);
@@ -135,6 +144,10 @@ function Menu({ open, close }: { open: boolean; close: () => void }) {
         </span>
       </div>
       <ControlBar>
+        <button className="tab" onClick={() => location.assign(`/?sahna=${newLook() ? 0 : 1}`)} title="Galaktika va boshqa sahnalar (sinovda)">
+          <Icon path="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM3 12c0-5 6-8 11-6M21 12c0 5-6 8-11 6" size={18} />
+          {newLook() ? "Eski ko'rinish" : "Yangi ko'rinish"}
+        </button>
         <button className="tab" onClick={() => (close(), window.dispatchEvent(new CustomEvent("ares:device", { detail: "" })))} title="Bot, kompyuter va telefonlar">
           <Icon path="M3 5h13v9H3zM1 17h15M18 9h4v11h-4z" size={18} />
           Qurilmalar

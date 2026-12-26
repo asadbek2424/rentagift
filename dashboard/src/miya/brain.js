@@ -16,8 +16,8 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
-// Yangi sahnalar (galaktika…) hozircha faqat ?sahna=1 bilan: asosiy sahifa o'zgarmaydi. Shu oynada kirishdan keyin ham saqlanadi
-const SAHNA=(()=>{const q=new URLSearchParams(location.search).get('sahna');try{if(q!==null)sessionStorage.setItem('sahna',q);return(q??sessionStorage.getItem('sahna'))==='1'}catch{return q==='1'}})();
+// Yangi sahnalar (galaktika…) hozircha faqat ?sahna=1 yoki Menyu → «Yangi ko'rinish» bilan. Tanlov shu qurilmada saqlanadi
+const SAHNA=(()=>{const q=new URLSearchParams(location.search).get('sahna');try{if(q!==null)localStorage.setItem('sahna',q);return(q??localStorage.getItem('sahna'))==='1'}catch{return q==='1'}})();
 let SC=null; // scenes.js ulanganda
 await window.MIYA_GEO; // geometriya (loader.ts) kelguncha kutadi
 /* ───────── 1. SOZLAMALAR: boshqa loyihaga moslash uchun shu yerni o'zgartiring ───────── */
