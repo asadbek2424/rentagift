@@ -1,3 +1,4 @@
+import { toHole } from "../life/hole.js";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { sql } from "../db.js";
@@ -119,10 +120,9 @@ export const memoryServer = createSdkMcpServer({
       "Xotiradan yozuvni o'chirish (faqat foydalanuvchi so'rasa).",
       { id: z.string() },
       async ({ id }) => {
-        await sql(`INSERT INTO memory_archive (why, item) SELECT 'egasi unutishni so''radi', to_jsonb(m) FROM memory m WHERE id=$1`, [id]).catch(() => {});
-        const r = await sql(`DELETE FROM memory WHERE id=$1 RETURNING id`, [id]);
+        const r = await sql(toHole("egasi unutishni so'radi"), [id]);
         if (r.length) void forgetNode(`memory:${id}`);
-        return text(r.length ? "O'chirildi." : "Topilmadi.");
+        return text(r.length ? "O'chirildi (30 kun qora tuynukda turadi, qaytarsa bo'ladi)." : "Topilmadi.");
       }
     ),
   ],

@@ -31,6 +31,7 @@ import { answerApproval, listApprovals, type Approval } from "./approval.js";
 import { inner } from "./inner.js";
 import { lastReflection } from "./reflect.js";
 import { readSelf } from "./self.js";
+import { toHole } from "./hole.js";
 import { registerScenes, sceneOf } from "./scenes.js";
 import { readPersona, savePersona, type Name } from "./persona.js";
 
@@ -145,7 +146,7 @@ function listen() {
 // ---------------------------------------------------------------- yozuvlarni tahrirlash / o'chirish
 type Raw = { title: string; text: string; edit: boolean; remove: boolean };
 const T: Record<string, { get: string; set?: string; del: string; node?: string }> = {
-  memory: { get: `SELECT title, content AS text FROM memory WHERE id=$1`, set: `UPDATE memory SET title=$2, content=$3, source='qo''lda', updated_at=now() WHERE id=$1 RETURNING id`, del: `DELETE FROM memory WHERE id=$1 RETURNING title`, node: "memory" },
+  memory: { get: `SELECT title, content AS text FROM memory WHERE id=$1`, set: `UPDATE memory SET title=$2, content=$3, source='qo''lda', updated_at=now() WHERE id=$1 RETURNING id`, del: toHole("egasi o'chirdi"), node: "memory" },
   rule: { get: `SELECT '' AS title, content AS text FROM jarvis_rules WHERE id=$1::int`, set: `UPDATE jarvis_rules SET content=$3, created_at=now() WHERE id=$1::int AND $2::text IS NOT NULL RETURNING id`, del: `DELETE FROM jarvis_rules WHERE id=$1::int RETURNING content AS title` },
   task: { get: `SELECT '' AS title, text FROM tasks WHERE id=$1::int`, set: `UPDATE tasks SET text=$3 WHERE id=$1::int AND $2::text IS NOT NULL RETURNING id`, del: `DELETE FROM tasks WHERE id=$1::int RETURNING text AS title`, node: "task" },
   eslatma: { get: `SELECT '' AS title, text FROM reminders WHERE id=$1`, set: `UPDATE reminders SET text=$3 WHERE id=$1 AND $2::text IS NOT NULL RETURNING id`, del: `DELETE FROM reminders WHERE id=$1 RETURNING text AS title` },
@@ -269,7 +270,8 @@ export function registerMiyaApi(core: Core, bot: Bot, ownerId: number) {
     answers.set(a.id, a);
     if (isStop(q)) return Object.assign(a, { done: true, ok: true, text: stopEverything(core, "miya").text }), send("answer", a), { id: a.id, paused: core.info().paused };
     // sahna ochish — modelni kutmaydi (faqat yangi ko'rinishdagi sahifa so'raydi)
-    const scene = body?.sahna === true ? sceneOf(q) : null;
+    const asked = body?.sahna ? sceneOf(q) : null;
+    const scene = asked && (Array.isArray(body.sahna) ? body.sahna : ["miya", "galaktika"]).includes(asked) ? asked : null;
     if (scene) return Object.assign(a, { done: true, ok: true, text: "" }), send("scene_open", scene), send("answer", a), { id: a.id, paused: core.info().paused, scene };
     if (answers.size > 40) answers.delete(answers.keys().next().value!);
     const end = (text: string, ok: boolean) => {

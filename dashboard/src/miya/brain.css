@@ -166,6 +166,10 @@ canvas{transition:none}
 &.koinot:not([data-body='']):not([data-body=miya]) :is(#regs,#thought,#tags,#devs){display:none}
 &.koinot:not([data-body='']) #side h1{margin-bottom:64px}
 &.koinot #stags div{font-size:14px;line-height:1.25;text-align:center}&.koinot #stags small{display:block;width:auto;margin:0;padding:0;border:0;background:none;color:var(--dim);font-weight:500;font-size:12px;white-space:nowrap;text-shadow:0 1px 5px #000,0 0 3px #000}
+#fps[hidden],&.koinot #fps[hidden],&.koinot #royxat[hidden],&.koinot #bosh[hidden]{display:none}
+&.koinot #royxat{position:fixed;right:88px;top:80px;z-index:4}&.koinot #bosh{position:fixed;left:50%;top:auto;bottom:150px;transform:translateX(-50%);z-index:3;text-align:center;width:min(320px,calc(100vw - 40px));pointer-events:none;text-shadow:0 1px 8px #000,0 0 4px #000}&.koinot #bosh :is(b,span){display:block}&.koinot #bosh b{font-size:18px}&.koinot #bosh span{color:var(--dim);font-size:14px;margin-top:4px}
+&.koinot #rtags{position:fixed;inset:0;pointer-events:none;z-index:2;overflow:hidden}&.koinot #rtags div{position:absolute;left:0;top:0;font-weight:700;font-size:13px;line-height:1.3;white-space:nowrap;text-shadow:0 1px 6px #000,0 0 3px #000;transition:opacity .25s}&.koinot #rtags small{display:block;width:fit-content;font-size:11.5px;font-weight:600;background:var(--glass);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-top:1px;text-shadow:none}
+@media(max-width:760px){&.koinot #royxat{right:16px;top:66px}&.koinot #bosh{bottom:190px}}
 &.koinot #stags [data-id=halqalar]{text-align:left}&.koinot #stags [data-id=halqalar] small{width:92px;white-space:normal}&.koinot #stags [data-id=miya] small{display:none}
 &.koinot #ask{position:fixed}&.koinot #ask input{padding-right:52px}&.koinot #ask button:not(#halt){position:absolute;right:98px;top:0;width:46px;min-height:46px;padding:0;border:0;background:none;font-size:18px}
 &.koinot #halt{position:static;flex:none;width:86px;min-width:0;padding:0 6px;min-height:46px;background:rgba(255,91,91,.12);border-color:rgba(255,91,91,.6);color:#ffb3b3}&.koinot #halt[data-on='1']{background:#ff5b5b;border-color:#ff5b5b;color:#1c0202}

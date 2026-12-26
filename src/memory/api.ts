@@ -8,6 +8,7 @@ import { sql } from "../db.js";
 import { api, HttpError } from "../server.js";
 import { MEMORY_CATEGORIES } from "./engine.js";
 import { audit } from "../security/audit.js";
+import { toHole } from "../life/hole.js";
 import { forgetNode, observeMemory } from "../neural/graph.js";
 
 const newId = () => Math.random().toString(36).slice(2, 10);
@@ -50,7 +51,7 @@ export function registerMemoryApi() {
   });
 
   api("POST", /^\/api\/memory\/([a-z0-9_-]{1,40})\/delete$/, async ({ params }) => {
-    const r = await sql(`DELETE FROM memory WHERE id=$1 RETURNING id, title`, [params[0]]);
+    const r = await sql(toHole("egasi o'chirdi"), [params[0]]);
     if (!r.length) throw new HttpError(404, "Yozuv topilmadi");
     audit("memory", "Xotira yozuvi o'chirildi", { target: r[0].title, decision: "dashboard" });
     void forgetNode(`memory:${params[0]}`);

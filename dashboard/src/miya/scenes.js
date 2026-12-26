@@ -56,7 +56,7 @@ export function makeScenes(C){
 
   // ---------------------------------------------------------------- interfeys
   const mk=(tag,id,parent=root,cls='ui')=>{const e=document.createElement(tag);e.id=id;e.className=cls;parent.append(e);return e};
-  const tabs=mk('nav','tabs'),halt=mk('button','halt'),tagBox=mk('div','stags',root,''),fps=mk('div','fps',root,''),empty=mk('div','bosh',root,''),sregs=document.createElement('div');
+  const tabs=mk('nav','tabs'),halt=mk('button','halt'),tagBox=mk('div','stags',root,''),fps=mk('div','fps',root,''),empty=mk('div','bosh',root,''),sregs=document.createElement('div');fps.hidden=new URLSearchParams(location.search).get('test')!=='1';
   sregs.id='sregs';sregs.hidden=true;$('regs').after(sregs);empty.hidden=true;tagBox.setAttribute('aria-hidden','true');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','Sahnalar');
   halt.type='button';halt.textContent='STOP';halt.hidden=true;halt.setAttribute('aria-label','Ishni to‘xtatish');
   LIST.forEach(d=>{const b=el('button',d.name,tabs);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',d.id==='miya');b.onclick=()=>open(d.id);d.tab=b});

@@ -26,3 +26,14 @@ test("sahna ochish gapi", () => {
   assert.equal(sceneOf("miyani och"), "miya");
   for (const t of ["Yangi loyiha qo'sh", "loyiha haqida yoz", "telegramni och", "loyihalarimni ko'rsatib, hisobotini Aliga yubor", "salom"]) assert.equal(sceneOf(t), null, t);
 });
+
+test("qora tuynuk: gap, qolgan kun va sabab", async () => {
+  for (const t of ["nimalarni unutding", "Ares, nimani unutding?", "qora tuynukni och", "eskirgan xotiralarni ko'rsat"]) assert.equal(sceneOf(t), "tuynuk", t);
+  for (const t of ["kalitni unutdim", "nimani unutmasligim kerak"]) assert.equal(sceneOf(t), null, t);
+  const { daysLeft, whyText, erase } = await import("../src/life/hole.js");
+  const now = Date.now(), d = (n: number) => new Date(now + n * 86400000);
+  assert.deepEqual([daysLeft(d(30), now), daysLeft(d(0.4), now), daysLeft(d(-5), now)], [30, 1, 0]);
+  assert.match(whyText("takror → abc", "Asosiy"), /Takror.*Asosiy/);
+  assert.match(whyText("yangilandi"), /Eskirgan/);
+  await assert.rejects(() => erase(1, undefined), /tasdiq/); // tasdiqsiz o'chmaydi
+});
