@@ -19,11 +19,11 @@ wss.on('connection',w=>w.on('message',raw=>{const m=JSON.parse(String(raw));
   if(m.type==='auth'){auths++;ws=w;w.info=m.info;w.tok=m.token;if(m.token!==TOKEN)return w.close(4003);w.send(JSON.stringify(approved?{type:'ready',name:'x',tts:false}:{type:'wait',text:'Botda yoki saytda «Ha, meniki» ni bosing'}));return}
   if(m.type==='result'){waits.get(m.id)?.(m);waits.delete(m.id)}
   if(m.type==='notif')notifs.push(...m.items);
-  if(m.type==='ask'){m.at=Date.now();asks.push(m);if(m.audio)w.send(JSON.stringify({type:'heard',rid:m.rid,text:'ikki qo\'shuv ikki'}));setTimeout(()=>w.send(JSON.stringify({type:'reply',rid:m.rid,ok:true,text:'To\'rt bo\'ladi, Yusufbek.',voice:false,say_local:'Tort boladi'})),1500)}
+  if(m.type==='ask'){m.at=Date.now();asks.push(m);if(m.audio)w.send(JSON.stringify({type:'heard',rid:m.rid,text:'ikki qo\'shuv ikki'}));if(slow)return;setTimeout(()=>{w.send(JSON.stringify({type:'reply',rid:m.rid,ok:true,text:'To\'rt bo\'ladi, Yusufbek.',voice:long,say_local:'Tort boladi'}));if(long){const p=fs.readFileSync(T+'orgat.pcm').subarray(0,32000*25),h=Buffer.alloc(44);h.write('RIFF',0);h.writeUInt32LE(36+p.length,4);h.write('WAVEfmt ',8);h.writeUInt32LE(16,16);h.writeUInt16LE(1,20);h.writeUInt16LE(1,22);h.writeUInt32LE(16000,24);h.writeUInt32LE(32000,28);h.writeUInt16LE(2,32);h.writeUInt16LE(16,34);h.write('data',36);h.writeUInt32LE(p.length,40);w.send(JSON.stringify({type:'speech',rid:m.rid,data:Buffer.concat([h,p]).toString('base64')}))}},1500)}
   if(m.type==='approve_answer')answers.push(m);if(m.type==='wake_state')wst.push(m.wake);if(m.type==='test_report')reports.push(m.text)}));
 srv.listen(8443,'0.0.0.0');
 const cmd=(action,args={},ms=40000)=>{const id='c'+(++n);const t0=Date.now();return new Promise(r=>{waits.set(id,m=>r({...m,ms:Date.now()-t0}));ws.send(JSON.stringify({type:'cmd',id,action,args}));setTimeout(()=>{if(waits.delete(id))r({ok:false,error:'JAVOB YO\'Q',ms:Date.now()-t0})},ms)})};
-let uiErr='';const ui=()=>{for(let i=0;i<5;i++){adb('shell','unlink','/sdcard/ui.xml');uiErr=adb('shell','uiautomator','dump','/sdcard/ui.xml');const x=adb('shell','cat','/sdcard/ui.xml');if(/<hierarchy/.test(x))return x}return ''};
+let slow=false,long=false,uiErr='';const ui=()=>{for(let i=0;i<5;i++){adb('shell','unlink','/sdcard/ui.xml');uiErr=adb('shell','uiautomator','dump','/sdcard/ui.xml');const x=adb('shell','cat','/sdcard/ui.xml');if(/<hierarchy/.test(x))return x}return ''};
 const tapText=t=>{const s=ui();const m=new RegExp('text="'+t+'"[^>]*?bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"','i').exec(s);if(m&&process.env.XY)console.log('    bosildi',t,m.slice(1).join());if(m)adb('shell','input','tap',String((+m[1]+ +m[3])/2|0),String((+m[2]+ +m[4])/2|0));return !!m};
 const link=k=>adb('shell',`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'ares://ulash?kod=${k}'`);
 const acc=()=>{adb('shell','settings','put','secure','enabled_accessibility_services','uz.ares.phone/uz.ares.phone.AresAccessibility');adb('shell','settings','put','secure','accessibility_enabled','1')};
@@ -96,6 +96,17 @@ let a=await wake('birga');ck('to\'xtamay aytilgan gap ham buyruq bo\'ldi',a&&wav
 let k0=asks.length,l0=wl().length;mic('begona');await zz(21000);ck('begona ovoz (6 marta): yonmadi',asks.length===k0&&!wl().slice(l0).some(ok1),wl().slice(l0));console.log('    begona:',wl().slice(l0).join(' | '));
 k0=asks.length;l0=wl().length;mic('oxshash');await zz(20000);await zz(9000);ck('o\'xshash gaplar («salom Aziz»…, 6 ta): ko\'pi bilan 1 marta',wl().slice(l0).filter(ok1).length<=1,wl().slice(l0));console.log('    oxshash:',wl().slice(l0).join(' | '));
 k0=asks.length;mic('jim');await zz(12000);ck('buyruq aytilmasa: jim yopiladi, hech narsa yuborilmaydi',asks.length===k0,asks.length-k0);
+// o'chirish: ish tugasa o'zi jim turadi; ekranga tegilsa hammasi o'chadi
+const lg=()=>adb('logcat','-d','-s','ARES:I');const cnt=x=>lg().split(x).length-1,panel=()=>(adb('shell','dumpsys','window','windows').match(/Window\{\w+ u0 (uz\.ares\.phone|ARES|)\}/g)||[]).length,tap1=()=>{const[w,h]=(adb('shell','wm','size').match(/(\d+)x(\d+)\s*$/)||[0,320,640]).slice(1).map(Number);adb('shell','input','tap',String(w>>1),String(h*.3|0))};
+adb('shell','input','keyevent','3');await zz(1500);const p0=panel(),f0=cnt('davomi: true'),s0=cnt('tinglash boshlandi');await wake('salom');await zz(3000);
+ck('javobdan keyin o\'zi qayta tinglamaydi, panel yopiladi',cnt('davomi: true')===f0&&cnt('tinglash boshlandi')===s0+1&&panel()===p0,{f0,f:cnt('davomi: true'),s0,s:cnt('tinglash boshlandi'),p0,p:panel()});
+long=true;mic('salom');const q0=asks.length;await until(()=>asks.length>q0,20000);await zz(6000);const pOn=panel();shot('l-gap');const d0=cnt("o'chirildi: teginish");tap1();await zz(1500);
+ck('uzun ovozli javob: panel ekranda turibdi, tegilsa ovoz ham o\'chadi',pOn>p0&&cnt("o'chirildi: teginish")===d0+1&&/ovoz: true/.test(lg().split("o'chirildi: teginish").pop())&&panel()===p0,{p0,pOn,p:panel(),log:lg().split('\n').slice(-6)});
+await zz(4000);ck('o\'chgandan keyin yana gapirmaydi, tinglagich tayyor turibdi',panel()===p0&&/tinglagich tayyor/.test(lg().split("o'chirildi: teginish").pop()),lg().split('\n').slice(-6));
+long=false;slow=true;mic('salom');const q1=asks.length;await until(()=>asks.length>q1,20000);await zz(1200);tap1();await zz(1000);const pm=panel();ws.send(JSON.stringify({type:'status',rid:asks.at(-1).rid,text:'Qidiryapman'}));ws.send(JSON.stringify({type:'reply',rid:asks.at(-1).rid,ok:true,text:'Kechikkan javob',voice:false,say_local:'kech'}));ws.send(JSON.stringify({type:'status',rid:'',text:"To'xtatildi"}));await zz(2000);
+ck('ish paytida tegilsa: kechikkan xabar va javob panelni qayta ochmaydi',pm===p0&&panel()===p0,{p0,pm,p:panel()});slow=false;await zz(3000);
+mic('jim');await until(()=>cnt('tinglash boshlandi')>=s0+4,15000);await zz(800);tap1();await zz(1200);ck('tinglayotganda tegilsa: o\'chadi',panel()===p0&&/tinglash: true/.test(lg().split("o'chirildi: teginish").pop()),lg().split('\n').slice(-5));await zz(11000);
+adb('shell','am','start','-W','-n','uz.ares.phone/.MainActivity');await zz(1500);
 // qulf va o'chiq ekran
 adb('shell','input','keyevent','223');await zz(2500);const dark=/mWakefulness=(Asleep|Dozing)/.test(adb('shell','dumpsys','power'));k0=asks.length;mic('salom');
 const la=await until(()=>/ListenActivity/.test(top())&&/mWakefulness=Awake/.test(adb('shell','dumpsys','power')),15000);await zz(700);shot('h-qulf');a=await until(()=>asks[k0],15000);
@@ -123,6 +134,6 @@ ck('uzilgan joyidan davom etdi',gets.length>=3&&gets[1]>0&&gets[2]>gets[1],gets)
 adb('shell','am','start','-n','uz.ares.phone/.MainActivity');await zz(8000);
 let a0=auths;ws.terminate();ck('aloqa uzilsa o\'zi qayta ulanadi',await until(()=>auths>a0,20000),{a0,auths});
 a0=auths;ws.close(4003,'revoked');await zz(9000);ck('uzilgan telefon qayta urinmaydi va aytadi',auths===a0&&/uzilgan/.test(adb('shell','dumpsys','notification','--noredact')),{a0,auths});
-for(const n of ['f-orgatish','g-tayyor','c-ruxsat','h-qulf','i-javob','j-panel','k-uy','e-yangilash'])try{ex('python3',['-c',`from PIL import Image;im=Image.open('smoke/${n}.png').convert('RGB');im.resize((330,im.height*330//im.width)).save('smoke/${n}.jpg',quality=62)`]);console.log('RASM '+n+' '+fs.readFileSync(`smoke/${n}.jpg`).toString('base64'))}catch{}
+for(const n of ['f-orgatish','g-tayyor','c-ruxsat','h-qulf','i-javob','j-panel','k-uy','l-gap'])try{ex('python3',['-c',`from PIL import Image;im=Image.open('smoke/${n}.png').convert('RGB');im.resize((330,im.height*330//im.width)).save('smoke/${n}.jpg',quality=62)`]);console.log('RASM '+n+' '+fs.readFileSync(`smoke/${n}.jpg`).toString('base64'))}catch{}
 const log=adb('logcat','-d');fs.writeFileSync(OUT+'logcat-boshqaruv.txt',log);ck('ilova qulamadi',!/FATAL EXCEPTION/.test(log),(log.match(/FATAL EXCEPTION[\s\S]{0,1500}/)||[''])[0]);
 console.log(bad?`XATO ${bad}`:'HAMMASI OTDI');process.exit(bad?1:0);

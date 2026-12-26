@@ -50,14 +50,20 @@ class ListenActivity : Activity() {
                 addView(label, LinearLayout.LayoutParams(-1, (190 * dp).toInt()))
             }, FrameLayout.LayoutParams(-1, -1))
             if (Prefs.glow(context)) addView(GlowView(context), FrameLayout.LayoutParams(-1, -1))
-            // bosilsa: ishlayotgan bo'lsa to'xtaydi, bo'lmasa yopiladi
+            // istalgan joyi bosilsa: ovoz, tinglash va oyna o'chadi
             setOnClickListener {
-                if (AresService.busy || AresService.listening) AresService.instance?.cancel()
+                AresService.instance?.dismiss("teginish")
                 close()
             }
         })
         // panel yopilib ulgurgan bo'lsa — ochilib qolmasin
         if (!wanted) finish()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        AresService.instance?.dismiss("orqaga")
+        close()
     }
 
     override fun onDestroy() {

@@ -114,6 +114,8 @@ class WakeService : Service() {
     // ------------------------------------------------------------ batareya: ekran o'chiqda tinglash ixtiyoriy
     private val screenRx = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            // quvvat tugmasi bosildi: gapirayotgan yoki tinglayotgan bo'lsa jim bo'ladi
+            if (i?.action == Intent.ACTION_SCREEN_OFF && (AresService.talking || AresService.listening)) AresService.instance?.dismiss("ekran o'chdi")
             screenOn = i.action == Intent.ACTION_SCREEN_ON
             applyScreen()
         }

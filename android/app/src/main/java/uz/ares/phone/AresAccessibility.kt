@@ -232,6 +232,7 @@ class AresAccessibility : AccessibilityService() {
     private fun gesture(s: GestureDescription.StrokeDescription): Boolean {
         val latch = CountDownLatch(1)
         var ok = false
+        gestureAt = android.os.SystemClock.uptimeMillis()
         dispatchGesture(GestureDescription.Builder().addStroke(s).build(), object : GestureResultCallback() {
             override fun onCompleted(g: GestureDescription?) {
                 ok = true
@@ -281,6 +282,9 @@ class AresAccessibility : AccessibilityService() {
     }
 
     companion object {
+        /** ARES o'zi ekranga bosgan payt (egasining teginishi bilan adashmasin) */
+        @Volatile var gestureAt = 0L
+
         @Volatile var instance: AresAccessibility? = null
 
         /** Bularni bosish xabar/pul/post yuboradi — har safar egasidan so'raladi */

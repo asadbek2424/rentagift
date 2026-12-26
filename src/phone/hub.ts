@@ -256,6 +256,7 @@ async function ask(from: Conn, rid: string, text: string, voice = false, locked 
     extraSystem:
       "JAVOB KANALI: egasining TELEFONI (ARES ilovasi). Javob ovoz bilan o'qib beriladi va ekranda chiqadi — " +
       "qisqa, oddiy gaplar bilan yoz (1–4 gap), markdown, jadval, havola va emoji ishlatma. " +
+      "Ish bitgach natijani BIR gapda ayt va to'xta: «yana nima qilay», «xohlaysizmi», «kerakmi» kabi savol va taklif QO'SHMA. Savolni faqat usiz ishni bajarib bo'lmasa ber. " +
       "MUHIM — BU BUYRUQ TELEFONDAN KELDI: «yoz», «xabar yubor», «och», «qo'ng'iroq», «ko'r», «tekshir» kabi barcha amallarni TELEFONDA, " +
       "mcp__phone__* tool'lari bilan bajar. KIMGADIR XABAR (Telegram/WhatsApp/SMS) — FAQAT mcp__phone__phone_message {to: kontakt nomi, text, app}: " +
       "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call. " +

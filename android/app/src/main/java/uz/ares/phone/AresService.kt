@@ -213,6 +213,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 val id = m.getString("id")
                 val action = m.getString("action")
                 val args = m.optJSONObject("args") ?: JSONObject()
+                acted = true
                 val f = pool.submit {
                     val res = JSONObject().put("type", "result").put("id", id)
                     try {
@@ -229,14 +230,22 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                     running.add(f)
                 }
             }
-            "status" -> Overlay.status(this, m.optString("text"))
+            // tugagan yoki o'chirilgan ishning xabari panelni qayta ochmasin
+            "status" -> if (busy && m.optString("rid") == curRid) Overlay.status(this, m.optString("text"))
             "heard" -> {
                 lastAsk = m.optString("text")
-                Overlay.heard(this, lastAsk)
+                if (busy && m.optString("rid") == curRid) Overlay.heard(this, lastAsk)
             }
             "reply" -> {
-                busy = false
                 val t = m.optString("text")
+                // egasi ekranga tegib o'chirgan: javob jim saqlanadi (ilova tarixida), ovoz va panel chiqmaydi
+                if (m.optString("rid") != curRid) {
+                    lastReply = t
+                    History.add(this, lastAsk, t, m.optBoolean("ok", true))
+                    MainActivity.refresh()
+                    return
+                }
+                busy = false
                 Overlay.reply(this, t, m.optBoolean("ok", true))
                 lastReply = t
                 // server o'zbekcha o'qishga moslagan matn (raqamlar so'z bilan, belgilarsiz)
@@ -297,14 +306,10 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 FingerActivity.dismiss()
                 listening = false
                 main.post {
-                    tts?.stop()
-                    pendingVoice = null
-                    stopVoice()
-                    followCount = 0
-                    if (busy) {
-                        busy = false
-                        Overlay.remove()
-                    }
+                    curRid = ""
+                    hush()
+                    busy = false
+                    Overlay.remove()
                     MainActivity.refresh()
                 }
             }
@@ -374,15 +379,42 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     // ------------------------------------------------------------ savol (matn yoki ovoz)
     /** Bajarilayotgan ishni to'xtatish (panelni bosish, ilovadagi yoki bildirishnomadagi tugma) */
-    fun cancel() {
-        tts?.stop()
+    /** Hozirgi savolning raqami; o'chirilsa bo'shaydi va kechikkan javob jim qoladi */
+    @Volatile private var curRid = ""
+    /** Shu savol bo'yicha ARES telefonda biror amal qilganmi */
+    @Volatile private var acted = false
+
+    /**
+     * Egasi ekranga tegdi yoki ekranni o'chirdi: ovoz, tinglash va panel darhol o'chadi.
+     * ARES shu telefonda ishlayotgan bo'lsa — ish ham to'xtaydi; boshqa ish (kompyuter, qidiruv) jim davom etadi.
+     */
+    fun dismiss(why: String) {
+        if (!busy && !listening && !talking) { Overlay.remove(); return }
+        Log.i(TAG, "o'chirildi: $why (ish: $busy, tinglash: $listening, ovoz: $talking)")
+        if (busy && !acted && !listening) {
+            curRid = ""
+            busy = false
+            hush()
+            Overlay.remove()
+            MainActivity.refresh()
+        } else cancel()
+    }
+
+    private fun hush() {
+        followCount = 0
+        main.removeCallbacks(followRun)
         pendingVoice = null
+        tts?.stop()
         stopVoice()
-        if (listening) {
-            listening = false
-            synchronized(running) { running.forEach { it.cancel(true) }; running.clear() }
-        }
-        if (busy && send(JSONObject().put("type", "cancel"))) Overlay.status(this, "To'xtatilmoqda…") else Overlay.remove()
+    }
+
+    fun cancel() {
+        curRid = ""
+        hush()
+        listening = false
+        synchronized(running) { running.forEach { it.cancel(true) }; running.clear() }
+        if (busy) send(JSONObject().put("type", "cancel"))
+        Overlay.remove()
         busy = false
         MainActivity.refresh()
     }
@@ -393,6 +425,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         busy = true
         MainActivity.refresh()
         val rid = UUID.randomUUID().toString().take(8)
+        curRid = rid
+        acted = false
         Overlay.heard(this, text)
         if (!send(JSONObject().put("type", "ask").put("rid", rid).put("text", text).put("locked", ListenActivity.locked(this)).put("speak", Prefs.speak(this)))) Overlay.reply(this, "Server bilan aloqa yo'q. Internetni tekshiring.", false)
     }
@@ -403,6 +437,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         busy = true
         MainActivity.refresh()
         val rid = UUID.randomUUID().toString().take(8)
+        curRid = rid
+        acted = false
         Overlay.status(this, "Tushunyapman…")
         val o = JSONObject().put("type", "ask").put("rid", rid).put("audio", Base64.encodeToString(wav, Base64.NO_WRAP)).put("mime", "audio/wav").put("ext", "wav").put("locked", ListenActivity.locked(this)).put("speak", true)
         if (!send(o)) Overlay.reply(this, "Server bilan aloqa yo'q. Internetni tekshiring.", false)
@@ -412,13 +448,18 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     @Volatile private var lastAskVoice = false
     private var followCount = 0
 
-    /** Javobdan keyin: ovozli suhbat bo'lsa — «ARES»siz yana tinglaymiz (ko'pi bilan 5 marta ketma-ket) */
+    /** Javobdan keyin: ovozli suhbat bo'lsa — «ARES»siz yana tinglaymiz (sozlamada yoqilsa, ko'pi bilan 3 marta) */
     private fun scheduleFollow(delayMs: Long) {
-        if (!lastAskVoice || !Prefs.follow(this) || followCount >= 5) {
+        if (!lastAskVoice || !Prefs.follow(this) || followCount >= 3) {
             followCount = 0
             return
         }
-        main.postDelayed({ if (!busy && !speaking && pendingVoice == null && player == null && tts?.isSpeaking != true) listenNow(follow = true) else scheduleFollow(800) }, delayMs)
+        main.removeCallbacks(followRun)
+        main.postDelayed(followRun, delayMs)
+    }
+
+    private val followRun = Runnable {
+        if (!busy && !speaking && pendingVoice == null && player == null && tts?.isSpeaking != true) listenNow(follow = true) else scheduleFollow(800)
     }
 
     /** Ovozli buyruqqa javob doim ovozda; yozilganiga — sozlamaga qarab */
@@ -509,7 +550,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
             override fun onDone(id: String?) {
                 if (id == "aha") ahaLatch?.countDown()
-                if (id == "ares") { speaking = false; Fx.mode = Fx.Mode.SHOW; WakeService.resume(); WakeService.quiet(this@AresService, 1500, true) }
+                if (id == "ares") { speaking = false; Fx.mode = Fx.Mode.SHOW; Overlay.keep(1800); WakeService.resume(); WakeService.quiet(this@AresService, 1500, true) }
             }
 
             @Deprecated("Deprecated in Java")
@@ -555,10 +596,10 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             player = android.media.MediaPlayer().apply {
                 setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 setDataSource(f.path)
-                setOnCompletionListener { stopVoice() }
+                setOnCompletionListener { stopVoice(); Overlay.keep(1800) }
                 setOnErrorListener { _, _, _ -> stopVoice(); true }
                 prepare()
-                Overlay.keep(duration.toLong() + 2500)
+                Overlay.keep(duration.toLong() + 1500)
                 start()
                 speaking = true
                 Fx.mode = Fx.Mode.SPEAK
@@ -694,6 +735,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         @Volatile var listening = false
         /** Javob ovozda o'qilyapti */
         @Volatile var speaking = false
+        /** Ovoz o'qilyapti yoki yo'lda */
+        val talking: Boolean get() = speaking || instance?.pendingVoice != null
         @Volatile var lastAsk = ""
         @Volatile var serverTts = false
         @Volatile var voiceNote = ""

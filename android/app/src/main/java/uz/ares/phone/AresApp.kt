@@ -69,8 +69,8 @@ object Prefs {
     fun aha(c: Context) = p(c).getBoolean("aha2", false)
     fun setAha(c: Context, on: Boolean) = p(c).edit().putBoolean("aha2", on).apply()
     /** Suhbat rejimi: javobdan keyin «ARES»siz yana tinglash */
-    fun follow(c: Context) = p(c).getBoolean("follow", true)
-    fun setFollow(c: Context, on: Boolean) = p(c).edit().putBoolean("follow", on).apply()
+    fun follow(c: Context) = p(c).getBoolean("follow2", false)
+    fun setFollow(c: Context, on: Boolean) = p(c).edit().putBoolean("follow2", on).apply()
     /** Serverdan olingan ElevenLabs «Aha» faylining versiyasi */
     fun ahaId(c: Context): String = p(c).getString("aha_id", "") ?: ""
     fun setAhaId(c: Context, id: String) = p(c).edit().putString("aha_id", id).apply()

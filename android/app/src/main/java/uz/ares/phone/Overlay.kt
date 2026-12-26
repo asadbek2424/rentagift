@@ -25,8 +25,8 @@ import android.widget.TextView
  * ARES ekrandagi ko'rinishi (Siri kabi, lekin ekranni egallamaydi):
  *  1. uyg'onganda — faqat kichik orb va to'lqinlar («Tinglayapman…»);
  *  2. buyruq va javob — orb ostida qisqa matn (ko'pi bilan 3 qator);
- *  3. bosilsa — kengaytirilgan panel: to'liq matn, ⌨ yozish, 🎤 gapirish, ✕ yopish;
- *  4. ekranning boshqa joyiga bosilsa — yopiladi (bosish o'sha ilovaga o'tadi).
+ *  3. ekranning istalgan joyiga tegilsa — o'chadi: ovoz ham, tinglash ham;
+ *  4. panelni bosib turilsa — kengayadi: to'liq matn, ⌨ yozish, 🎤 gapirish, ✕ yopish.
  * Oyna fokus olmaydi: video va boshqa ilovalar ishlashda davom etadi.
  */
 object Overlay {
@@ -40,7 +40,16 @@ object Overlay {
     private var wm: WindowManager? = null
     private var lp: WindowManager.LayoutParams? = null
     private var fullText = ""
-    private val hide = Runnable { remove() }
+    // ovoz o'qilayotganda panel yopilmaydi: u yo'qolsa, egasi ovozni o'chira olmay qoladi
+    private val hide = object : Runnable {
+        override fun run() { if (AresService.talking) main.postDelayed(this, 700) else remove() }
+    }
+
+    /** Egasi ekranga tegdi: hammasi o'chadi (ovoz, tinglash, panel) */
+    private fun touched() {
+        if (FingerActivity.open || android.os.SystemClock.uptimeMillis() - AresAccessibility.gestureAt < 900) return
+        AresService.instance?.dismiss("teginish") ?: remove()
+    }
 
     private enum class Mode { LISTEN, THINK, SHOW }
     private var mode = Mode.SHOW
@@ -144,7 +153,8 @@ object Overlay {
             gravity = Gravity.CENTER_HORIZONTAL
             // kichik holatda fon yo'q — faqat orb va matn
             setPadding(dp(c, 8), 0, dp(c, 8), dp(c, 4))
-            setOnClickListener { if (!expanded) expand(c) }
+            setOnClickListener { if (!expanded) touched() }
+            setOnLongClickListener { if (!expanded) expand(c); true }
         }
         val o = BrainView(c).apply { layoutParams = LinearLayout.LayoutParams(dp(c, 170), dp(c, 128)) }
         val t = TextView(c).apply {
@@ -173,7 +183,7 @@ object Overlay {
                 if (s != null) s.listenNow() else AresService.start(app, AresService.ACTION_LISTEN)
             })
             addView(roundBtn(c, R.drawable.ic_close, false) {
-                if (AresService.busy) AresService.instance?.cancel()
+                AresService.instance?.cancel()
                 remove()
             })
         }
@@ -184,14 +194,15 @@ object Overlay {
             dp(c, 340).coerceAtMost(c.resources.displayMetrics.widthPixels - dp(c, 20)),
             WindowManager.LayoutParams.WRAP_CONTENT,
             type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = dp(c, 36)
         }
-        // ekranning boshqa joyiga bosilsa — panel yopiladi (bosish o'sha joyga ham o'tadi)
-        box.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) remove(); false }
+        // ekranning istalgan joyiga tegilsa — o'chadi (bosish o'sha ilovaga ham o'tadi)
+        box.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) touched(); false }
         if (Prefs.glow(c)) try {
             val g = GlowView(c)
             w.addView(g, WindowManager.LayoutParams(-1, -1, type,
