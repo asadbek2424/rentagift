@@ -11,7 +11,7 @@ import kotlin.math.abs
  * Uyg'otish iborasini tinglash. Hammasi telefon ichida: ovoz diskka yozilmaydi va internetga chiqmaydi.
  *  1) jimlikda hech narsa hisoblanmaydi (batareya);
  *  2) ovoz bo'lsa — ibora modeli har 80 ms tekshiradi;
- *  3) ibora topilsa — ovoz egasi tekshiriladi, begona bo'lsa yonmaydi.
+ *  3) faqat to'liq iboraga yonadi, kim aytsa ham. «Faqat mening ovozimga» yoqilgan bo'lsa, ovoz egasi ham tekshiriladi.
  */
 class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
@@ -19,6 +19,10 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
     @Volatile var running = false
         private set
     @Volatile private var paused = false
+    val halted: Boolean get() = paused || loop == null
+    /** Yondi: ibora ortidan aytilgan buyruq yozilyapti */
+    @Volatile var firing = false
+        private set
     @Volatile private var quietUntil = 0L
     @Volatile private var quietIsEcho = false
     /** Tinglagich «tirikmi»: har 80 ms yangilanadi */
@@ -74,13 +78,16 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
         val me = Thread.currentThread()
         var mic: Mic? = null
         try {
-            val owner = Owner.load(ctx) ?: throw IllegalStateException("ovozingiz o'rgatilmagan")
+            val owner = if (Prefs.ownerOnly(ctx)) Owner.load(ctx) else null // null — hamma uchun
             val spot = PhraseSpotter(ctx, Prefs.phrases(ctx))
-            val who = SpeakerId(ctx)
+            val who = owner?.let { SpeakerId(ctx) }
             Log.i(AresService.TAG, "tinglagich tayyor")
             mic = Mic.open(ctx)
             val S = PhraseSpotter.STEP
             val ring = ArrayDeque<ShortArray>() // oxirgi ~3 s, faqat xotirada
+            // boshida jimlik bilan to'ldiramiz: model 2 s kutmasdan darhol eshitadi
+            fun hush() { ring.clear(); val r = java.util.Random(); repeat(34) { ring.addLast(ShortArray(S) { (r.nextGaussian() * 9).toInt().toShort() }) } }
+            hush()
             var noise = 150.0
             var hang = 0
             var peak = 0f
@@ -118,10 +125,9 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                 // ibora oxirigacha eshitilsin: cho'qqidan keyin yana 160 ms
                 if (++after < 3 && p.first > th) continue
                 after = -1
-                val seg = tail(ring, S)
-                val e = who.embed(seg)
-                val sv = if (e == null) -9f else owner.rank(ctx, e)
-                val need = OWN[sens]
+                val e = who?.embed(tail(ring, S))
+                val sv = if (owner == null) 9f else if (e == null) -9f else owner.rank(ctx, e)
+                val need = if (owner == null) 0f else OWN[sens]
                 Log.i(AresService.TAG, "wake «$name» ibora=%.2f egasi=%.2f chegara=%.2f".format(peak, sv, need))
                 val pr = probe
                 val mine = sv >= need
@@ -129,7 +135,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                 peak = 0f
                 if (pr != null) { // «Sinov» bo'limi: faqat sanaymiz
                     pr(Event(mine, name, sv))
-                    spot.reset(); ring.clear(); hang = 0
+                    spot.reset(); hush(); hang = 0
                     continue
                 }
                 when {
@@ -142,12 +148,12 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                         return
                     }
                 }
-                spot.reset(); ring.clear(); hang = 0
+                spot.reset(); hush(); hang = 0
             }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             Log.w(AresService.TAG, "hotword: ${e.message}")
             running = false
-            state = if (Owner.ready(ctx)) "Mikrofon band yoki ruxsat yo'q. Qayta urinilmoqda" else "Avval ovozingizni o'rgating"
+            state = "Mikrofon band yoki ruxsat yo'q. Qayta urinilmoqda"
             MainActivity.refresh()
             main.postDelayed({ if (!paused && loop === me) { loop = null; listen() } }, 3000)
         } finally {
@@ -160,6 +166,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
      * to'xtab turilgan bo'lsa — signal chiqadi va buyruq kutiladi.
      */
     private fun fire(mic: Mic, me: Thread) {
+        firing = true
         paused = true
         loop = null
         running = false
@@ -180,7 +187,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
             Log.w(AresService.TAG, "fire: ${e.message}")
         }
         mic.close()
-        main.post { onWake(cmd) }
+        main.post { firing = false; onWake(cmd) }
     }
 
     /** Iboraning o'zi: oxirgi ~1.7 s, boshidagi jimliksiz */
@@ -194,11 +201,11 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
     class Event(val mine: Boolean, val phrase: String, val score: Float)
 
     companion object {
-        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/orgat.py) */
+        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: android/test/wake/umumiy_sinov.py) */
         val PHRASE = mapOf(
-            "salom" to floatArrayOf(0.9f, 0.7f, 0.35f, 0.2f, 0.1f),
-            "hey" to floatArrayOf(0.97f, 0.9f, 0.5f, 0.3f, 0.15f),
-            "privet" to floatArrayOf(0.98f, 0.96f, 0.88f, 0.7f, 0.4f),
+            "salom" to floatArrayOf(0.93f, 0.7f, 0.3f, 0.15f, 0.08f),
+            "hey" to floatArrayOf(0.985f, 0.96f, 0.9f, 0.6f, 0.3f),
+            "privet" to floatArrayOf(0.97f, 0.9f, 0.7f, 0.4f, 0.2f),
         )
         /** Sezgirlik 0..4: ovoz egasi chegarasi. O'lchovda begonalarning 0.1 / 0.5 / 1 / 1.5 / 2 foizi o'tadi */
         private val OWN = floatArrayOf(2.1f, 1.4f, 1.0f, 0.75f, 0.45f)

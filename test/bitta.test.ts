@@ -7,7 +7,7 @@ process.env.DATABASE_URL ??= "postgres://x@127.0.0.1:1/x";
 process.env.OWNER_ID ??= "1";
 process.env.BOT_TOKEN ??= "1:x";
 const { gate, webAsk } = await import("../src/life/gate.js");
-const { cleanNotif, HIDDEN } = await import("../src/life/private.js");
+const { cleanNotif, hidePin, HIDDEN } = await import("../src/life/private.js");
 const { isStop } = await import("../src/life/stop.js");
 const { passwordProblem } = await import("../src/auth.js");
 

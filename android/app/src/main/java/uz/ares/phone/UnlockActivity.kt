@@ -62,12 +62,14 @@ class UnlockActivity : Activity() {
         val open: Boolean get() = latch != null
 
         /** Shu amallar uchun ekran ochiq bo'lishi kerak */
-        private val NEED = setOf("open_app", "open_url", "screen", "tap", "type", "scroll", "nav", "screenshot", "message", "settings")
+        private val NEED = setOf("open_app", "open_url", "screen", "tap", "type", "scroll", "nav", "screenshot", "message", "settings", "unlock")
+        /** Shaxsiy ma'lumot: telefonning o'zidan (ovozda) so'ralsa, qulf ochilishi kerak. Botdan so'ralsa — egasi baribir o'zi. */
+        private val PRIVATE = setOf("files", "file_get", "contacts", "location")
 
         /** Fon oqimidan. Qulf ochiq bo'lsa darhol qaytadi. */
         @Synchronized
         fun need(c: Context, action: String) {
-            if (action !in NEED || !ListenActivity.locked(c)) return
+            if ((action !in NEED && !(action in PRIVATE && AresService.busy)) || !ListenActivity.locked(c)) return
             Halt.check()
             // rad etilgan bo'lsa, shu ishning keyingi qadamlari uchun qayta-qayta so'ramaymiz
             if (SystemClock.elapsedRealtime() - refusedAt < 20_000 && refusedAt > 0) throw SecurityException(MSG)

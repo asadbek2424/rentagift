@@ -230,6 +230,9 @@ function noteTiming(rid: string, patch: Partial<Timing>) {
 
 /** Telefondan aytilgan ishda xavfli amal: o'sha telefonda barmoq izi so'raladi. Botdagi tugma ham ishlayveradi — qaysi biri oldin bo'lsa. */
 const askedBy = new Map<string, number>();
+const lockedAsks = new Set<string>();
+/** Hozir qulfdagi telefondan ovozda so'ralyaptimi: shaxsiy ma'lumotdan oldin qulf ochtiriladi */
+export const askedLocked = () => lockedAsks.size > 0;
 const fingers = new Map<string, number>();
 bus.on("approval", () => {
   const now = listPending();
@@ -265,7 +268,7 @@ async function ask(from: Conn, rid: string, text: string, voice = false, locked 
       "Wi-Fi/Bluetooth — phone_settings (oyna ochiladi), vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
       "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining barmoq izi bilan tasdiqlanadi." +
-      (locked ? " TELEFON HOZIR QULFDA, lekin hamma ishni ODATDAGIDEK bajar: ilova ochish, ekran, bosish va xabar kerak bo'lsa, kerakli tool'ni chaqiraver — telefonning o'zi egasidan barmoq izi yoki PIN so'raydi, ochilgach ish davom etadi. «Avval qulfdan chiqaring» deb to'xtama. Tool «egasi ochmadi» desa, bir gapda shuni ayt. PIN yoki parolni so'rama, terma va takrorlama. Egasi PIN'ni aytsa: uni aytish shart emasligini, barmoq izi yetishini ayt." : ""),
+      (locked ? " TELEFON HOZIR QULFDA, lekin hamma ishni ODATDAGIDEK bajar: ilova ochish, ekran, bosish va xabar kerak bo'lsa, kerakli tool'ni chaqiraver — telefonning o'zi egasidan barmoq izi yoki PIN so'raydi, ochilgach ish davom etadi. «Avval qulfdan chiqaring» deb to'xtama. Tool «egasi ochmadi» desa, bir gapda shuni ayt. SHAXSIY narsa (xabarlar, bildirishnomalar, xotira, yozishmalar, fayl, kontakt, joylashuv, kundalik) so'ralsa, AVVAL phone_unlock chaqir: gapirayotgan boshqa odam bo'lishi mumkin. Ochilmasa, shaxsiy narsani aytma. PIN yoki parolni so'rama, terma va takrorlama. Egasi PIN'ni aytsa: uni aytish shart emasligini, barmoq izi yetishini ayt." : ""),
     context: async () => {
       const from = talkSeen;
       talkSeen = Date.now();
@@ -302,7 +305,8 @@ async function ask(from: Conn, rid: string, text: string, voice = false, locked 
   const job = shared.bind(core.enqueue(text, shared.sink));
   jobs.set(rid, job);
   askedBy.set(rid, from.device.id);
-  void job.done.finally(() => (jobs.delete(rid), askedBy.delete(rid)));
+  if (locked) lockedAsks.add(rid);
+  void job.done.finally(() => (jobs.delete(rid), askedBy.delete(rid), lockedAsks.delete(rid)));
 }
 
 /**
