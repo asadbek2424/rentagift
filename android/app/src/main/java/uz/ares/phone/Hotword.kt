@@ -240,10 +240,10 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
     class Event(val mine: Boolean, val phrase: String, val score: Float)
 
     companion object {
-        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: juft.py, yolgiz.py). «Ares»: moslashgandan keyin 89 / 94 / 97 / 98 / 100% eshitadi, begona nutqda soatiga 0 / 0 / 0,1 / 0,35 / 1 marta (ovoz egasi tekshiruvidan OLDIN) */
+        /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: juft.py, yolgiz.py). «Ares»: moslashgandan keyin 79 / 89 / ~91 / 97 / 98% eshitadi, begona nutqda soatiga 0 / 0 / 0 / 0,1 / 0,35 marta (ovoz egasi tekshiruvidan OLDIN) */
         val PHRASE = mapOf(
-            "ares" to floatArrayOf(0.5f, 0.3f, 0.1f, 0.05f, 0.02f),
-            "salom" to floatArrayOf(0.85f, 0.5f, 0.2f, 0.1f, 0.05f),
+            "ares" to floatArrayOf(0.7f, 0.5f, 0.4f, 0.1f, 0.05f),
+            "salom" to floatArrayOf(0.85f, 0.65f, 0.4f, 0.15f, 0.05f),
         )
         /** Uyg'otgan so'zning o'zi: buyruq bilan birga tekshiriladi */
         @Volatile var last: ShortArray? = null

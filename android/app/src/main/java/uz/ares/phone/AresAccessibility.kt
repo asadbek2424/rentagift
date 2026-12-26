@@ -280,11 +280,14 @@ class AresAccessibility : AccessibilityService() {
             "saver" -> android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS
             else -> return null
         }
-        Thread.sleep(400) // parda yopilib bo'lsin
+        // parda ochiq qolsa, sozlama uning ostida qoladi
+        if (Build.VERSION.SDK_INT >= 31) performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        else if (rootInActiveWindow?.packageName == "com.android.systemui") performGlobalAction(GLOBAL_ACTION_HOME)
+        Thread.sleep(500)
         launch(Intent(i))
         fun key(): AccessibilityNodeInfo? {
             var hit: AccessibilityNodeInfo? = null
-            rootInActiveWindow?.takeIf { it.packageName?.toString()?.contains("settings") == true }?.let { r -> each(r, { n -> if (n.isCheckable && n.isVisibleToUser && (hit == null || (n.className?.contains("Switch") == true && hit?.className?.contains("Switch") != true))) hit = n }) }
+            (listOfNotNull(rootInActiveWindow) + windows.mapNotNull { it.root }).firstOrNull { it.packageName?.toString()?.contains("settings") == true }?.let { r -> each(r, { n -> if (n.isCheckable && n.isVisibleToUser && (hit == null || (n.className?.contains("Switch") == true && hit?.className?.contains("Switch") != true))) hit = n }) }
             return hit
         }
         fun wait(ms: Long, ok: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
@@ -293,7 +296,7 @@ class AresAccessibility : AccessibilityService() {
             return null
         }
         try {
-            val k = wait(5_000) { true } ?: throw IllegalStateException("Sozlama oynasida kalit topilmadi (${rootInActiveWindow?.packageName})")
+            val k = wait(5_000) { true } ?: throw IllegalStateException("Sozlama oynasida kalit topilmadi (${windows.mapNotNull { it.root?.packageName }.joinToString()})")
             if (k.isChecked == on) return JSONObject().put("what", what).put("on", on).put("changed", false)
             val b = clickableOf(k) ?: k
             if (!b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) gestureTap(k, false)
