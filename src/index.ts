@@ -384,7 +384,7 @@ bot.command("avto", async (ctx) => {
     audit("control", `Avto rejim: ${v === "avto" ? "yoqildi" : "o'chirildi"}`, { decision: v });
     return ctx.reply(
       v === "avto"
-        ? "🤖 AVTO REJIM yoqildi. ARES ishlarni o'zi hal qiladi. Faqat yuborish, o'chirish, o'rnatish va to'lovdan oldin «Ruxsat / Rad etish» so'raydi.\n/jurnal — oxirgi avtomatik amallar"
+        ? "🤖 AVTO REJIM yoqildi. O'zingiz buyurgan ishni so'ramasdan bajaradi: yuborish, o'chirish, o'rnatish ham. To'lovdan oldin va siz aytmagan narsada «Ruxsat / Rad etish» so'raydi.\n/jurnal — oxirgi avtomatik amallar"
         : "🔐 SO'RA rejimi: xavfli amallardan oldin Telegram'da ruxsat tugmasi keladi."
     );
   }
@@ -552,6 +552,7 @@ function telegramSink(chatId: number, said = "", msg?: Message): CoreSink {
   return {
     source: "telegram",
     owner: said !== "",
+    said,
     onProgress: (t) => ((live.note = t), tick()),
     onTool: full
       ? (ev) => {

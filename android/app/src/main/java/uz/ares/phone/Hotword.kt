@@ -13,7 +13,7 @@ import kotlin.math.abs
  *  2) ovoz bo'lsa — ibora modeli har 80 ms tekshiradi;
  *  3) faqat to'liq iboraga yonadi, kim aytsa ham. «Faqat mening ovozimga» yoqilgan bo'lsa, ovoz egasi ham tekshiriladi.
  */
-class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -> Unit) {
+class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?, phrase: String) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var loop: Thread? = null
     @Volatile var running = false
@@ -95,6 +95,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
             var top = 0f
             var topName = ""
             var after = -1
+            var music = false
             while (loop === me && !paused) {
                 val b = ShortArray(S)
                 if (!mic.read(b)) throw IllegalStateException("mikrofon uzildi")
@@ -113,9 +114,10 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                     top = 0f; peak = 0f; after = -1; continue
                 }
                 var p: Pair<Float, String> = 0f to ""
-                if (!was) { spot.reset(); for (r in ring) p = spot.push(r) } else p = spot.push(b)
+                if (!was) { music = Sound.loudHere(ctx); spot.reset(); for (r in ring) p = spot.push(r) } else p = spot.push(b)
                 val sens = Prefs.sens(ctx)
-                val th = PHRASE[p.second]?.get(sens) ?: 1f
+                // telefon karnayidan musiqa yoki video chalinyapti: qo'shiq so'zlariga yonib ketmasin
+                val th = PHRASE[p.second]?.get(if (music) 0 else sens) ?: 1f
                 if (p.first > top) { top = p.first; topName = p.second }
                 if (p.first > th) {
                     if (p.first > peak) { peak = p.first; name = p.second }
@@ -132,6 +134,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                 val pr = probe
                 val mine = sv >= need
                 val quiet = SystemClock.elapsedRealtime() < quietUntil
+                val shown = peak
                 peak = 0f
                 if (pr != null) { // «Sinov» bo'limi: faqat sanaymiz
                     pr(Event(mine, name, sv))
@@ -144,7 +147,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
                     else -> {
                         Prefs.bump(ctx, "wake")
                         quiet(3000)
-                        fire(mic, me)
+                        fire(mic, me, name, shown)
                         return
                     }
                 }
@@ -165,12 +168,13 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
      * Yondi. «Salom Ares, Chrome och» deb to'xtamay aytilgan bo'lsa — shu gapning o'zi buyruq bo'ladi;
      * to'xtab turilgan bo'lsa — signal chiqadi va buyruq kutiladi.
      */
-    private fun fire(mic: Mic, me: Thread) {
+    private fun fire(mic: Mic, me: Thread, name: String, p: Float) {
         firing = true
         paused = true
         loop = null
         running = false
         main.post { Overlay.listening(ctx) } // darhol ko'rinsin
+        AresService.instance?.woke(name, p) // javob beruvchi tayyorlanib tursin (ovoz yuborilmaydi)
         var cmd: ByteArray? = null
         try {
             val gate = SpeechGate(ctx)
@@ -187,7 +191,7 @@ class Hotword(private val ctx: Context, private val onWake: (tail: ByteArray?) -
             Log.w(AresService.TAG, "fire: ${e.message}")
         }
         mic.close()
-        main.post { firing = false; onWake(cmd) }
+        main.post { firing = false; onWake(cmd, name) }
     }
 
     /** Iboraning o'zi: oxirgi ~1.7 s, boshidagi jimliksiz */

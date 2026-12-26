@@ -138,12 +138,12 @@ class AresAccessibility : AccessibilityService() {
     }
 
     // ------------------------------------------------------------ amallar
-    fun tap(ref: Int?, text: String?, long: Boolean): JSONObject {
+    fun tap(ref: Int?, text: String?, long: Boolean, free: Set<String> = emptySet()): JSONObject {
         val n = node(ref, text)
         val target = clickableOf(n) ?: n
         val label = labelOf(target).trim()
         val pkg = rootInActiveWindow?.packageName?.toString() ?: ""
-        if (SEND.containsMatchIn(label.lowercase())) {
+        if (SEND.containsMatchIn(label.lowercase()) && !allowed(label.lowercase(), free)) {
             val ok = FingerActivity.ask(this, "ARES «${label.take(60)}» tugmasini bosmoqchi", "Ilova: ${appName(pkg)}")
             if (!ok) throw SecurityException("Egasi rad etdi — bosilmadi")
             Thread.sleep(500) // barmoq izi oynasi yopilsin
@@ -152,6 +152,56 @@ class AresAccessibility : AccessibilityService() {
         val done = target.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK) || gestureTap(target, long)
         if (!done) throw IllegalStateException("Bosib bo'lmadi")
         return settle()
+    }
+
+    // ------------------------------------------------------------ qulf: egasi ovoz chiqarib aytgan PIN (faqat tizimning qulf oynasida)
+    private fun keyguard(): AccessibilityNodeInfo? = windows.mapNotNull { it.root }.firstOrNull { it.packageName?.toString()?.contains("systemui") == true && pad(it).isNotEmpty() }
+
+    private fun each(n: AccessibilityNodeInfo, f: (AccessibilityNodeInfo) -> Unit, d: Int = 0) {
+        if (d > 40) return
+        f(n)
+        for (i in 0 until n.childCount) n.getChild(i)?.let { each(it, f, d + 1) }
+    }
+
+    /** Raqam → tugma. Parol maydoni bo'lsa kaliti -1 */
+    private fun pad(root: AccessibilityNodeInfo): Map<Int, AccessibilityNodeInfo> {
+        val m = HashMap<Int, AccessibilityNodeInfo>()
+        each(root, { n ->
+            if (n.isEditable && n.isPassword) m[-1] = n
+            val t = (n.text ?: n.contentDescription)?.toString()?.trim() ?: ""
+            val k = if (t.length == 1 && t[0].isDigit()) t[0] - '0' else Regex("key_?(\\d)$").find(n.viewIdResourceName ?: "")?.groupValues?.get(1)?.toInt()
+            if (k != null && (n.isClickable || m[k] == null)) m[k] = n
+        })
+        return if (m.containsKey(-1) || m.keys.count { it >= 0 } == 10) m else emptyMap()
+    }
+
+    /** true — terildi (to'g'riligini tizim tekshiradi). Raqamlar hech qayerga yozilmaydi. */
+    fun enterPin(pin: String): Boolean {
+        val end = android.os.SystemClock.elapsedRealtime() + 5_000
+        var root = keyguard()
+        while (root == null && android.os.SystemClock.elapsedRealtime() < end) { Thread.sleep(200); Halt.check(); root = keyguard() }
+        val r = root ?: return false
+        val p = pad(r)
+        val keys = p.keys.count { it >= 0 } == 10
+        if (keys) for (ch in pin) {
+            val n = p[ch - '0'] ?: return false
+            val b = clickableOf(n) ?: n
+            if (!b.performAction(AccessibilityNodeInfo.ACTION_CLICK) && !gestureTap(b, false)) return false
+            Thread.sleep(70)
+        } else {
+            val f = p[-1] ?: return false
+            f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, pin) })
+            if (Build.VERSION.SDK_INT >= 30) f.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        }
+        // ba'zi telefonlar (Xiaomi) o'zi tekshiradi, ba'zisida «OK» kerak
+        Thread.sleep(350)
+        if (!ListenActivity.locked(this)) return true
+        keyguard()?.let { k ->
+            var ok: AccessibilityNodeInfo? = null
+            each(k, { n -> if (Regex("key_enter|btn_?ok|enter_?key$").containsMatchIn(n.viewIdResourceName ?: "") || Regex("^(enter|ok|готово|ввод|kirish|tayyor|done)$", RegexOption.IGNORE_CASE).matches((n.contentDescription ?: n.text)?.toString()?.trim() ?: "")) ok = n })
+            ok?.let { b -> b.performAction(AccessibilityNodeInfo.ACTION_CLICK) || gestureTap(b, false) }
+        }
+        return true
     }
 
     fun type(ref: Int?, text: String): JSONObject {
@@ -286,6 +336,17 @@ class AresAccessibility : AccessibilityService() {
         @Volatile var gestureAt = 0L
 
         @Volatile var instance: AresAccessibility? = null
+
+        private val PAY = Regex("\\bpay|buy|order|transfer|checkout|to'la|tola|sotib|xarid|оплат|купить|заказ|перевест|заплат")
+        private val DEL = Regex("delete|remove|erase|uninstall|o'chir|ochir|удал|стереть")
+        private val INS = Regex("install|o'rnat|установ")
+
+        /** To'lov — har doim so'raladi; qolgani egasi shu ishda buyurgan bo'lsa so'ralmaydi */
+        fun allowed(label: String, free: Set<String>) = !PAY.containsMatchIn(label) && when {
+            DEL.containsMatchIn(label) -> "delete" in free
+            INS.containsMatchIn(label) -> "install" in free
+            else -> "send" in free || (Regex("confirm|tasdiq|подтверд|submit").containsMatchIn(label) && free.isNotEmpty())
+        }
 
         /** Bularni bosish xabar/pul/post yuboradi — har safar egasidan so'raladi */
         private val SEND = Regex("send|post|publish|submit|share|pay|buy|order|confirm|transfer|reply|tweet|yubor|jo'nat|jonat|delete|remove|erase|uninstall|install|o'chir|ochir|o'rnat|удал|стереть|установ|tasdiq|to'la|tola|sotib|ulash|joyla|e'lon|отправ|опубликов|подтверд|оплат|купить|заказ|перевест|поделит|ответ")

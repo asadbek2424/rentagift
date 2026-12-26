@@ -34,6 +34,43 @@ X
 mk uz.sinov.hamyonbank "Sinov Bank" "Hisobingiz 1250000"
 mk uz.sinov.kodli "Kodli oyna" "Kirish kodi 482913"
 mk uz.sinov.yubor "Sinov oyna" "Yuborish tugmasi"
+mk uz.sinov.tolov "Sinov to'lov" "To'lash tugmasi"
+# YouTube o'rnidagi sinov ilovasi: havolani ochadi, «chaladi», keyingisiga o'tadi
+D=$T/tube; mkdir -p "$D/o"
+cat > "$D/Main.java" <<'X'
+package uz.sinov.tube;
+import android.app.Activity;import android.content.Intent;import android.media.*;import android.media.session.*;import android.os.Bundle;
+public class Main extends Activity{
+  MediaSession s;int n=1;String v="?";boolean on;AudioTrack t;AudioManager am;AudioFocusRequest fr;
+  public void onCreate(Bundle b){super.onCreate(b);am=getSystemService(AudioManager.class);
+    t=new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()).setAudioFormat(new AudioFormat.Builder().setSampleRate(8000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(16000).build();
+    t.write(new short[8000],0,8000);t.setLoopPoints(0,8000,-1);
+    fr=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener(c->{if(c==AudioManager.AUDIOFOCUS_GAIN){if(on)st(true);}else if(c==AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)st(false);else{on=false;st(false);}}).build();
+    s=new MediaSession(this,"tube");s.setCallback(new MediaSession.Callback(){
+      public void onPlay(){go();}public void onPause(){on=false;st(false);}public void onSkipToNext(){n++;md();go();}public void onSkipToPrevious(){n--;md();go();}});
+    s.setActive(true);in(getIntent());}
+  protected void onNewIntent(Intent i){in(i);}
+  void in(Intent i){if(i.getData()!=null){v=i.getData().getQueryParameter("v");n=1;}md();if(i.getData()!=null)go();}
+  void go(){on=true;am.requestAudioFocus(fr);st(true);}
+  void md(){s.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,v+" "+n).putString(MediaMetadata.METADATA_KEY_ARTIST,"Sinov").build());setTitle(v+" "+n);}
+  void st(boolean p){try{if(p)t.play();else t.pause();}catch(Exception e){}s.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS).setState(p?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,0,1f).build());}
+}
+X
+cat > "$D/m.xml" <<'X'
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="uz.sinov.tube" android:versionCode="1" android:versionName="1">
+<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+<application android:label="Sinov musiqa"><activity android:name=".Main" android:launchMode="singleTask" android:exported="true">
+<intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" android:host="www.youtube.com" /></intent-filter>
+</activity></application></manifest>
+X
+javac -nowarn -source 8 -target 8 -bootclasspath "$PL" -d "$D/o" "$D/Main.java"
+"$BT/d8" --min-api 26 --lib "$PL" --output "$D" $(find "$D/o" -name '*.class')
+"$BT/aapt2" link -o "$D/a.apk" -I "$PL" --manifest "$D/m.xml"
+(cd "$D" && zip -q a.apk classes.dex)
+"$BT/zipalign" -f 4 "$D/a.apk" "$D/b.apk"
+"$BT/apksigner" sign --ks "$T/k.jks" --ks-pass pass:sinov123 --out "$T/uz.sinov.tube.apk" "$D/b.apk"
 # sinov ovozlari: «egasi» (ayol), begona ikki kishi — o'rgatishda ishlatilmagan ovozlar
 V=$T/v; mkdir -p "$V"; B=https://huggingface.co/rhasspy/piper-voices/resolve/main
 for v in ru/ru_RU/irina/medium ru/ru_RU/dmitri/medium tr/tr_TR/dfki/medium; do IFS=/ read -r a b c d <<< "$v"; for e in onnx onnx.json; do curl -sSfLo "$V/$c.$e" "$B/$v/$b-$c-$d.$e"; done; done

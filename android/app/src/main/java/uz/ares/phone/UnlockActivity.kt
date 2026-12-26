@@ -14,7 +14,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Buyruq ekranni talab qiladi, telefon esa qulfda: tizimning o'z qulf oynasi chiqadi (barmoq izi, yuz yoki PIN).
- * Egasi ochgach ish o'zi davom etadi. PIN'ni ARES bilmaydi, so'ramaydi va termaydi.
+ * Egasi ochgach ish o'zi davom etadi.
+ * PIN'ni ovoz chiqarib aytsa ham bo'ladi (sozlamada o'chiriladi): ARES uni tizim oynasida teradi, saqlamaydi va jurnalga yozmaydi.
+ * Ketma-ket 3 marta noto'g'ri bo'lsa, 10 daqiqa ovozda qabul qilinmaydi.
  */
 class UnlockActivity : Activity() {
     private var asked = false
@@ -62,9 +64,12 @@ class UnlockActivity : Activity() {
         val open: Boolean get() = latch != null
 
         /** Shu amallar uchun ekran ochiq bo'lishi kerak */
-        private val NEED = setOf("open_app", "open_url", "screen", "tap", "type", "scroll", "nav", "screenshot", "message", "settings", "unlock")
+        private val NEED = setOf("open_app", "open_url", "screen", "tap", "type", "scroll", "nav", "screenshot", "message", "settings", "unlock", "play")
         /** Shaxsiy ma'lumot: telefonning o'zidan (ovozda) so'ralsa, qulf ochilishi kerak. Botdan so'ralsa — egasi baribir o'zi. */
         private val PRIVATE = setOf("files", "file_get", "contacts", "location")
+
+        private val fails = ArrayList<Long>()
+        private fun wrong(): Int { fails.removeAll { SystemClock.elapsedRealtime() - it > 10 * 60_000 }; return fails.size }
 
         /** Fon oqimidan. Qulf ochiq bo'lsa darhol qaytadi. */
         @Synchronized
@@ -74,17 +79,51 @@ class UnlockActivity : Activity() {
             // rad etilgan bo'lsa, shu ishning keyingi qadamlari uchun qayta-qayta so'ramaymiz
             if (SystemClock.elapsedRealtime() - refusedAt < 20_000 && refusedAt > 0) throw SecurityException(MSG)
             val l = CountDownLatch(1)
+            var why = ""
             result = false
             latch = l
             try {
                 AresService.instance?.hold("Telefonni oching, davom etaman")
                 (AresAccessibility.instance ?: c).startActivity(Intent(c, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or Intent.FLAG_ACTIVITY_NO_ANIMATION))
-                val end = SystemClock.elapsedRealtime() + 45_000
-                // egasi boshqa yo'l bilan (barmoq izi) ochsa ham bilamiz
-                while (SystemClock.elapsedRealtime() < end && !l.await(300, TimeUnit.MILLISECONDS)) if (!ListenActivity.locked(c)) break
+                val end = SystemClock.elapsedRealtime() + 50_000
+                var pin = AresService.takePin()
+                val svc = AresService.instance
+                val acc = AresAccessibility.instance
+                // ovozda PIN faqat shu telefondan gapirib so'ralgan ishda; botdan kelgan buyruqda mikrofon yoqilmaydi
+                var voice = Prefs.voicePin(c) && svc != null && acc != null && AresService.busy && wrong() < 3
+                if (!voice && pin != null) why = if (wrong() >= 3) "PIN 3 marta noto'g'ri aytildi. Hozir barmoq izi bilan oching" else if (acc == null) "PIN'ni terish uchun «Maxsus imkoniyatlar»da ARES'ni yoqing" else ""
+                var hear: java.util.concurrent.Future<String?>? = null
+                var again = false
+                try {
+                    // egasi boshqa yo'l bilan (barmoq izi) ochsa ham bilamiz
+                    while (SystemClock.elapsedRealtime() < end && !l.await(200, TimeUnit.MILLISECONDS)) {
+                        if (!ListenActivity.locked(c)) break
+                        if (!voice) continue
+                        val p = pin
+                        if (!p.isNullOrEmpty()) {
+                            pin = null
+                            if (!acc!!.enterPin(p)) { voice = false; svc?.hold("PIN oynasi topilmadi, o'zingiz oching"); continue }
+                            val t = SystemClock.elapsedRealtime() + 2_500
+                            while (SystemClock.elapsedRealtime() < t && ListenActivity.locked(c)) Thread.sleep(100)
+                            if (!ListenActivity.locked(c)) break
+                            fails += SystemClock.elapsedRealtime()
+                            why = "PIN to'g'ri kelmadi"
+                            again = true
+                            if (wrong() >= 3) voice = false
+                        } else if (hear == null) hear = svc!!.hearPin(again)
+                        else if (hear.isDone) {
+                            pin = try { hear.get() } catch (_: Exception) { null }
+                            hear = null
+                            if (pin == null) voice = false // aytmadi: barmoq izini kutamiz
+                            else if (pin.isEmpty()) again = true
+                        }
+                    }
+                } finally {
+                    hear?.cancel(true)
+                }
                 if (ListenActivity.locked(c) && !result) {
                     refusedAt = SystemClock.elapsedRealtime()
-                    throw SecurityException(MSG)
+                    throw SecurityException(if (why.isNotEmpty()) "Telefon qulfda qoldi. $why" else MSG)
                 }
                 refusedAt = 0
             } finally {

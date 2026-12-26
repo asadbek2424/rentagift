@@ -18,7 +18,7 @@ import org.json.JSONObject
 /** Telefonning o'zini boshqarish: musiqa, ovoz, budilnik, taymer, chiroq, yorqinlik, sozlamalar oynalari. */
 object Device {
     // ------------------------------------------------------------ musiqa / media
-    private fun sessions(c: Context) = try {
+    fun controllers(c: Context) = try {
         c.getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(c, AresNotificationListener::class.java))
     } catch (e: SecurityException) {
         null // «Bildirishnomalarga kirish» berilmagan — faol musiqa ilovasini bilib bo'lmaydi
@@ -31,7 +31,7 @@ object Device {
     }
 
     fun nowPlaying(c: Context): JSONObject {
-        val list = sessions(c) ?: return JSONObject().put("note", "Faol musiqa ilovasini bilish uchun «Bildirishnomalarga kirish» ruxsati kerak")
+        val list = controllers(c) ?: return JSONObject().put("note", "Faol musiqa ilovasini bilish uchun «Bildirishnomalarga kirish» ruxsati kerak")
         val arr = JSONArray()
         for (s in list) {
             val st = s.playbackState?.state
@@ -39,6 +39,7 @@ object Device {
             arr.put(
                 JSONObject().put("app", appName(c, s.packageName)).put("pkg", s.packageName)
                     .put("playing", st == PlaybackState.STATE_PLAYING)
+                    .put("held", s.packageName == Sound.held) // suhbat uchun jim turibdi, chalinayotgan edi
                     .put("title", md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) ?: JSONObject.NULL)
                     .put("artist", md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST) ?: JSONObject.NULL)
             )
@@ -47,7 +48,41 @@ object Device {
         return JSONObject().put("sessions", arr).put("music_active", am.isMusicActive)
     }
 
+    /** Buyruq aynan chalinayotgan (yoki suhbat uchun jim turgan) ilovaga boradi */
+    private fun target(c: Context) = controllers(c)?.let { l -> l.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: l.firstOrNull { it.packageName == Sound.held } ?: l.firstOrNull { it.metadata != null } ?: l.firstOrNull() }
+
+    private fun titleOf(m: android.media.session.MediaController?) = m?.metadata?.let { it.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) + "|" + it.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST) }
+
     fun media(c: Context, action: String): JSONObject {
+        val m = if (action == "status") null else target(c)
+        if (m != null) {
+            val t = m.transportControls
+            val before = titleOf(m)
+            if (action != "pause" && action != "stop") Sound.release(c)
+            when (action) {
+                "play" -> t.play()
+                "pause", "stop" -> { t.pause(); Sound.held = null }
+                "toggle" -> if (m.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
+                "next" -> t.skipToNext()
+                "prev", "previous" -> t.skipToPrevious()
+                else -> throw IllegalArgumentException("Noma'lum amal: $action")
+            }
+            if (action != "next" && action != "prev" && action != "previous") {
+                SystemClock.sleep(350)
+                return nowPlaying(c).put("done", action)
+            }
+            // qo'shiq haqiqatan almashganini kutamiz
+            val end = SystemClock.elapsedRealtime() + 3_500
+            while (SystemClock.elapsedRealtime() < end) {
+                SystemClock.sleep(200)
+                Halt.check()
+                val now = titleOf(target(c))
+                if (now != null && now != before) { t.play(); SystemClock.sleep(150); return nowPlaying(c).put("done", action).put("changed", true) }
+            }
+            if (action == "next" || before == null) Music.step(c, if (action == "next") 1 else -1)?.let { r -> return nowPlaying(c).put("done", action).put("changed", true).put("title", r.optString("title")) }
+            t.play()
+            return nowPlaying(c).put("done", action).put("changed", false)
+        }
         val key = when (action) {
             "play" -> KeyEvent.KEYCODE_MEDIA_PLAY
             "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
@@ -81,8 +116,8 @@ object Device {
         try {
             when {
                 a.has("level") -> am.setStreamVolume(s, (a.getInt("level").coerceIn(0, 100) * max + 50) / 100, AudioManager.FLAG_SHOW_UI)
-                a.optString("change") == "up" -> am.adjustStreamVolume(s, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
-                a.optString("change") == "down" -> am.adjustStreamVolume(s, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                a.optString("change") == "up" -> repeat(a.optInt("by", 1).coerceIn(1, 6)) { am.adjustStreamVolume(s, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI) }
+                a.optString("change") == "down" -> repeat(a.optInt("by", 1).coerceIn(1, 6)) { am.adjustStreamVolume(s, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI) }
                 a.optString("change") == "mute" -> am.adjustStreamVolume(s, AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI)
                 a.optString("change") == "unmute" -> am.adjustStreamVolume(s, AudioManager.ADJUST_UNMUTE, AudioManager.FLAG_SHOW_UI)
             }

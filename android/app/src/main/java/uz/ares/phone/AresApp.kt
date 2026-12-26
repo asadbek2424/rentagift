@@ -60,6 +60,9 @@ object Prefs {
     /** O'z ovozini tanish himoyasi: ARES gapirayotganda va undan keyin qisqa vaqt uyg'onmaslik, AEC/NS */
     fun echoGuard(c: Context) = p(c).getBoolean("echo_guard", true)
     fun setEchoGuard(c: Context, on: Boolean) = p(c).edit().putBoolean("echo_guard", on).apply()
+    /** Qulfda PIN'ni ovoz chiqarib aytib ochish (egasining talabi). PIN saqlanmaydi */
+    fun voicePin(c: Context) = p(c).getBoolean("voice_pin", true)
+    fun setVoicePin(c: Context, on: Boolean) = p(c).edit().putBoolean("voice_pin", on).apply()
     /** Uyg'otish statistikasi (faqat shu telefonda) */
     fun stat(c: Context, k: String) = p(c).getInt("st_$k", 0)
     fun bump(c: Context, k: String) = synchronized(this) { p(c).edit().putInt("st_$k", stat(c, k) + 1).apply() }

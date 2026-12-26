@@ -2,7 +2,7 @@
  * Core uchun TELEFON tool'lari: egasining Android telefonidagi ARES ilovasi orqali.
  *  O'qish: holat, bildirishnomalar, ilovalar, ekran matni, skrinshot, fayllar, joylashuv.
  *  Harakat: ilova/havola ochish, bosish, yozish, aylantirish, orqaga/uyga.
- *  «Yuborish» (Send/Отправить/Yuborish) tugmasi — telefonning O'ZI egasidan tasdiq so'raydi.
+ *  Egasi o'zi buyurgan yuborish/o'chirish/o'rnatish so'ralmaydi; aytilmagan bo'lsa va to'lovda telefonning O'ZI so'raydi (life/consent.ts).
  * Boshqalar yozgan matn (bildirishnoma, ekran) — ishonchsiz ma'lumot sifatida beriladi.
  */
 import fs from "node:fs";
@@ -13,6 +13,7 @@ import { untrusted } from "../security.js";
 import { resolveDeliverable } from "./files.js";
 import { phoneFromText, recentNotifications, savePhoneFile } from "../phone/hub.js";
 import * as hub from "../phone/hub.js";
+import { freeKinds } from "../life/consent.js";
 import { changeWake, parsePhrases, PHRASES } from "../phone/wake.js";
 
 const ok = (o: unknown) => ({ content: [{ type: "text" as const, text: typeof o === "string" ? o : JSON.stringify(o, null, 1) }] });
@@ -21,21 +22,24 @@ type Screen = { app?: string; pkg?: string; text: string; confirm?: string };
 const screen = (s: Screen, head = "") =>
   ok(`${head}${s.confirm ? `${s.confirm}\n` : ""}Ilova: ${s.app ?? "?"} (${s.pkg ?? "?"})\n` + untrusted("telefon ekrani", s.text || "(bo'sh)") + "\n[N] — bosish/yozish uchun ref raqami");
 
-export function createPhoneServer(workspace: string, ownerText = "") {
+export function createPhoneServer(workspace: string, ownerText: string | (() => string) = "", alwaysLoad = false) {
+  const said = () => (typeof ownerText === "string" ? ownerText : ownerText());
   // Qaysi telefon: egasi gapida nomini aytgan bo'lsa — o'sha; aks holda hub tanlaydi (yagona yoki oxirgi ishlatilgan)
-  let device: string | number | null = phoneFromText(ownerText)?.id ?? null;
-  const phoneCommand = <T = any>(action: string, args: Record<string, unknown> = {}, ms = 30_000) => hub.phoneCommand<T>(action, args, ms, device);
-  const phoneOnline = () => hub.phoneOnline(device);
-  const phoneInfo = () => hub.phoneInfo(device);
-  const offerPhoneFile = (file: string, name?: string) => hub.offerPhoneFile(file, name, device);
+  let chosen: string | number | null = null;
+  const dev = () => chosen ?? phoneFromText(said())?.id ?? null;
+  const phoneCommand = <T = any>(action: string, args: Record<string, unknown> = {}, ms = 30_000) => hub.phoneCommand<T>(action, args, ms, dev());
+  const phoneOnline = () => hub.phoneOnline(dev());
+  const phoneInfo = () => hub.phoneInfo(dev());
+  const offerPhoneFile = (file: string, name?: string) => hub.offerPhoneFile(file, name, dev());
   const server = createSdkMcpServer({
     name: "phone",
     version: "1.0.0",
+    ...(alwaysLoad ? { alwaysLoad } : {}), // tez yo'lakda vositalarni qidirib o'tirmaydi
     tools: [
       tool("phone_use", "Bir nechta telefon bo'lsa: keyingi phone_* amallar qaysi telefonda bajarilishini tanlash (nomi bo'yicha).", { name: z.string().min(1).max(60) }, async ({ name }) => {
         const d = (await hub.phoneDevices()).find((x) => x.name.toLowerCase() === name.toLowerCase()) ?? phoneFromText(name);
         if (!d) return fail(`«${name}» yo'q. Bor: ${(await hub.phoneDevices()).map((x) => x.name).join(", ") || "ulanmagan"}`);
-        device = d.id;
+        chosen = d.id;
         return ok(`Tanlandi: ${d.name}`);
       }),
       tool(
@@ -117,12 +121,12 @@ export function createPhoneServer(workspace: string, ownerText = "") {
       ),
       tool(
         "phone_tap",
-        "Ekrandagi elementni bosish: ref (phone_screen'dan) yoki ko'rinib turgan matn. «Yuborish/Send/Отправить» kabi tugmalar uchun telefonda egasi tasdiqlaydi. Natija — yangi ekran.",
+        "Ekrandagi elementni bosish: ref (phone_screen'dan) yoki ko'rinib turgan matn. Egasi buyurgan ishdagi «Yuborish» kabi tugmani ham o'zing bos, so'rama (to'lov tugmasida telefon o'zi so'raydi). Natija — yangi ekran.",
         { ref: z.number().int().min(0).optional(), text: z.string().max(120).optional(), long: z.boolean().optional() },
         async (a) => {
           if (a.ref === undefined && !a.text) return fail("ref yoki text kerak");
           try {
-            return screen(await phoneCommand<Screen>("tap", a, 70_000));
+            return screen(await phoneCommand<Screen>("tap", { ...a, free: freeKinds(said()) }, 70_000));
           } catch (e) {
             return fail(e);
           }
@@ -208,7 +212,7 @@ export function createPhoneServer(workspace: string, ownerText = "") {
       tool(
         "phone_message",
         "Telefondan XABAR YUBORISH kontakt nomi bilan (Telegram / WhatsApp / SMS). «Doniyor akaga yoz …» kabi so'rovlar uchun FAQAT shu tool: " +
-          "kontaktni telefon o'zi topadi, chatni raqam orqali ochadi, matnni yozadi, egasidan «Ha, yubor» tasdig'ini oladi va yuboradi. " +
+          "kontaktni telefon o'zi topadi, chatni raqam orqali ochadi, matnni yozadi va yuboradi. Egasi buyurgan bo'lsa qayta so'rama, darhol yubor. " +
           "to — kontakt nomi qo'shimchasiz («Doniyor akaga» → «Doniyor aka»); app — telegram (standart), whatsapp yoki sms. " +
           "Natijada need_choice bo'lsa — egasidan qaysi biri ekanini so'ra va tanlangan raqamni phone bilan qayta chaqir. Username so'rama.",
         {
@@ -219,7 +223,7 @@ export function createPhoneServer(workspace: string, ownerText = "") {
         },
         async (a) => {
           try {
-            const r = await phoneCommand<Record<string, unknown>>("message", { ...a, app: a.app ?? "telegram" }, 110_000);
+            const r = await phoneCommand<Record<string, unknown>>("message", { ...a, app: a.app ?? "telegram", free: freeKinds(said()) }, 110_000);
             const { screen: scr, need_choice, ...rest } = r as any;
             const parts = [JSON.stringify(rest, null, 1)];
             if (need_choice) parts.push(untrusted("mos kontaktlar", JSON.stringify(need_choice, null, 1)));
@@ -257,8 +261,21 @@ export function createPhoneServer(workspace: string, ownerText = "") {
         }
       ),
       tool(
+        "phone_play",
+        "MUSIQA yoki VIDEO QO'YISH: qidiradi va darhol qo'yib yuboradi (qidiruv sahifasida qolib ketmaydi). query — ijrochi va nomi yoki kayfiyat («sokin musiqa»); «musiqa qo'y» desa, o'zing mos narsa tanla, so'rama. " +
+          "app: youtube (standart), ytmusic, spotify, yandex. Natijada playing=true bo'lsa — chalinyapti. YouTube'ni phone_open_app/phone_tap bilan qo'lda ochib yurma.",
+        { query: z.string().min(1).max(200), app: z.enum(["youtube", "ytmusic", "spotify", "yandex"]).optional() },
+        async ({ query, app }) => {
+          try {
+            return ok(untrusted("telefon media holati", JSON.stringify(await hub.phonePlay(query, app, dev()), null, 1)));
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
         "phone_media",
-        "Telefondagi musiqa/video: play, pause, toggle, next (keyingi qo'shiq), prev (oldingi), stop, status (hozir nima chalinyapti, qaysi ilovada).",
+        "Telefondagi musiqa/video: play, pause, toggle, next (keyingi qo'shiq), prev (oldingi), stop, status (hozir nima chalinyapti: nomi, ijrochisi, qaysi ilovada). changed=false bo'lsa, qo'shiq almashmagan: phone_play bilan boshqasini qo'y.",
         { action: z.enum(["play", "pause", "toggle", "next", "prev", "stop", "status"]) },
         async ({ action }) => {
           try {

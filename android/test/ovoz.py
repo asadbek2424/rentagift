@@ -36,3 +36,4 @@ save('oxshash',sil(1.5),*sum(([say('irina',t),sil(1.6)] for t in('арес','с�
 save('jim',sil(1.5),sure('irina','салом арес','salom'),sil(12))
 save('b1',sil(1.5),sure('dmitri','салом арес','salom'),sil(2.2),say('dmitri',C),sil(8))
 save('b2',sil(1.5),sure('dfki','hey ares','hey'),sil(2.2),say('dmitri',C),sil(8))
+save('gap',sil(.6),say('irina',C),sil(10))

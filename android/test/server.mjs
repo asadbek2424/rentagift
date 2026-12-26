@@ -18,17 +18,18 @@ const wss=new WebSocketServer({server:srv,path:'/phone/ws'});
 wss.on('connection',w=>w.on('message',raw=>{const m=JSON.parse(String(raw));
   if(m.type==='auth'){auths++;ws=w;w.info=m.info;w.tok=m.token;if(m.token!==TOKEN)return w.close(4003);w.send(JSON.stringify(approved?{type:'ready',name:'x',tts:false}:{type:'wait',text:'Botda yoki saytda «Ha, meniki» ni bosing'}));return}
   if(m.type==='result'){waits.get(m.id)?.(m);waits.delete(m.id)}
+  if(m.type==='pin'){pins.push(m);w.send(JSON.stringify({type:'pin',rid:m.rid,pin:pinAns}))}if(m.type==='woke')wokes.push(m);
   if(m.type==='notif')notifs.push(...m.items);
   if(m.type==='ask'){m.at=Date.now();asks.push(m);if(m.audio)w.send(JSON.stringify({type:'heard',rid:m.rid,text:'ikki qo\'shuv ikki'}));if(slow)return;setTimeout(()=>{w.send(JSON.stringify({type:'reply',rid:m.rid,ok:true,text:'To\'rt bo\'ladi, Yusufbek.',voice:long,say_local:'Tort boladi'}));if(long){const p=fs.readFileSync(T+'orgat.pcm').subarray(0,32000*25),h=Buffer.alloc(44);h.write('RIFF',0);h.writeUInt32LE(36+p.length,4);h.write('WAVEfmt ',8);h.writeUInt32LE(16,16);h.writeUInt16LE(1,20);h.writeUInt16LE(1,22);h.writeUInt32LE(16000,24);h.writeUInt32LE(32000,28);h.writeUInt16LE(2,32);h.writeUInt16LE(16,34);h.write('data',36);h.writeUInt32LE(p.length,40);w.send(JSON.stringify({type:'speech',rid:m.rid,data:Buffer.concat([h,p]).toString('base64')}))}},1500)}
   if(m.type==='approve_answer')answers.push(m);if(m.type==='wake_state')wst.push(m.wake);if(m.type==='test_report')reports.push(m.text)}));
 srv.listen(8443,'0.0.0.0');
 const cmd=(action,args={},ms=40000)=>{const id='c'+(++n);const t0=Date.now();return new Promise(r=>{waits.set(id,m=>r({...m,ms:Date.now()-t0}));ws.send(JSON.stringify({type:'cmd',id,action,args}));setTimeout(()=>{if(waits.delete(id))r({ok:false,error:'JAVOB YO\'Q',ms:Date.now()-t0})},ms)})};
-let slow=false,long=false,uiErr='';const ui=()=>{for(let i=0;i<5;i++){adb('shell','unlink','/sdcard/ui.xml');uiErr=adb('shell','uiautomator','dump','/sdcard/ui.xml');const x=adb('shell','cat','/sdcard/ui.xml');if(/<hierarchy/.test(x))return x}return ''};
+let pins=[],pinAns='',wokes=[];let slow=false,long=false,uiErr='';const ui=()=>{for(let i=0;i<5;i++){adb('shell','unlink','/sdcard/ui.xml');uiErr=adb('shell','uiautomator','dump','/sdcard/ui.xml');const x=adb('shell','cat','/sdcard/ui.xml');if(/<hierarchy/.test(x))return x}return ''};
 const tapText=t=>{const s=ui();const m=new RegExp('text="'+t+'"[^>]*?bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"','i').exec(s);if(m&&process.env.XY)console.log('    bosildi',t,m.slice(1).join());if(m)adb('shell','input','tap',String((+m[1]+ +m[3])/2|0),String((+m[2]+ +m[4])/2|0));return !!m};
 const link=k=>adb('shell',`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'ares://ulash?kod=${k}'`);
 const acc=()=>{adb('shell','settings','put','secure','enabled_accessibility_services','uz.ares.phone/uz.ares.phone.AresAccessibility');adb('shell','settings','put','secure','accessibility_enabled','1')};
 
-for(const p of ['hamyonbank','kodli','yubor'])ck('sinov ilovasi '+p,/Success/.test(adb('install','-r',T+`uz.sinov.${p}.apk`)));
+for(const p of ['hamyonbank','kodli','yubor','tolov','tube'])ck('sinov ilovasi '+p,/Success/.test(adb('install','-r',T+`uz.sinov.${p}.apk`)));
 adb('shell','pm','clear','uz.ares.phone');adb('shell','run-as','uz.ares.phone','mkdir','-p','files');adb('shell','run-as','uz.ares.phone','touch','files/mic.on');for(const p of ['POST_NOTIFICATIONS','RECORD_AUDIO'])adb('shell','pm','grant','uz.ares.phone','android.permission.'+p);
 adb('shell','appops','set','uz.ares.phone','MANAGE_EXTERNAL_STORAGE','allow');adb('logcat','-c');
 // 1) ulash
@@ -72,6 +73,18 @@ ws.send(JSON.stringify({type:'approve',id:'aaaa1111',title:'Faylni o\'chirish',d
 ck('serverdagi amal telefonda PIN bilan tasdiqlandi',(await until(()=>answers.length,8000))&&answers[0].ok===true&&answers[0].id==='aaaa1111',answers);
 ws.send(JSON.stringify({type:'approve',id:'bbbb2222',title:'Xabar yuborish',detail:'Ali'}));await zz(3000);ws.send(JSON.stringify({type:'approve_done',id:'bbbb2222'}));await zz(2500);ck('botda javob berilsa telefondagi savol yopiladi',!/FingerActivity/.test(top())&&answers.length===1,{top:top(),answers});
 r=await cmd('nav',{key:'home'});ck('to\'xtatishdan keyin yangi buyruq ishlaydi',r.ok,r);
+// 4b) egasi buyurgan yuborish so'ralmaydi; to'lov baribir so'raladi
+adb('shell','am','start','-W','-n','uz.sinov.yubor/android.app.Activity');await zz(1500);r=await cmd('tap',{text:'Yuborish',free:['send']},20000);ck('buyurilgan yuborish: barmoq izisiz bosildi',r.ok&&r.ms<6000,r);
+adb('shell','am','start','-W','-n','uz.sinov.yubor/android.app.Activity');await zz(1200);p=cmd('tap',{text:'Yuborish',free:['delete']},70000);await zz(3000);ck('buyurilmagan yuborish: so\'raladi',/FingerActivity/.test(top()),top());ws.send(JSON.stringify({type:'cancel'}));r=await p;await zz(1500);
+adb('shell','am','start','-W','-n','uz.sinov.tolov/android.app.Activity');await zz(1200);p=cmd('tap',{text:"To'lash",free:['send','delete','install']},70000);await zz(3000);ck('to\'lov tugmasi: baribir so\'raladi',/FingerActivity/.test(top()),top());ws.send(JSON.stringify({type:'cancel'}));r=await p;await zz(1500);
+// 4c) musiqa: qo'yiladi, almashadi, to'xtaydi
+const media=(a,x={})=>cmd('media',{action:a,...x}),tube=r=>r.data?.sessions?.find(x=>x.pkg==='uz.sinov.tube');
+r=await cmd('play',{query:'sinov',video:'abcdefghijk',title:'Sinov'},45000);ck('musiqa qo\'yildi va chalinyapti',r.ok&&r.data.playing===true&&/uz\.sinov\.tube/.test(top()),{r,top:top()});console.log('    ',r.ms,'ms');
+r=await media('next');ck('«keyingi»: qo\'shiq almashdi',r.ok&&r.data.changed&&tube(r)?.title==='abcdefghijk 2'&&tube(r)?.playing,r);console.log('    ',r.ms,'ms');
+r=await media('prev');ck('«oldingi»',r.ok&&tube(r)?.title==='abcdefghijk 1',r);
+r=await media('pause');ck('«to\'xtat»',r.ok&&tube(r)?.playing===false,r);r=await media('play');ck('«davom ettir»',r.ok&&tube(r)?.playing===true,r);
+r=await cmd('open_app',{query:'Settings',fast:true});ck('ilova tez ochildi',r.ok&&r.ms<1500,r);r=await cmd('open_app',{query:'ettin',fast:true});ck('noaniq nom: boshqa ilova ochilmaydi',!r.ok&&/topilmadi/.test(r.error),r);
+r=await cmd('play',{query:'Yulduz Usmonova'},45000);console.log('    YouTube qidiruvi (haqiqiy sayt):',JSON.stringify(r).slice(0,300));await cmd('nav',{key:'home'});await media('pause');
 // 5) fayl
 adb('shell',"mkdir -p /sdcard/Download && echo -n hisobot-2026 > /sdcard/Download/hisobot.txt");
 r=await cmd('files',{dir:'downloads'});const f=r.data?.items?.find(i=>i.name==='hisobot.txt');ck('fayl topildi',!!f,r);
@@ -88,7 +101,11 @@ const svc=()=>adb('shell','dumpsys','activity','services','uz.ares.phone');await
 const wake=async(n,ms=22000)=>{const k=asks.length;mic(n);const a=await until(()=>asks[k],ms);await zz(a?13000:500);return a} // javobdan keyingi suhbat tinglashi ham tugasin;
 const ok1=l=>{const m=/egasi=(-?[\d.]+) chegara=(-?[\d.]+)/.exec(l);return m&&+m[1]>=+m[2]};const wavs=a=>a?Buffer.from(a.audio,'base64').length/32000:0;
 for(const[n,t]of[['salom','Salom Ares'],['hey','Hey Ares'],['privet','Privet Ares']]){const a=await wake(n);ck(`«${t}»: yondi, buyruq keldi`,a&&wavs(a)>1&&wavs(a)<5,gl());console.log('    buyruq',wavs(a).toFixed(1),'s',wl().at(-1))}
-let a=await wake('birga');ck('to\'xtamay aytilgan gap ham buyruq bo\'ldi',a&&wavs(a)>1&&wavs(a)<6,gl());
+let a=asks.at(-1);ck('buyruqda qaysi ibora yoqqani bor, server oldindan xabar oldi',a?.wake==='privet'&&wokes.some(w=>w.phrase==='privet'&&w.p>.5),{w:wokes.slice(-3),a:a?.wake});
+await media('play');await zz(800);slow=true;const kM=asks.length;mic('salom');await until(()=>asks[kM],22000);r=await media('status');ck('buyruq paytida musiqa jim turadi, qaysi ilova ekani esda',tube(r)?.held===true&&!tube(r)?.playing,r);
+r=await media('next');ck('naushnikda «keyingi» deganda almashadi va chalinadi',r.data?.changed&&tube(r)?.playing,r);ws.send(JSON.stringify({type:'reply',rid:asks.at(-1)?.rid,ok:true,text:'Almashtirdim.',voice:false,silent:true,say_local:'x'}));await zz(4000);r=await media('status');ck('javobdan keyin musiqa davom etadi',tube(r)?.playing,r);await media('pause');await zz(6000);
+const kD=asks.length;mic('salom');await until(()=>asks[kD],22000);ws.send(JSON.stringify({type:'drop',rid:asks.at(-1)?.rid}));await zz(1500);ck('buyruq bo\'lmasa jim yopiladi',!/javob|o.chirildi/.test(adb('logcat','-d','-s','ARES:I').split('\n').slice(-3).join(' ')));slow=false;await zz(3000);
+a=await wake('birga');ck('to\'xtamay aytilgan gap ham buyruq bo\'ldi',a&&wavs(a)>1&&wavs(a)<6,gl());
 let k0=asks.length,l0=wl().length;for(const n of ['b1','b2']){const a=await wake(n);ck('boshqa odam aytsa ham yonadi ('+n+')',a&&wavs(a)>1,gl())}
 k0=asks.length;l0=wl().length;mic('oxshash');await zz(36000);ck('«Ares», «Salom», «salom Aziz»… (9 ta): ko\'pi bilan 1 marta yonadi',wl().slice(l0).filter(ok1).length<=1,wl().slice(l0));console.log('    oxshash:',wl().slice(l0).join(' | '));
 k0=asks.length;mic('jim');await zz(12000);ck('buyruq aytilmasa: jim yopiladi, hech narsa yuborilmaydi',asks.length===k0,asks.length-k0);
@@ -111,6 +128,11 @@ await zz(9000);ck('keyin yopildi, qulf ochilmagan',!/ListenActivity/.test(top())
 // qulfda buyruq: tizimning qulf oynasi chiqadi, PIN'dan keyin ish o'zi davom etadi
 slow=true;adb('shell','input','keyevent','223');await zz(2000);k0=asks.length;mic('salom');await until(()=>asks[k0],20000);await zz(500);let up=cmd('open_app',{query:'uz.sinov.yubor'},70000);await zz(5000);shot('m-qulf');const still=lock();adb('shell','input','text','1234');adb('shell','input','keyevent','66');r=await up;
 ck('qulfda buyruq: PIN so\'raldi, ochilgach o\'zi davom etdi',still&&r.ok&&!lock()&&/uz\.sinov\.yubor/.test(top()),{still,r,l:lock(),top:top()});ws.send(JSON.stringify({type:'reply',rid:asks.at(-1)?.rid,ok:true,text:'Ochdim.',voice:false,say_local:'ochdim'}));slow=false;await zz(7000);
+// PIN'ni ovoz chiqarib aytish: buyruq bilan birga, keyin so'ralganda; noto'g'risi
+const lockNow=async()=>{adb('shell','input','keyevent','223');await zz(2500);return lock()};const free=t=>ws.send(JSON.stringify({type:'reply',rid:asks.at(-1)?.rid,ok:true,text:t,voice:false,silent:true,say_local:'x'}));
+slow=true;let lk1=await lockNow();k0=asks.length;mic('salom');await until(()=>asks[k0],22000);ws.send(JSON.stringify({type:'pin',pin:'1234'}));r=await cmd('unlock',{},70000);ck('«telefonni och, PIN …»: o\'zi terdi va ochildi',lk1&&r.ok&&!lock(),{lk1,r,l:lock(),ui:(ui().match(/(resource-id|content-desc)="[^"]{1,60}"/g)||[]).slice(0,60).join(' ')});console.log('    ',r.ms,'ms');free('Ochildi.');await zz(3000);
+lk1=await lockNow();k0=asks.length;const pn=pins.length;mic('salom');await until(()=>asks[k0],22000);ws.send(JSON.stringify({type:'pin',pin:'9999'}));pinAns='1234';up=cmd('open_app',{query:'uz.sinov.yubor'},80000);await until(()=>/PIN tinglanyapti/.test(lg().split('tinglash boshlandi').pop()),25000);await zz(500);mic('gap');r=await up;ck('noto\'g\'ri PIN: qayta so\'radi, to\'g\'risidan keyin ish davom etdi',lk1&&r.ok&&!lock()&&pins.length===pn+1&&/uz\.sinov\.yubor/.test(top()),{lk1,r,pins:pins.length-pn,l:lock(),top:top()});free('Ochdim.');await zz(3000);
+ck('PIN jurnalga yozilmagan',!/1234|9999/.test(lg()));slow=false;await zz(3000);
 adb('shell','input','keyevent','223');await zz(2500);const lk=lock();up=cmd('open_app',{query:'uz.sinov.kodli'},70000);r=await up;ck('hech kim ochmasa: ish bajarilmaydi, sababi aytiladi',lk&&!r.ok&&/qulfda, egasi ochmadi/.test(r.error)&&r.ms>40000&&lock(),{lk,r,l:lock()});
 adb('shell','input','keyevent','224');await zz(800);adb('shell','wm','dismiss-keyguard');await zz(800);adb('shell','input','text','1234');adb('shell','input','keyevent','66');await zz(2000);
 // botdan sozlash

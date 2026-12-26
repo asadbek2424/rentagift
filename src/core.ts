@@ -7,13 +7,13 @@ import fs from "node:fs";
  *  - har bir bosqich real hodisa sifatida yoziladi (events, agent_tasks, tool hisoblagichlari) — vizualizatsiya shulardan
  * Natija qayerga borishini "sink" belgilaydi (Telegram xabari yoki chat oqimi).
  */
-import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, startup, tool, type WarmQuery } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { Bot } from "grammy";
 import { agents, FULL_PROMPT, ORCHESTRATOR_PROMPT } from "./agents.js";
 import { fullMode, modelOptions, pickedModel } from "./core-mode.js";
 import { memoryServer, memorySummary } from "./tools/memory.js";
-import { remindersServer } from "./tools/reminders.js";
+import { createRemindersServer, remindersServer } from "./tools/reminders.js";
 import { jarvisServer } from "./tools/jarvis.js";
 import { studioServer } from "./tools/studio.js";
 import { stickersServer } from "./tools/stickers.js";
@@ -37,6 +37,7 @@ import { decideAuto, getAutonomy } from "./autonomy.js";
 import { gate, type Ask } from "./life/gate.js";
 import { later } from "./devices/index.js";
 import { offlineDevice } from "./devices/offline.js";
+import { noAsk, ownerWords } from "./life/consent.js";
 import { confirmAct, makeCanUseTool, TAINT_TOOLS, type AgentSession } from "./permissions.js";
 import { bus, emitEvent, emitScene, type AgentId, AGENT_IDS } from "./events.js";
 import { isAuthError } from "./claude-token.js";
@@ -103,6 +104,8 @@ export type CoreSink = {
   source: "telegram" | "web";
   /** "phone" — telefon ilovasidan (ovozli buyruq): telefon amallari tez yo'lakdan bajariladi */
   lane?: "phone";
+  /** Egasining o'z so'zi (uzatilgan xabar va ilovalarsiz) — ruxsat qoidasi shunga qaraydi */
+  said?: string;
   /** Egasining o'z suhbati: TO'LIQ REJIM yoqilgan bo'lsa shu rejimda bajariladi (core-mode.ts) */
   owner?: boolean;
   /** Shu ish uchun boshqa model (masalan /sinov — Haiku) */
@@ -221,6 +224,71 @@ export function createCore(bot: Bot, workspace: string) {
   let running = 0;
   let queued = 0;
 
+  // ---- tez yo'lakning tayyor jarayoni: «Salom Ares» eshitilishi bilan ishga tushadi, buyruq kelganda kutib turmaydi
+  type Kit = { key: string; at: number; said: string; agent: AgentSession; abort: AbortController; options: NonNullable<Parameters<typeof query>[0]["options"]>; warm?: WarmQuery };
+  type KitSink = Pick<CoreSink, "extraSystem" | "approvalChatId" | "onText" | "lane">;
+  let spare: { key: string; at: number; ready: Promise<Kit | null>; kit: Kit } | null = null;
+  let phoneModelBad = false;
+  const kitKey = (sink: KitSink, session: string | null, kind: string) => `${kind}|${session}|${phoneModelBad}|${sink.extraSystem ?? ""}`;
+  function fastKit(sink: KitSink, session: string | null, kind: "lookup" | "phone"): Kit {
+    const kit = { key: kitKey(sink, session, kind), at: Date.now(), said: "", agent: { tainted: false, allowedDomains: new Set<string>() } as AgentSession, abort: new AbortController() } as Kit;
+    const model = kind === "phone" && !phoneModelBad ? process.env.ARES_PHONE_MODEL || "claude-haiku-5-5" : process.env.ARES_MODEL;
+    kit.options = {
+          cwd: workspace,
+          env: agentEnv(),
+          resume: session ?? undefined,
+          abortController: kit.abort,
+          includePartialMessages: !!sink.onText,
+          systemPrompt: {
+            type: "custom" as const,
+            snapshot: false,
+            prompt:
+            (kind === "phone"
+              ? `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu TELEFONDA bajariladigan qisqa buyruq: mcp__phone__* tool'lari bilan darhol bajar ` +
+                `(eslatma — mcp__reminders__reminder_add). Reja tuzma, boshqa agentlarga topshirma, ortiqcha savol berma. ` +
+                `Musiqa yoki video qo'yish — phone_play (qidirib qo'yib ham beradi, ekranni o'qish shart emas). Ekranda ishlash kerak bo'lsa — avval phone_screen. Natijani 1 gapda ayt; bajarilmagan bo'lsa — sababini ayt, "bajarildi" dema.\n` +
+                `Agar bu buyruq aslida murakkab ish bo'lsa (fayl, qidiruv, tahlil) — qisqa javob ber: "Buni to'liq rejimda qilaman" deb, qo'lingdan kelganini bajar.\n`
+              : `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu ODDIY savol: tez va to'g'ri javob ber.\n` +
+            `Joriy/o'zgaruvchan ma'lumot (kurs, narx, ob-havo, yangilik, "hozir/bugun/eng yangi") kerak bo'lsa — WebSearch bilan BIR marta qidir, kerak bo'lsa WebFetch bilan bitta sahifani o'q, keyin javob ber. Ko'pi bilan 2 qidiruv.\n` +
+            `Javobni o'zbekcha, qisqa va aniq yoz; manbani ayt. Jadval kerak bo'lsa oddiy markdown jadval (| a | b |) ishlat. Reja tuzma, boshqa agentlarga topshirma — o'zing javob ber.`) +
+            personaBlock() +
+            (sink.extraSystem ? `\n\n${sink.extraSystem}` : "") +
+            `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).`,
+          },
+          allowedTools: kind === "phone" ? ["mcp__phone__*", "mcp__reminders__*"] : ["WebSearch"],
+          ...(kind === "phone" ? { mcpServers: { phone: createPhoneServer(workspace, () => kit.said, true).server, reminders: createRemindersServer(true) } } : {}),
+          canUseTool: (name, input, o) => makeCanUseTool(bot, sink.approvalChatId, workspace, kit.agent)(name, input, o),
+          settingSources: [],
+          maxTurns: kind === "phone" ? 14 : 8,
+          effort: (process.env.ARES_FAST_EFFORT as any) || "low",
+          ...(model ? { model } : {}),
+    };
+    return kit;
+  }
+  function dropSpare() {
+    const s = spare;
+    spare = null;
+    void s?.ready.then((k) => k?.warm?.close()).catch(() => {});
+  }
+  function warmPhone(sink: KitSink, session: string | null) {
+    if (isPaused() || (spare && spare.key === kitKey(sink, session, "phone") && Date.now() - spare.at < 30_000)) return;
+    dropSpare();
+    const kit = fastKit(sink, session, "phone");
+    const mine = {
+      key: kit.key, at: Date.now(), kit,
+      ready: startup({ options: kit.options, initializeTimeoutMs: 15_000 }).then((w) => ((kit.warm = w), kit), (e) => (console.warn("[core] tayyorlash:", e?.message ?? e), null)),
+    };
+    spare = mine;
+    // buyruq kelmasa — jarayon bekorga turmaydi
+    setTimeout(() => spare === mine && dropSpare(), 60_000).unref();
+  }
+  async function takeSpare(sink: KitSink, session: string | null, kind: string): Promise<Kit | null> {
+    if (kind !== "phone" || !spare || spare.key !== kitKey(sink, session, kind)) return null;
+    const s = spare;
+    spare = null;
+    return s.ready;
+  }
+
   /** Oddiy savol: bitta qidiruv bilan darhol javob (reja, subagent, tekshiruv yo'q — tez). */
   async function runFast(prompt: string, sink: CoreSink, abort: AbortController, kind: "lookup" | "phone" = "lookup"): Promise<void> {
     const agentSession: AgentSession = { tainted: sink.tainted === true, allowedDomains: new Set(), grantAll: sink.preApproved === true, ownerText: prompt };
@@ -240,39 +308,13 @@ export function createCore(bot: Bot, workspace: string) {
       step("bajarish", prompt);
       const ctx = await sink.context?.(!!session);
       if (ctx?.tainted) agentSession.tainted = true;
-      const q = query({
-        prompt: ctx?.text ? `${ctx.text}\n\n[EGASINING HOZIRGI SAVOLI]\n${prompt}` : prompt,
-        options: {
-          cwd: workspace,
-          env: agentEnv(),
-          resume: session ?? undefined,
-          abortController: abort,
-          includePartialMessages: !!sink.onText,
-          systemPrompt: {
-            type: "custom" as const,
-            snapshot: false,
-            prompt:
-            (kind === "phone"
-              ? `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu TELEFONDA bajariladigan qisqa buyruq: mcp__phone__* tool'lari bilan darhol bajar ` +
-                `(eslatma — mcp__reminders__reminder_add). Reja tuzma, boshqa agentlarga topshirma, ortiqcha savol berma. ` +
-                `Ekranda ishlash kerak bo'lsa — avval phone_screen. Natijani 1 gapda ayt; bajarilmagan bo'lsa — sababini ayt, "bajarildi" dema.\n` +
-                `Agar bu buyruq aslida murakkab ish bo'lsa (fayl, qidiruv, tahlil) — qisqa javob ber: "Buni to'liq rejimda qilaman" deb, qo'lingdan kelganini bajar.\n`
-              : `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu ODDIY savol: tez va to'g'ri javob ber.\n` +
-            `Joriy/o'zgaruvchan ma'lumot (kurs, narx, ob-havo, yangilik, "hozir/bugun/eng yangi") kerak bo'lsa — WebSearch bilan BIR marta qidir, kerak bo'lsa WebFetch bilan bitta sahifani o'q, keyin javob ber. Ko'pi bilan 2 qidiruv.\n` +
-            `Javobni o'zbekcha, qisqa va aniq yoz; manbani ayt. Jadval kerak bo'lsa oddiy markdown jadval (| a | b |) ishlat. Reja tuzma, boshqa agentlarga topshirma — o'zing javob ber.`) +
-            personaBlock() +
-            (sink.extraSystem ? `\n\n${sink.extraSystem}` : "") +
-            `\n\nHozirgi vaqt: ${new Date().toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent" })} (Toshkent).`,
-          },
-          allowedTools: kind === "phone" ? ["mcp__phone__*", "mcp__reminders__*"] : ["WebSearch"],
-          ...(kind === "phone" ? { mcpServers: { phone: createPhoneServer(workspace).server, reminders: remindersServer } } : {}),
-          canUseTool: makeCanUseTool(bot, sink.approvalChatId, workspace, agentSession),
-          settingSources: [],
-          maxTurns: 8,
-          effort: (process.env.ARES_FAST_EFFORT as any) || "low",
-          ...(process.env.ARES_MODEL ? { model: process.env.ARES_MODEL } : {}),
-        },
-      });
+      const full = ctx?.text ? `${ctx.text}\n\n[EGASINING HOZIRGI SAVOLI]\n${prompt}` : prompt;
+      const kit = (await takeSpare(sink, session, kind)) ?? fastKit(sink, session, kind);
+      Object.assign(kit.agent, agentSession);
+      kit.said = ownerWords(sink.lane ?? sink.source, sink.said ?? prompt);
+      if (abort.signal.aborted) kit.abort.abort();
+      else abort.signal.addEventListener("abort", () => kit.abort.abort(), { once: true });
+      const q = kit.warm ? kit.warm.query(full) : query({ prompt: full, options: kit.options });
       for await (const msg of q) {
         if (msg.type === "stream_event") {
           const ev: any = msg.event;
@@ -284,6 +326,11 @@ export function createCore(bot: Bot, workspace: string) {
           void recordUsage({ source: "agent", via: "pro", input: (msg as any).usage?.input_tokens, output: (msg as any).usage?.output_tokens, costUsd: costDelta(msg.session_id, !!session, (msg as any).total_cost_usd) });
           void saveTotal(msg.session_id, (msg as any).total_cost_usd);
           await sink.saveSession(msg.session_id);
+          // tez model obunada ochiq bo'lmasa — standart model bilan darhol qayta, keyin ham o'shanda
+          if (kind === "phone" && !phoneModelBad && /model/i.test(String((msg as any).result ?? (msg as any).errors ?? "")) && /(not (exist|available|found)|access|may not|unknown|invalid)/i.test(String((msg as any).result ?? (msg as any).errors ?? "")) && ((msg as any).is_error || msg.subtype !== "success")) {
+            phoneModelBad = true;
+            return void (await runFast(prompt, sink, abort, kind));
+          }
           if (msg.subtype !== "success") (failed = msg.subtype), (finalText = finalText || `⚠️ Xatolik: ${msg.subtype}`);
           else finalText = msg.result || finalText;
         }
@@ -329,7 +376,15 @@ export function createCore(bot: Bot, workspace: string) {
     const since = Date.now();
     const passed = (agentSession.passed = new Set<string>());
     /** Yuborish, o'chirish, o'rnatish, to'lov — har rejimda egasining tugmasi bilan */
-    const confirm = (a: Ask) => confirmAct(bot, sink.approvalChatId, a, abort.signal, watch, agentSession.readOthers || sink.tainted);
+    const said = ownerWords(sink.lane ?? sink.source, sink.said ?? prompt);
+    const confirm = async (a: Ask) => {
+      // egasi o'zi buyurgan ish qayta so'ralmaydi (consent.ts); fondagi o'z tashabbusi va to'lov — so'raladi
+      if (sink.owner && noAsk(a.kind, said, { tainted: agentSession.readOthers || sink.tainted, to: a.to })) {
+        audit("permission", a.title, { decision: "egasi buyurgan — so'ralmadi", detail: a.detail.slice(0, 300) });
+        return null;
+      }
+      return confirmAct(bot, sink.approvalChatId, a, abort.signal, watch, agentSession.readOthers || sink.tainted);
+    };
     const browser = createBrowserServer(workspace, { ownerText: () => agentSession.ownerText, confirm });
     const imagesServer = createImagesServer(workspace);
     const mediaServer = createMediaServer(workspace);
@@ -337,7 +392,7 @@ export function createCore(bot: Bot, workspace: string) {
     const devopsServer = createDevopsServer(workspace);
     const cs2Server = createCs2Server(bot);
     const pc = createPcServer(workspace, { confirm, give: files.give });
-    const phone = createPhoneServer(workspace, prompt);
+    const phone = createPhoneServer(workspace, said);
     // WORD REJIMI: egasi "wordni ochib yoz" dedi va kompyuter tayyor — faqat pc_word_write (serverda .docx/python emas)
     const wordMode = wantsWordOnPc(prompt) && wordReady(pcNamed(prompt));
     const brainServer = createSdkMcpServer({
@@ -547,7 +602,7 @@ export function createCore(bot: Bot, workspace: string) {
             settingSources: [],
             // Ishni oxirigacha yetkazish: ko'proq qadam va chuqurroq fikrlash (Railway: ARES_MAX_TURNS, ARES_EFFORT, ARES_MODEL)
             maxTurns: Number(process.env.ARES_MAX_TURNS) || 200,
-            ...modelOptions(),
+            ...modelOptions(sink.lane === "phone"),
             ...(sink.model ? { model: sink.model } : {}),
             ...(Number.isFinite(left) ? { maxBudgetUsd: Math.max(0.01, left) } : {}),
           },
@@ -904,6 +959,8 @@ export function createCore(bot: Bot, workspace: string) {
 
   return {
     enqueue,
+    /** Telefonda «Salom Ares» eshitildi: javob beradigan jarayon oldindan tayyorlanadi */
+    warmPhone,
     /** PAUZA: joriy ish darhol to'xtaydi (davom ettirilsa — qolgan joyidan), yangi buyruqlar navbatda kutadi */
     async pause(): Promise<boolean> {
       const had = !!current && !!job;

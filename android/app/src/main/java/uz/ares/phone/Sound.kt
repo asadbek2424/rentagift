@@ -16,6 +16,8 @@ object Sound {
     private const val RATE = 44100
     private val ATTR = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     private var focus: AudioFocusRequest? = null
+    /** Suhbat boshlanganda chalinayotgan musiqa ilovasi */
+    @Volatile var held: String? = null
 
     /** Naushnik yoki quloqchin ulangan (AirPods ham) */
     fun headset(c: Context): Boolean = try {
@@ -29,6 +31,7 @@ object Sound {
     /** Musiqa jim bo'ladi; release() dan keyin o'zi davom etadi */
     fun hold(c: Context) {
         if (focus != null) return
+        held = Device.controllers(c)?.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }?.packageName
         val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(ATTR).setOnAudioFocusChangeListener { }.build()
         if (c.getSystemService(AudioManager::class.java).requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = r
     }
@@ -36,7 +39,11 @@ object Sound {
     fun release(c: Context) {
         focus?.let { c.getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
         focus = null
+        held = null
     }
+
+    /** Musiqa telefon karnayidan chalinyapti: uyg'otish so'zi qattiqroq tekshiriladi */
+    fun loudHere(c: Context): Boolean = try { c.getSystemService(AudioManager::class.java).isMusicActive && !headset(c) } catch (_: Exception) { false }
 
     /** «Eshityapman» (ko'tariluvchi) va «tushundim» (pasayuvchi) signali. Tugaguncha kutadi. */
     fun chime(up: Boolean) {

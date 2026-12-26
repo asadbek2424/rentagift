@@ -101,10 +101,10 @@ class WakeService : Service() {
         stoppedNotified = false
         getSystemService(android.app.NotificationManager::class.java).cancel(NOTIF_BLOCKED)
         Stats.start(this)
-        hotword = Hotword(this) { cmd ->
+        hotword = Hotword(this) { cmd, name ->
             Stats.wakes++
             paused = true // mikrofonni tinglagich o'zi bo'shatdi
-            AresService.instance?.listenNow(fromWake = true, ready = cmd) ?: AresService.start(this, AresService.ACTION_LISTEN)
+            AresService.instance?.listenNow(fromWake = true, ready = cmd, phrase = name) ?: AresService.start(this, AresService.ACTION_LISTEN)
         }.also { it.start() }
         applyScreen()
         main.postDelayed(watchdog, 4_000)
@@ -163,7 +163,7 @@ class WakeService : Service() {
             }
             if (h?.stuck() != true) dead = 0
             // tinglagich to'xtatib qo'yilgan, lekin hech kim mikrofon ishlatmayapti: uxlab qolgan, uyg'otamiz
-            val used = AresService.listening || AresService.talking || enrolling || h?.firing == true || FingerActivity.open
+            val used = AresService.listening || AresService.talking || enrolling || AresService.pinning || h?.firing == true || FingerActivity.open
             if (h != null && !idle && !used && (paused || h.halted)) {
                 if (++asleep >= 2) {
                     Log.i(AresService.TAG, "tinglagich uxlab qolgan edi, uyg'otildi")

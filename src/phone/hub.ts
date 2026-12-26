@@ -27,11 +27,13 @@ import { Offline } from "../devices/offline.js";
 import { remember, talkSince } from "../chat/context.js";
 import { isStop, stopEverything } from "../life/stop.js";
 import { cleanNotif, hidePin, HIDDEN } from "../life/private.js";
+import { findVideo, isJunk, pinOf, quick, type Quick } from "./quick.js";
+import { ownerWords } from "../life/consent.js";
 import { linkWake, wakeSet, type WakeState } from "./wake.js";
 import { answerPending, listPending } from "../permissions.js";
 import { bus } from "../events.js";
 
-type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob; stopAll(keep?: boolean): number };
+type Core = { enqueue(prompt: string, sink: CoreSink): CoreJob; stopAll(keep?: boolean): number; warmPhone(sink: Pick<CoreSink, "extraSystem" | "approvalChatId">, session: string | null): void };
 export type PhoneDevice = { id: number; name: string; info: Record<string, unknown> | null; last_seen: Date | null; approved?: boolean };
 
 const DATA_DIR = process.env.DATA_DIR ?? path.resolve("data");
@@ -242,11 +244,132 @@ bus.on("approval", () => {
   for (const p of now) if (!fingers.has(p.id)) fingers.set(p.id, dev), sendTo(conns.get(dev), { type: "approve", id: p.id, title: p.title.replace(/^🔐\s*/, ""), detail: p.preview.slice(0, 400) });
 });
 
-async function ask(from: Conn, rid: string, text: string, voice = false, locked = false) {
+const channel = (locked: boolean, wake: boolean) =>
+      "JAVOB KANALI: egasining TELEFONI (ARES ilovasi). Javob ovoz bilan o'qib beriladi va ekranda chiqadi — " +
+      "qisqa, oddiy gaplar bilan yoz (1–4 gap), markdown, jadval, havola va emoji ishlatma. " +
+      "Ish bitgach natijani BIR gapda ayt va to'xta: «yana nima qilay», «xohlaysizmi», «kerakmi» kabi savol va taklif QO'SHMA. Savolni faqat usiz ishni bajarib bo'lmasa ber. " +
+      "MUHIM — BU BUYRUQ TELEFONDAN KELDI: «yoz», «xabar yubor», «och», «qo'ng'iroq», «ko'r», «tekshir» kabi barcha amallarni TELEFONDA, " +
+      "mcp__phone__* tool'lari bilan bajar. KIMGADIR XABAR (Telegram/WhatsApp/SMS) — FAQAT mcp__phone__phone_message {to: kontakt nomi, text, app}: " +
+      "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call. " +
+      "Musiqa qo'yish — phone_play, boshqarish — phone_media, ovoz — phone_volume, budilnik — phone_alarm, taymer — phone_timer, chiroq — phone_flashlight, yorqinlik — phone_brightness, " +
+      "Wi-Fi/Bluetooth — phone_settings (oyna ochiladi), vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
+      "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
+      "Egasi buyurgan ishni (xabar yuborish ham) SO'RAMASDAN darhol bajar: «yuboraymi», «ruxsat bering» dema. " +
+      (wake ? "Bu gap «Salom Ares» dan keyin mikrofondan yozilgan. Agar u ANIQ sizga aytilmagan bo'lsa (televizor, qo'shiq yoki boshqalarning suhbatidan parcha) — hech narsa qilma va faqat JIM deb yoz. Buyruq yoki savolga o'xshasa — odatdagidek bajar." : "") +
+      (locked ? " TELEFON HOZIR QULFDA, lekin hamma ishni ODATDAGIDEK bajar: ilova ochish, ekran, bosish va xabar kerak bo'lsa, kerakli tool'ni chaqiraver — telefonning o'zi egasidan barmoq izi yoki PIN so'raydi, ochilgach ish davom etadi. «Avval qulfdan chiqaring» deb to'xtama. Tool «egasi ochmadi» desa, bir gapda shuni ayt. SHAXSIY narsa (xabarlar, bildirishnomalar, xotira, yozishmalar, fayl, kontakt, joylashuv, kundalik) so'ralsa, AVVAL phone_unlock chaqir: gapirayotgan boshqa odam bo'lishi mumkin. Ochilmasa, shaxsiy narsani aytma. PIN yoki parolni so'rama, terma va takrorlama: uni telefonning o'zi so'raydi va teradi." : "");
+
+// ---------------------------------------------------------------- tez buyruqlar (modelsiz)
+const QUICK_LIST = "eng yaxshi o'zbek qo'shiqlari";
+/** Musiqa qo'yish: telefon o'zi qidiradi va qo'yadi; topolmasa — server qidirib beradi */
+export async function phonePlay(query: string, app?: string, device?: string | number | null): Promise<any> {
+  const go = (x: Record<string, unknown> = {}) => phoneCommand("play", { query, app: app ?? "youtube", ...x }, 45_000, device);
+  try {
+    return await go();
+  } catch (e: any) {
+    const old = /Noma'lum buyruq/.test(e?.message ?? "");
+    if (!old && !/topilmadi|qidir/i.test(e?.message ?? "")) throw e;
+    const v = await findVideo(query).catch(() => null);
+    if (!v) throw e;
+    if (!old) return go({ video: v.id, title: v.title });
+    return { ...(await phoneCommand("open_url", { url: `https://www.youtube.com/watch?v=${v.id}` }, 15_000, device)), title: v.title }; // ilova hali yangilanmagan
+  }
+}
+const now = (r: any) => {
+  const s = r?.sessions?.find((x: any) => x.playing || x.held) ?? r?.sessions?.[0];
+  return s?.title ? `${s.title}${s.artist ? `, ${s.artist}` : ""}` : "";
+};
+/** silent — ovozda gapirmaydi (musiqa ustidan gapirib yubormasin), faqat ekranda */
+async function runQuick(q: Quick, dev: number): Promise<{ text: string; silent?: boolean } | null> {
+  const cmd = (a: string, x: Record<string, unknown> = {}, ms = 15_000) => phoneCommand<any>(a, x, ms, dev);
+  switch (q.do) {
+    case "media": {
+      const r = await cmd("media", { action: q.action });
+      if (q.action === "status") return { text: now(r) ? `Hozir ${now(r)}.` : "Hozir hech narsa chalinmayapti." };
+      if (q.action === "pause") return { text: "To'xtatdim.", silent: true };
+      if (!r.sessions?.length && !r.music_active) {
+        if (q.action === "play") return runQuick({ do: "play", query: "" }, dev);
+        return { text: "Hozir musiqa ochiq emas." };
+      }
+      if (q.action !== "play" && r.changed === false) return null; // almashmadi — model boshqa yo'l topadi
+      return { text: now(r) || (q.action === "play" ? "Davom etyapti." : "Almashtirdim."), silent: true };
+    }
+    case "play": {
+      const query = q.query || QUICK_LIST;
+      const r = await phonePlay(query, q.app, dev);
+      if (r.playing === false) return { text: `${r.title ?? query} ochildi, lekin o'zi boshlanmadi. Ekranda bir marta bosing.` };
+      return { text: r.title ? `${r.title}` : "Qo'ydim.", silent: true };
+    }
+    case "volume": {
+      const r = await cmd("volume", q.level !== undefined ? { level: q.level } : { change: q.change, by: 2 });
+      return { text: `Ovoz ${r.level} foiz.`, silent: true };
+    }
+    case "flash":
+      await cmd("flashlight", { on: q.on });
+      return { text: q.on ? "Chiroqni yoqdim." : "Chiroqni o'chirdim.", silent: true };
+    case "timer":
+      await cmd("timer", { seconds: q.seconds }, 60_000);
+      return { text: `${q.seconds % 3600 === 0 ? `${q.seconds / 3600} soatga` : q.seconds % 60 === 0 ? `${q.seconds / 60} daqiqaga` : `${q.seconds} soniyaga`} taymer qo'ydim.` };
+    case "open": {
+      for (const n of q.names)
+        try {
+          const r = await cmd("open_app", { query: n, fast: true }, 60_000);
+          return { text: `${r.opened} ochildi.`, silent: true };
+        } catch (e: any) {
+          if (!/ilovasi topilmadi/.test(e?.message ?? "")) throw e;
+        }
+      return null;
+    }
+    case "nav":
+      await cmd("nav", { key: q.key });
+      return { text: "Bo'ldi.", silent: true };
+    case "battery": {
+      const r = await cmd("info");
+      return { text: `Batareya ${r.battery} foiz${r.charging ? ", quvvat olyapti" : ""}.` };
+    }
+    case "time":
+      return { text: `Soat ${new Date().toLocaleTimeString("ru-RU", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit" })}.` };
+    case "unlock":
+      await cmd("unlock", {}, 90_000);
+      return { text: "Ochildi.", silent: true };
+  }
+}
+
+/** Oxirgi yonishlar: nega yongani ko'rinib tursin (/uygotish) */
+export type Woke = { at: number; dev: number; phrase: string; p: number; heard?: string };
+const wokes: Woke[] = [];
+const heardAs = (dev: number, text: string) => {
+  const w = wokes.at(-1);
+  if (w && w.dev === dev && Date.now() - w.at < 60_000) w.heard = text.slice(0, 60);
+};
+
+async function ask(from: Conn, rid: string, text: string, voice = false, locked = false, wake = false) {
   const send = (o: unknown) => sendTo(conns.get(from.device.id) ?? from, o); // javob aynan so'ragan telefonga
   lastUsed = from.device.id;
   if (!core) return send({ type: "reply", rid, ok: false, text: "ARES hali tayyor emas" });
   if (isStop(text)) return send({ type: "reply", rid, ok: true, text: stopEverything(core, "telefon").text.replace(/\n.*$/s, ""), voice: false });
+  const fast = quick(text);
+  if (fast) {
+    const t0 = Date.now();
+    void emitEvent("notify", "core", "core", `📱 Telefondan: ${text.slice(0, 80)}`);
+    try {
+      const r = await runQuick(fast, from.device.id);
+      if (r) {
+        ownerWords("phone", text);
+        await remember(OWNER, "egasi", `(telefonda) ${text}`);
+        await remember(OWNER, "ares", r.text);
+        const tm = timingOf.get(rid) ?? { at: new Date().toISOString(), t0, text: text.slice(0, 60) };
+        timingOf.set(rid, { ...tm, text: text.slice(0, 60), think_ms: Date.now() - t0, tts: "tez buyruq" });
+        finishTiming(rid);
+        audit("phone", "Tez buyruq", { decision: fast.do, detail: `${Date.now() - t0} ms` });
+        return send({ type: "reply", rid, ok: true, text: r.text, voice: false, silent: r.silent === true, say_local: speechText(r.text, 400) });
+      }
+    } catch (e: any) {
+      const m = String(e?.message ?? e);
+      // egasi ochmadi yoki to'xtatdi — model ham boshqa narsa qila olmaydi
+      if (fast.do === "unlock" || /qulfda|To'xtat|ulanmagan|o'zingiz oching/.test(m)) return send({ type: "reply", rid, ok: false, text: m.slice(0, 300), voice: false, say_local: speechText(m, 300) });
+      console.warn("[phone] tez buyruq:", fast.do, m.slice(0, 120));
+    }
+  }
   // 30 daqiqa jimlikdan keyin yangi suhbat
   if (Date.now() - lastAskAt > 30 * 60_000) (phoneSession = null), (talkSeen = Date.now() - 6 * 3600_000);
   lastAskAt = Date.now();
@@ -257,18 +380,7 @@ async function ask(from: Conn, rid: string, text: string, voice = false, locked 
     approvalChatId: OWNER,
     timeoutMs: 10 * 60_000,
     owner: true,
-    extraSystem:
-      "JAVOB KANALI: egasining TELEFONI (ARES ilovasi). Javob ovoz bilan o'qib beriladi va ekranda chiqadi — " +
-      "qisqa, oddiy gaplar bilan yoz (1–4 gap), markdown, jadval, havola va emoji ishlatma. " +
-      "Ish bitgach natijani BIR gapda ayt va to'xta: «yana nima qilay», «xohlaysizmi», «kerakmi» kabi savol va taklif QO'SHMA. Savolni faqat usiz ishni bajarib bo'lmasa ber. " +
-      "MUHIM — BU BUYRUQ TELEFONDAN KELDI: «yoz», «xabar yubor», «och», «qo'ng'iroq», «ko'r», «tekshir» kabi barcha amallarni TELEFONDA, " +
-      "mcp__phone__* tool'lari bilan bajar. KIMGADIR XABAR (Telegram/WhatsApp/SMS) — FAQAT mcp__phone__phone_message {to: kontakt nomi, text, app}: " +
-      "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call. " +
-      "Musiqa — phone_media, ovoz — phone_volume, budilnik — phone_alarm, taymer — phone_timer, chiroq — phone_flashlight, yorqinlik — phone_brightness, " +
-      "Wi-Fi/Bluetooth — phone_settings (oyna ochiladi), vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
-      "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
-      "Yuborish (xabar, «Отправить/Send/Yuborish» tugmasi) har doim telefonda egasining barmoq izi bilan tasdiqlanadi." +
-      (locked ? " TELEFON HOZIR QULFDA, lekin hamma ishni ODATDAGIDEK bajar: ilova ochish, ekran, bosish va xabar kerak bo'lsa, kerakli tool'ni chaqiraver — telefonning o'zi egasidan barmoq izi yoki PIN so'raydi, ochilgach ish davom etadi. «Avval qulfdan chiqaring» deb to'xtama. Tool «egasi ochmadi» desa, bir gapda shuni ayt. SHAXSIY narsa (xabarlar, bildirishnomalar, xotira, yozishmalar, fayl, kontakt, joylashuv, kundalik) so'ralsa, AVVAL phone_unlock chaqir: gapirayotgan boshqa odam bo'lishi mumkin. Ochilmasa, shaxsiy narsani aytma. PIN yoki parolni so'rama, terma va takrorlama. Egasi PIN'ni aytsa: uni aytish shart emasligini, barmoq izi yetishini ayt." : ""),
+    extraSystem: channel(locked, wake),
     context: async () => {
       const from = talkSeen;
       talkSeen = Date.now();
@@ -288,6 +400,7 @@ async function ask(from: Conn, rid: string, text: string, voice = false, locked 
       }
     },
     onFinal: async (t, ok) => {
+      if (wake && /^[\s"«*]*JIM[\s".»*!]*$/.test(t)) return void (heardAs(from.device.id, "(buyruq emas)"), timingOf.delete(rid), send({ type: "drop", rid }));
       if (ok) await remember(OWNER, "egasi", `(telefonda) ${text}`), await remember(OWNER, "ares", t), (talkSeen = Date.now());
       const say = voice && ok && ttsEnabled() ? speechText(t) : "";
       const tm = timingOf.get(rid);
@@ -409,6 +522,7 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
   void phoneDevices().catch(() => {});
   linkWake({
     send: (o) => online().filter((c) => sendTo(c, o) !== false).length,
+    wokes: () => wokes.slice(-5),
     states: () => online().map((c) => ({ name: c.device.name, wake: c.info.wake_set as WakeState | undefined })),
   });
   BOT = bot;
@@ -531,16 +645,36 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
             timingOf.set(m.rid, { at: new Date().toISOString(), t0: s0, text: "" });
             text = (await transcribe(Buffer.from(m.audio, "base64"), `ares.${String(m.ext ?? "m4a").replace(/\W/g, "")}`, String(m.mime ?? "audio/mp4"))).trim();
             noteTiming(m.rid, { stt_ms: Date.now() - s0 });
+            // qulfdagi telefonga aytilgan PIN: faqat o'sha telefonga qaytadi, saqlanmaydi, modelga bormaydi
+            const pin = m.locked === true ? pinOf(text) : null;
+            if (pin && (/(pin|parol|qulf|kod|och)/i.test(text) || quick(text)?.do === "unlock" || !text.replace(/[\d\s.,-]/g, ""))) {
+              sendTo(me, { type: "pin", pin });
+              text = quick(text)?.do === "unlock" || !/\p{L}{3}/u.test(text) ? "telefonni och" : hidePin(`qulf ${text}`).slice(5);
+            }
             text = hidePin(text);
+            if (m.wake) {
+              if (isJunk(text)) return void (heardAs(me.device.id, "(bo'sh)"), timingOf.delete(m.rid), sendTo(me, { type: "drop", rid: m.rid }));
+              heardAs(me.device.id, text);
+            }
             sendTo(me, { type: "heard", rid: m.rid, text });
           }
           if (!text) return sendTo(me, { type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
           text = hidePin(text);
-          await ask(me, m.rid, text.slice(0, 4000), m.speak === true, m.locked === true);
+          await ask(me, m.rid, text.slice(0, 4000), m.speak === true, m.locked === true, Boolean(m.wake));
         } catch (e: any) {
           sendTo(me, { type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
         }
         return;
+      }
+      // «PIN'ni ayting» deb so'ralganda aytilgan javob
+      if (m?.type === "pin" && typeof m.rid === "string" && typeof m.audio === "string") {
+        const text = await transcribe(Buffer.from(m.audio, "base64"), "ares.wav", "audio/wav").catch(() => "");
+        return sendTo(me, { type: "pin", rid: m.rid, pin: pinOf(text) ?? "" });
+      }
+      // iborani eshitdi: buyruq aytilguncha javob beradigan jarayon tayyor bo'lib turadi
+      if (m?.type === "woke") {
+        if (m.phrase) wokes.push({ at: Date.now(), dev: me.device.id, phrase: String(m.phrase).slice(0, 20), p: Number(m.p) || 0 }), wokes.length > 30 && wokes.shift();
+        return void core?.warmPhone({ extraSystem: channel(m.locked === true, Boolean(m.phrase)), approvalChatId: OWNER }, Date.now() - lastAskAt > 30 * 60_000 ? null : phoneSession);
       }
       if (m?.type === "cancel") {
         const ids = typeof m.rid === "string" ? [m.rid] : [...jobs.keys()];

@@ -5,9 +5,11 @@ const NUM = /(^|[^\d.,:/])\d{3}[\s-]?\d{3}(?![\d.,:/]\d)|(^|[^\d.,:/])\d{4,8}(?!
 const CARD = /\b(?:\d[ -]?){15,18}\d\b|(^|\s)\*+\s?\d{4}\b/;
 export const HIDDEN = "[maxfiy: kod yoki bank ma'lumoti yashirildi]";
 
+import { maskWords } from "../phone/quick.js";
+
 /** Egasi PIN yoki parolni ovoz chiqarib aytsa: raqami Claude'ga, xotiraga va tarixga tushmaydi */
 export const hidePin = (t: string) =>
-  /(parol|пароль|\bpin|пин|qulf|блокиров)/i.test(t) ? t.replace(/\d(?:[\s,.-]?\d){3,11}/g, "[PIN yashirildi]") : t;
+  /(parol|пароль|\bpin|пин|qulf|блокиров)/i.test(t) ? t.replace(/\d(?:[\s,.-]?\d){3,11}/g, "[PIN yashirildi]").replace(/^[\s\S]*$/, maskWords) : t;
 
 export type Notif = { pkg: string; app: string; title: string; text: string };
 /** null — umuman saqlanmaydi (bank ilovasi); aks holda maxfiy joyi yashirilgan nusxa */

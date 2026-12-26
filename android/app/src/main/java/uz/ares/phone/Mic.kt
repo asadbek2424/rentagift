@@ -4,11 +4,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.media.AudioFormat
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.os.SystemClock
 import java.io.File
 
@@ -21,24 +24,50 @@ interface Mic {
     companion object {
         const val RATE = 16000
 
-        fun open(c: Context): Mic = (if (c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) TestMic.make(c) else null) ?: Real(c)
+        /** headset — tugma bilan chaqirilganda naushnikning o'z mikrofoni (telefon cho'ntakda bo'lishi mumkin) */
+        fun open(c: Context, headset: Boolean = false): Mic = (if (c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) TestMic.make(c) else null) ?: Real(c, headset)
     }
 
     @SuppressLint("MissingPermission")
-    private class Real(c: Context) : Mic {
+    private class Real(c: Context, headset: Boolean) : Mic {
+        private var routed: AudioManager? = null
         private val fx = ArrayList<AudioEffect>()
         private val ar: AudioRecord
 
         init {
+            if (headset && Build.VERSION.SDK_INT >= 31) route(c)
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            ar = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2))
-            if (ar.state != AudioRecord.STATE_INITIALIZED) { ar.release(); throw IllegalStateException("mikrofon band") }
+            ar = AudioRecord(if (routed != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2))
+            if (ar.state != AudioRecord.STATE_INITIALIZED) { ar.release(); unroute(); throw IllegalStateException("mikrofon band") }
             if (Prefs.echoGuard(c)) {
                 try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(ar.audioSessionId)?.let { it.enabled = true; fx += it } } catch (_: Exception) {}
                 try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(ar.audioSessionId)?.let { it.enabled = true; fx += it } } catch (_: Exception) {}
             }
             ar.startRecording()
             if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) { close(); throw IllegalStateException("mikrofon band") }
+        }
+
+        @android.annotation.TargetApi(31)
+        private fun route(c: Context) = try {
+            val am = c.getSystemService(AudioManager::class.java)
+            val d = am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+            if (d != null && am.setCommunicationDevice(d)) {
+                routed = am
+                val end = SystemClock.elapsedRealtime() + 1_500
+                while (am.communicationDevice?.id != d.id && SystemClock.elapsedRealtime() < end) Thread.sleep(50)
+                Thread.sleep(250) // aloqa barqaror bo'lsin
+            }
+            Unit
+        } catch (e: InterruptedException) {
+            unroute()
+            throw e
+        } catch (_: Exception) {
+            unroute() // naushnik bermasa — telefon mikrofoni
+        }
+
+        private fun unroute() {
+            if (Build.VERSION.SDK_INT >= 31) try { routed?.clearCommunicationDevice() } catch (_: Exception) {}
+            routed = null
         }
 
         override fun read(b: ShortArray): Boolean {
@@ -56,6 +85,7 @@ interface Mic {
             fx.clear()
             try { ar.stop() } catch (_: Exception) {}
             ar.release()
+            unroute()
         }
     }
 }

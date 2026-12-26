@@ -14,7 +14,7 @@ const SENS = ["juda qattiq", "qattiq", "o'rtacha", "yumshoq", "juda yumshoq"];
 export type WakeSet = { rev: number; phrases?: string[]; sens?: number; on?: boolean; locked?: boolean; glow?: boolean; owner?: boolean };
 export type WakeState = { phrases: string[]; sens: number; on: boolean; locked: boolean; glow: boolean; owner?: boolean; enrolled: boolean; assistant: boolean; running: boolean; finger: boolean };
 
-type Link = { send(o: unknown): number; states(): { name: string; wake?: WakeState }[] };
+type Link = { send(o: unknown): number; wokes?(): { at: number; phrase: string; p: number; heard?: string }[]; states(): { name: string; wake?: WakeState }[] };
 let link: Link = { send: () => 0, states: () => [] };
 export const linkWake = (l: Link) => void (link = l);
 export const wakeSet = () => kvGet<WakeSet | null>("phone_wake", null);
@@ -68,6 +68,8 @@ async function view() {
         ...(!c.w.assistant ? ["Ilova → Ruxsatlar → «Asosiy yordamchi» ni yoqing: shunda telefon qayta yonganda ham tinglaydi."] : []),
         ...(!c.w.finger ? ["Telefonda barmoq izi yoki PIN yo'q: xavfli amallar bajarilmaydi."] : []),
       ];
+  const w = (link.wokes?.() ?? []).map((x) => `${new Date(x.at).toLocaleTimeString("ru-RU", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit" })} «${PHRASES[x.phrase] ?? x.phrase}» ${Math.round(x.p * 100)}%${x.heard ? `: ${x.heard}` : ""}`);
+  if (w.length) l.push("", "Oxirgi yonishlar:", ...w);
   return { text: `🎙 Uyg'otish iborasi\n\n${l.join("\n")}\n\nYonadigan iboralar: ${c.phrases.map((p) => PHRASES[p]).join(", ")}\nSezgirlik: ${SENS[c.sens]}`, kb };
 }
 
