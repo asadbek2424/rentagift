@@ -1,4 +1,5 @@
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
+import { linkOne, projectIn } from "../life/scenes.js";
 import { z } from "zod";
 import { sql } from "../db.js";
 import { untrusted } from "../security.js";
@@ -261,12 +262,29 @@ export const jarvisServer = createSdkMcpServer({
     tool(
       "task_add",
       "Egasi bergan vazifani saqlash. due berilsa — vaqti kelganda ARES o'zi uyg'onib, bajaradi (yoki egasiga eslatadi). «Ertaga 9 da kursni tekshirib yoz», «juma kuni hisobot tayyorla» → shu. Oddiy eslatish uchun — reminder_add.",
-      { text: z.string().min(2).max(1000).describe("nima qilish kerak, to'liq (keyin suhbat ko'rinmaydi)"), due: z.string().optional().describe("ISO, Toshkent vaqti +05:00") },
-      async ({ text: t, due }) => {
+      { text: z.string().min(2).max(1000).describe("nima qilish kerak, to'liq (keyin suhbat ko'rinmaydi)"), due: z.string().optional().describe("ISO, Toshkent vaqti +05:00"), project: z.string().max(60).optional().describe("shu vazifa tegishli loyiha nomi (project_list), bo'lsa") },
+      async ({ text: t, due, project }) => {
         const d = due ? new Date(due) : null;
         if (d && isNaN(d.getTime())) return text("Vaqt formati noto'g'ri.");
         const [r] = await sql(`INSERT INTO tasks (source, text, due_at) VALUES ('owner',$1,$2) RETURNING id`, [t, d?.toISOString() ?? null]);
-        return text(`Vazifa saqlandi #${r.id}${d ? `, vaqti: ${d.toLocaleString("ru-RU", { timeZone: "Asia/Tashkent" })} (30 daqiqagacha aniqlikda)` : ""}`);
+        const p = project ? projectIn(project, await sql(`SELECT id, name FROM projects`)) : null;
+        if (p) await linkOne(`task:${r.id}`, p.id);
+        return text(`Vazifa saqlandi #${r.id}${p ? `, loyiha: ${p.name}` : ""}${d ? `, vaqti: ${d.toLocaleString("ru-RU", { timeZone: "Asia/Tashkent" })} (30 daqiqagacha aniqlikda)` : ""}`);
+      }
+    ),
+    tool(
+      "project_link",
+      "Bor vazifa yoki faylni loyihaga bog'lash (egasi «bu vazifa Rentagift'niki» desa). item: task:12, file:5 yoki out:output/hisobot.docx.",
+      { project: z.string().min(2).max(60), item: z.string().regex(/^(task:\d+|file:\d+|out:.{1,300})$/) },
+      async ({ project, item }) => {
+        const p = projectIn(project, await sql(`SELECT id, name FROM projects`));
+        if (!p) return text("Bunday loyiha yo'q. project_list bilan qarang.");
+        try {
+          await linkOne(item, p.id);
+          return text(`Bog'landi: ${item} → ${p.name}`);
+        } catch (e: any) {
+          return text(e?.message ?? "Bog'lanmadi");
+        }
       }
     ),
     tool("project_list", "Barcha loyihalar va holati.", {}, async () => {

@@ -16,6 +16,9 @@ import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 
+// Yangi sahnalar (galaktika…) hozircha faqat ?sahna=1 bilan: asosiy sahifa o'zgarmaydi. Shu oynada kirishdan keyin ham saqlanadi
+const SAHNA=(()=>{const q=new URLSearchParams(location.search).get('sahna');try{if(q!==null)sessionStorage.setItem('sahna',q);return(q??sessionStorage.getItem('sahna'))==='1'}catch{return q==='1'}})();
+let SC=null; // scenes.js ulanganda
 await window.MIYA_GEO; // geometriya (loader.ts) kelguncha kutadi
 /* ───────── 1. SOZLAMALAR: boshqa loyihaga moslash uchun shu yerni o'zgartiring ───────── */
 const REGIONS=[ // tartib miya bo'laklariga mos: peshona, tepa, chakka, ensa, miyacha
@@ -191,6 +194,9 @@ function setMemories(list){mem=[];byId.clear();bySlot.clear();used.fill(0);for(l
 function recall(ids,still){let n=0,prev=null;for(const id of new Set(ids)){const m=byId.get(id);if(!m)continue;aHot.setX(m.slot,U.uTime.value+.08*n);hi[m.r]=1;
     if(!still){held.add(m);const p=slotAt(m.slot,m.r).clone();if(prev)wire(prev,p,.08*n);prev=p;if(n<3)read(m.slot,m.r,.08*n+.2)}n++}
   aHot.needsUpdate=true;return n}
+/** O'SISHI: xotiralar qo'shilgan sanasi bo'yicha paydo bo'ladi (6 s) */
+function grow(){const l=[...mem].sort((a,b)=>a.date<b.date?-1:1);if(!l.length)return 0;const g=grow.n=(grow.n||0)+1;l.forEach(m=>aSize.setX(m.slot,0));aSize.needsUpdate=true;
+  l.forEach((m,i)=>at(.2+6*i/l.length,()=>{if(g!==grow.n||bySlot.get(m.slot)!==m)return;aSize.setX(m.slot,sizeOf(m));aHot.setX(m.slot,U.uTime.value);aSize.needsUpdate=aHot.needsUpdate=true}));return l.length}
 const day=d=>{const x=new Date(d);return isNaN(x)?'':x.getDate()+'-'+['yan','fev','mar','apr','may','iyn','iyl','avg','sen','okt','noy','dek'][x.getMonth()]};
 
 /* ───────── 4. KAMERA VA BOSHQARUV ───────── */
@@ -205,10 +211,11 @@ function layout(){
   const bw=phoneView?3.15:4.1,bh=phoneView?5.6:3.7;
   D=Math.max(bh/2/tan,bw/2/tan/asp)+1;base.set(phoneView?0:-.22,phoneView?-.72:-.42,0);
   cam.updateProjectionMatrix();U.uPx.value=h*dpr/(2*tan);U.uDpr.value=dpr;devs?.layout();
+  SC?.fit();
   heart.grp.updateMatrixWorld();U.uA.value.set(.34,.3,.1).applyMatrix4(heart.grp.matrixWorld);
   if(!film&&now-lastTouch>5){want.d=D;want.t.copy(base)}}
 const touch=()=>{lastTouch=now;if(swing){swing=0;want.yaw=view.yaw;want.d=view.d}if(film){film=null;Object.assign(want,{yaw:view.yaw,pitch:view.pitch,d:view.d});want.t.copy(view.t);finishIntro()}};
-const zoomBy=f=>{touch();want.d=clamp(want.d*f,.12,D*1.6);if(want.d<1.8)want.t.lerp(V3(0,.1,0),.35);else if(want.d>D*.8)want.t.lerp(base,.25)};
+const zoomBy=f=>{touch();want.d=clamp(want.d*f,SC?.on?D*.3:.12,D*1.6);if(!SC?.on&&want.d<1.8)want.t.lerp(V3(0,.1,0),.35);else if(want.d>D*.8)want.t.lerp(base,.25)};
 const ptr=new Map();let moved=0,pin=null;const cv=$('c');
 cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);if(ptr.size==1)moved=0;pin=null});
 cv.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];moved+=Math.abs(dx)+Math.abs(dy);if(moved<5&&ptr.size==1)return;p[0]=e.clientX;p[1]=e.clientY;touch();
@@ -231,7 +238,7 @@ function lobeAt(x,y){
   ray.setFromCamera(v2d.set(x/innerWidth*2-1,1-y/innerHeight*2),cam);const h=ray.intersectObject(brain.sh,false)[0];if(!h)return-1;
   const k=Math.round(gBrain.attributes.part.getX(h.face.a));return k<5?k:-1}
 const mid=REGIONS.map((_,i)=>{const c=V3(),l=slots[i];l.forEach(d=>c.add(v1.set(...d.p)));return c.multiplyScalar(1/Math.max(1,l.length))});
-function pick(x,y){let b=null,bd=PHONE?20:16;for(const m of mem){const s=screen(m),d=Math.hypot(s.x-x,s.y-y);if(s.ok&&s.f>.1&&d<bd){bd=d;b=m}}touch();
+function pick(x,y){if(SC?.on){touch();return SC.pick(x,y)}let b=null,bd=PHONE?20:16;for(const m of mem){const s=screen(m),d=Math.hypot(s.x-x,s.y-y);if(s.ok&&s.f>.1&&d<bd){bd=d;b=m}}touch();
   if(b)return show(b);
   // yurak bosildi (miya orqasida emas) — boshqaruv paneli
   const c=v1.set(0,0,0).applyMatrix4(heart.grp.matrixWorld).project(cam),hx=(c.x+1)/2*innerWidth,hy=(1-c.y)/2*innerHeight,hr=Math.max(46,U.uPx.value/dpr*.62*heart.grp.scale.x/view.d);
@@ -271,7 +278,7 @@ const norm=s=>s.toLowerCase().replace(/[‘’ʻʼ`']/g,"'");
 $('ask').onsubmit=async e=>{e.preventDefault();const q=$('q').value.trim();if(!q)return;const my=++asking;$('q').blur();$('q').value='';answer('Bajaryapman: '+q,[]);
   try{let r;if(AgentBrain.onAsk)r=await AgentBrain.onAsk(q);
     else throw new Error('ulanmagan');
-    const s=new Set(r?.ids||[]);if(my!==asking)return;reply(r?.text||'Javob yo‘q',mem.filter(m=>s.has(m.id)));
+    const s=new Set(r?.ids||[]);if(my!==asking)return;if(r?.quiet)return hideCard();reply(r?.text||'Javob yo‘q',mem.filter(m=>s.has(m.id)));
   }catch(x){if(!x?.userText)console.error(x);if(my===asking)reply(x?.userText||'ARES javob bermadi. Birozdan keyin qayta so‘rang.',[]);}};
 
 // Yorliqlar
@@ -281,7 +288,7 @@ function pickTags(){tagAt=now;const w=innerWidth,h=innerHeight,ok=[];if(!mem.len
   for(const m of [...mem].sort((a,b)=>b.weight-a.weight)){const s=screen(m);if(!s.ok||s.f<.25||s.x<(PHONE?130:300)||s.x>w-(PHONE?130:190)||s.y<(PHONE?170:80)||s.y>h-(PHONE?240:130))continue;
     if(ok.some(o=>Math.abs(o.s.y-s.y)<46&&Math.abs(o.s.x-s.x)<260||o.m.r==m.r&&ok.filter(q=>q.m.r==m.r).length>1))continue;ok.push({m,s});if(ok.length==nT)break}
   TAGS.forEach((t,i)=>{const o=ok[i];t.m=o?.m||null;if(!o)return;t.left=o.s.x<w/2;t.d.className=t.left?'l':'';t.d.replaceChildren(document.createTextNode(REGIONS[o.m.r].name),document.createElement('br'));el('span',PHONE?day(o.m.date):day(o.m.date)+', '+o.m.title,t.d)})}
-function drawTags(dt){const vis=intro>=1&&U.uInside.value<.1&&!split&&Math.abs(view.d-want.d)<D*.25;if(vis&&(now-tagAt>7||!tagVis))pickTags();tagVis=vis;const W=PHONE?118:190;
+function drawTags(dt){const vis=!SC?.on&&intro>=1&&U.uInside.value<.1&&!split&&Math.abs(view.d-want.d)<D*.25;if(vis&&(now-tagAt>7||!tagVis))pickTags();tagVis=vis;const W=PHONE?118:190;
   for(const t of TAGS){let on=0,s;if(t.m){s=screen(t.m);on=vis&&s.ok&&s.f>.12&&s.x>0&&s.x<innerWidth?1:0}
     t.a=clamp(t.a+(on?dt:-dt)*3,0,1);const o=t.a;t.d.style.opacity=t.L.style.opacity=t.U_.style.opacity=t.C.style.opacity=o;if(!s||!o)continue;
     const g=t.left?-1:1,ex=clamp(s.x+g*22,t.left?W+6:6,t.left?innerWidth-6:innerWidth-W-6),ey=s.y+20,set=(l,a,b,c,d)=>{l.setAttribute('x1',a);l.setAttribute('y1',b);l.setAttribute('x2',c);l.setAttribute('y2',d)};
@@ -311,7 +318,7 @@ function setIntro(t){ // t: soniya
 let introT=0;
 function frame(dt){
   now+=dt;U.uTime.value=now;
-  introT=intro>=1?9:film?film.t:introT+dt*2.5;if(introT>=5)intro=1;setIntro(introT);
+  introT=intro>=1?9:film?film.t:introT+dt*2.5;if(introT>=5)intro=1;setIntro(introT);SC?.before(dt);
   // yurak urishi: "lub-dub", keyin impuls tolalar bo'ylab miyaga ketadi
   const S=STATES[state],to=(a,b,t)=>a+(b-a)*(1-Math.exp(-dt/t));
   // tezlik: yuklama ko'paysa tinch paytda ham tezroq; 118 dan 56 ga 2 soniyada qaytadi, qolgan o'tishlar 0,4–1 s
@@ -336,12 +343,13 @@ function frame(dt){
   if(film){film.t+=dt;const t=Math.min(film.t,film.end)*(film.full?1:1.24);let i=0;while(i<KEYS.length-2&&t>KEYS[i+1][0])i++;const a=KEYS[i],c=KEYS[i+1],u=ease((t-a[0])/(c[0]-a[0]));
     view.yaw=lerp(a[1],c[1],u);view.pitch=lerp(a[2],c[2],u);view.d=D*Math.exp(lerp(Math.log(a[3]),Math.log(c[3]),u));view.t.copy(base).multiplyScalar(ease((view.d/D-.1)/.7));
     if(film.t>=film.end){film=null;Object.assign(want,{yaw:view.yaw,pitch:view.pitch,d:view.d});want.t.copy(view.t);swing=0}}
-  else{let y=want.yaw,d=want.d;if(!CALM&&now-lastTouch>7&&focus<0&&!split){swing+=dt;const k=Math.min(1,swing/4);y+=Math.sin(swing*.13)*.38*k;d*=1-(.5-.5*Math.cos(swing*.16))*(phoneView?.08:.22)*k}
+  else{let y=want.yaw,d=want.d;if(!CALM&&!SC&&now-lastTouch>7&&focus<0&&!split){swing+=dt;const k=Math.min(1,swing/4);y+=Math.sin(swing*.13)*.38*k;d*=1-(.5-.5*Math.cos(swing*.16))*(phoneView?.08:.22)*k}
     const s=1-Math.exp(-dt*6);view.yaw+=(y-view.yaw)*s;view.pitch+=(want.pitch-view.pitch)*s;view.d*=Math.pow(d/view.d,s);view.t.lerp(want.t,s)}
   const cp=Math.cos(view.pitch);cam.position.set(Math.sin(view.yaw)*cp,Math.sin(view.pitch),Math.cos(view.yaw)*cp).multiplyScalar(view.d).add(view.t);cam.lookAt(view.t);cam.updateMatrixWorld();
-  const q=cam.position,r=Math.hypot(q.x/1.42,(q.y-.2)/.98,q.z/1.12),ins=1-ease((r-.82)/.3);U.uInside.value=ins;
+  const q=cam.position,r=Math.hypot(q.x/1.42,(q.y-.2)/.98,q.z/1.12),ins=SC?.on?0:1-ease((r-.82)/.3);U.uInside.value=ins;
   brain.pre.visible=brain.own.uSolid.value>.9&&ins<.35;brain.bk.visible=net.visible=ins>.01;brain.sh.visible=ins<.98;
   heart.pre.visible=heart.own.uSolid.value>.9;heart.bk.visible=false;
+  SC?.after(dt);
   devs.frame(dt);comp.render(dt);drawTags(dt);
   // chat tolasi miyadan tushadi (ChatFiber)
   v1.set(0,.1,0).project(cam);coreScreen.x=(v1.x+1)/2*innerWidth;coreScreen.y=(1-v1.y)/2*innerHeight;coreScreen.visible=v1.z<1;coreScreen.scale=clamp(D/view.d,.5,2)*(phoneView?.8:1.5)}
@@ -445,12 +453,15 @@ window.AgentBrain={
 
 addEventListener('resize',layout);layout();Object.assign(view,{yaw:KEYS[0][1],pitch:KEYS[0][2],d:D*KEYS[0][3]});want.d=D;want.t.copy(base);
 setMemories([]);paint();if(CALM){intro=1;awake=true;view.d=D;view.yaw=0;view.t.copy(base)}else startFilm(false);
+if(SAHNA){const m=await import('./scenes.js');
+  SC=m.makeScenes({T,scene,cam,U,mat,DOT_F,cols,rnd,view,want,base,PHONE,CALM,bloom,dots:dBrain,brain,heart,fib,flowPts,ease,clamp,lerp,el,day,hideCard,closeCard,goHome,grow,
+    get D(){return D},set D(v){D=v},get now(){return now},get film(){return film},devsOff:v=>{if(devs)devs.off=v},get busy(){return intro<1||!!film},get phoneView(){return phoneView},touch,still:()=>{swing=0;lastTouch=now}});layout()}
 devs.layout();$('load').classList.add('off');import('./live.js').then(m=>m.start(window.AgentBrain));
 let last=0,slow=0;
 /* Tezlik: telefonda tinch paytda kadr soni 30 ga, uyquda 20 ga tushadi (qizimaydi); sekin qurilmada avval aniqlik, keyin nuqtalar soni kamayadi.
    Sahifa yopiq yoki boshqa oynada bo'lsa brauzer kadr bermaydi — animatsiya butunlay to'xtaydi. */
 const calmGap=()=>state=='sleep'||state=='paused'?1/20:PHONE&&state=='idle'&&!film&&intro>=1&&now-lastTouch>2?1/30:0;
-function lighter(){if(dpr>1){dpr=Math.max(1,dpr*.8);layout()}else if(dBrain.geometry.drawRange.count===Infinity){dBrain.geometry.setDrawRange(0,DOTS*.55|0);flowPts.geometry.setDrawRange(0,FN*.6|0)}else bloom.enabled=false}
+function lighter(){SC?.lighter();if(dpr>1){dpr=Math.max(1,dpr*.8);layout()}else if(dBrain.geometry.drawRange.count===Infinity){dBrain.geometry.setDrawRange(0,DOTS*.55|0);flowPts.geometry.setDrawRange(0,FN*.6|0)}else bloom.enabled=false}
 if(!window.__MANUAL)gl.setAnimationLoop(t=>{if(window.__miyaPaused||document.hidden){last=t;return}
   const raw=(t-last)/1000,gap=calmGap();if(gap&&raw<gap-.004)return;last=t;frame(Math.min(raw,.05)||.016);
   if(!gap&&raw<.5){slow=raw>(PHONE?.034:.02)?slow+1:Math.max(0,slow-1);if(slow>60){slow=0;lighter()}}});
