@@ -26,10 +26,11 @@ jobs:
           curl -sSfL $G/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2 | tar xj || echo "YOQ kws"
           for f in wespeaker_en_voxceleb_CAM++ wespeaker_en_voxceleb_resnet34_LM 3dspeaker_speech_campplus_sv_en_voxceleb_16k nemo_en_titanet_small; do curl -sSfLo "sv/$f.onnx" "$G/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$f.onnx" || { echo "YOQ $f"; unlink "sv/$f.onnx" || true; }; done
           for s in train test; do curl -sSfLo $s.tar.gz $H/datasets/google/fleurs/resolve/main/data/uz_uz/audio/$s.tar.gz || echo "YOQ fleurs $s"; done
+          for l in ru_ru en_us tr_tr kk_kz tg_tj; do curl -sSfLo $l.tar.gz $H/datasets/google/fleurs/resolve/main/data/$l/audio/test.tar.gz || echo "YOQ $l"; done
           ls -la voices sv *.onnx *.gz | awk '{print $5,$9}'
       - uses: actions/cache@v4
         id: ovoz
         with: { path: d, key: "ovoz-${{ hashFiles('android/test/wake/data.py') }}" }
       - if: steps.ovoz.outputs.cache-hit != 'true'
         run: python -u android/test/wake/data.py
-      - run: python -u android/test/wake/umumiy_sinov.py
+      - run: python -u android/test/wake/juft.py
