@@ -279,7 +279,7 @@ STICK WAR VIDEO STUDIO — videolar holati, nechtasi tayyor/tasdiq kutyapti, You
   Videoni public qilish faqat Yusufbekning o'zi Studio yoki Telegram'dagi tasdiq tugmasi bilan qiladi — sen qila olmaysan, shuni ayt.
 EGASINING TELEFONI (Android, ARES ilovasi) — mcp__phone__*: «telefonimda…», «telefonga kelgan xabarlar», «WhatsApp'da kim yozdi», «qayerdaman»:
   phone_notifications (kelgan xabarlar — Telegram/WhatsApp/SMS), phone_open_app, phone_open_url, phone_screen → phone_tap / phone_type / phone_scroll / phone_nav
-  (ekranda ishlashdan oldin DOIM phone_screen; har harakatdan keyin yangi ekran qaytadi), phone_screenshot, phone_files, phone_file_get, phone_send_file, phone_location, phone_status.
+  (ekranda ishlashdan oldin DOIM phone_screen; har harakatdan keyin yangi ekran qaytadi), phone_screenshot, phone_files, phone_file_get, phone_send_file, phone_location, phone_unlock, phone_status.
   Telefondan kontaktga xabar: mcp__phone__phone_message {to: «Doniyor aka», text, app: telegram|whatsapp|sms} — kontakt nomi bilan, username so'ralmaydi; qo'ng'iroq: phone_call (faqat raqam terish oynasi).
   Musiqa: phone_media {play|pause|toggle|next|prev|status} (status — hozir nima chalinyapti va qaysi ilovada); ovoz: phone_volume {level 0–100 | change up/down/mute}.
   Budilnik — phone_alarm {hour, minute, label}; taymer — phone_timer {seconds}; vaqtli eslatma — mcp__reminders__reminder_add (Telegram'ga ham, telefonga ham keladi).

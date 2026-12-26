@@ -49,6 +49,13 @@ export function createPhoneServer(workspace: string, ownerText = "") {
           return ok(r.sent ? "Telefonga yuborildi." : "Saqlandi. Telefon hozir ulanmagan, ulanganda qo'llanadi.");
         }
       ),
+      tool("phone_unlock", "Telefon qulfda bo'lsa, egasidan barmoq izi yoki PIN bilan ochishni so'raydi (ochiq bo'lsa darhol ok). Qulfda ovozda SHAXSIY narsa so'ralsa, avval shu.", {}, async () => {
+        try {
+          return ok(await phoneCommand("unlock", {}, 60_000));
+        } catch (e) {
+          return fail(e);
+        }
+      }),
       tool("phone_status", "Telefon holati: ulanganmi, batareya, internet, ilova versiyasi, qaysi ruxsatlar yoqilgan.", {}, async () => {
         
         try {
@@ -64,6 +71,7 @@ export function createPhoneServer(workspace: string, ownerText = "") {
         { hours: z.number().int().min(1).max(168).optional(), app: z.string().max(60).optional().describe("Ilova nomi yoki paket bo'yicha filtr, masalan: Telegram, WhatsApp"), limit: z.number().int().min(1).max(300).optional() },
         async (a) => {
           try {
+            if (hub.askedLocked()) await phoneCommand("unlock", {}, 60_000); // qulfda begona odam so'ragan bo'lishi mumkin
             const rows = await recentNotifications(a);
             if (!rows.length) return ok("Bu davrda bildirishnoma yo'q (yoki ilovada «Bildirishnomalarga kirish» ruxsati berilmagan).");
             const fmt = rows.map((r) => `[${new Date(r.at).toLocaleString("uz-UZ", { timeZone: "Asia/Tashkent", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}] ${r.app || r.pkg} — ${r.title}: ${r.text}`).join("\n");

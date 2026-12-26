@@ -22,8 +22,9 @@ import java.util.concurrent.TimeUnit
 
 /** Server (ARES) buyruqlari. Har biri JSON qaytaradi yoki tushunarli xato tashlaydi. */
 object Commands {
-    fun run(c: Context, action: String, a: JSONObject): Any = Halt.check().let { when (action) {
+    fun run(c: Context, action: String, a: JSONObject): Any = UnlockActivity.need(c, action).let { Halt.check(); when (action) {
         "info" -> info(c)
+        "unlock" -> JSONObject().put("open", true) // qulf ochiqligi yuqorida tekshirildi
         "apps" -> apps(c, a.optString("query"))
         "open_app" -> openApp(c, a.getString("query"))
         "open_url" -> openUrl(c, a.getString("url"))

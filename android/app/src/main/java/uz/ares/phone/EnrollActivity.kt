@@ -102,6 +102,7 @@ class EnrollActivity : Activity() {
         skip.visibility = android.view.View.VISIBLE
         btn.text = "Bekor qilish"
         btn.setOnClickListener { finish() }
+        WakeService.enrolling = true
         WakeService.pause()
         thread(name = "ares-enroll") { work() }
     }
@@ -143,7 +144,8 @@ class EnrollActivity : Activity() {
                                 if (e != null) {
                                     got += e
                                     heard.getOrPut(s.phrase) { ArrayList() } += m.second.take(4)
-                                    belgi.getOrPut(s.phrase) { ArrayList() }.apply { addAll(m.second.take(3)); addAll(marks(a, s.phrase, 0.3f).second.take(2)) }
+                                    // to'liq eshitilmagan («Salom»siz «Ares») namuna modelni buzadi: unga moslashmaymiz
+                                    if (m.first > 0.15f) belgi.getOrPut(s.phrase) { ArrayList() }.apply { addAll(m.second.take(3)); addAll(marks(a, s.phrase, 0.3f).second.take(2)) }
                                 }
                             }
                             ui { info.text = "✓  ${i + 1} / ${steps.size}" }
@@ -172,6 +174,7 @@ class EnrollActivity : Activity() {
             val known = Prefs.ALL.joinToString(", ") { (p, n) -> "$n ${heard[p]?.count { Personal.knows(this, p, it) } ?: 0}/${heard[p]?.size ?: 0}" }
             android.util.Log.i(AresService.TAG, "o'rgatildi: $known")
             Owner.save(this, l)
+            Prefs.setOwnerOnly(this, true)
             Prefs.resetStats(this)
             ui {
                 big.text = "Tayyor!"
@@ -256,6 +259,7 @@ class EnrollActivity : Activity() {
 
     override fun onDestroy() {
         stop = true
+        WakeService.enrolling = false
         Fx.level = 0f
         if (going) WakeService.resume()
         super.onDestroy()

@@ -107,7 +107,7 @@ class WakeService : Service() {
             AresService.instance?.listenNow(fromWake = true, ready = cmd) ?: AresService.start(this, AresService.ACTION_LISTEN)
         }.also { it.start() }
         applyScreen()
-        main.postDelayed(watchdog, 30_000)
+        main.postDelayed(watchdog, 4_000)
         MainActivity.refresh()
     }
 
@@ -152,17 +152,30 @@ class WakeService : Service() {
         }
     }
 
-    /** Har 30 s: tinglagich to'xtab qolgan bo'lsa — qayta ochamiz */
+    /** Har 4 s: tinglagich to'xtab qolgan bo'lsa — qayta ochamiz */
     private val watchdog = object : Runnable {
         override fun run() {
             val h = hotword
-            if (h != null && !paused && !idle && h.stuck()) {
+            if (h != null && !paused && !idle && h.stuck() && ++dead >= 2) { // ikki marta ketma-ket: endigina yoqilayotganini uzib qo'ymaymiz
+                dead = 0
                 Log.i(AresService.TAG, "hotword to'xtab qolgan — qayta ochilmoqda")
                 h.restart()
             }
-            main.postDelayed(this, 30_000)
+            if (h?.stuck() != true) dead = 0
+            // tinglagich to'xtatib qo'yilgan, lekin hech kim mikrofon ishlatmayapti: uxlab qolgan, uyg'otamiz
+            val used = AresService.listening || AresService.talking || enrolling || h?.firing == true || FingerActivity.open
+            if (h != null && !idle && !used && (paused || h.halted)) {
+                if (++asleep >= 2) {
+                    Log.i(AresService.TAG, "tinglagich uxlab qolgan edi, uyg'otildi")
+                    asleep = 0
+                    doResume()
+                }
+            } else asleep = 0
+            main.postDelayed(this, 4_000)
         }
     }
+    private var asleep = 0
+    private var dead = 0
 
     @Volatile private var paused = false
     @Volatile private var idle = false
@@ -234,6 +247,9 @@ class WakeService : Service() {
     }
 
     companion object {
+        /** Ovoz o'rgatilyapti: mikrofon band */
+        @Volatile var enrolling = false
+
         const val NOTIF_ID = 8
         const val NOTIF_BLOCKED = 21
         const val ACTION_STOP = "uz.ares.WAKE_STOP"
@@ -242,8 +258,8 @@ class WakeService : Service() {
 
         private fun hasMic(c: Context) = c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-        /** Tinglash kerakmi: ulangan + fon rejimi + ovozli uyg'otish + mikrofon ruxsati + ovoz o'rgatilgan */
-        fun want(c: Context) = Prefs.paired(c) && Prefs.background(c) && Prefs.wake(c) && hasMic(c) && Owner.ready(c)
+        /** Tinglash kerakmi: ulangan + fon rejimi + ovozli uyg'otish + mikrofon ruxsati */
+        fun want(c: Context) = Prefs.paired(c) && Prefs.background(c) && Prefs.wake(c) && hasMic(c)
 
         /**
          * Sozlamaga moslab yoqadi yoki o'chiradi. Faqat ilova ochiq paytda yoki egasi bildirishnomani

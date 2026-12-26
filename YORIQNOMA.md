@@ -58,12 +58,13 @@ Eski agent o'zi yangilanadi, qayta ulash shart emas.
 
 **«Salom Ares» bilan yoqish (Android)**
 
-1. Ilovada **Ovozimni o'rgatish** ni bosing: 24 marta aytasiz, 2 daqiqa. Ovoz yozuvi saqlanmaydi.
+1. Hech narsa o'rgatish shart emas: «Salom Ares», «Hey Ares» yoki «Privet Ares» deb kim aytsa ham yonadi. Faqat o'zingizga yonsin desangiz: **Sozlamalar → Faqat mening ovozimga** (2 daqiqa o'rgatasiz).
 2. **Ruxsatlar → Asosiy yordamchi** da ARES'ni tanlang. Shunda ekran o'chiq bo'lsa ham, telefon qayta yonsa ham tinglaydi.
 3. Xiaomi bo'lsa: **Boshqa ruxsatlarni ochish** → «Qulf ekranida ko'rsatish» va «Fonda ishlaganda qalqib chiquvchi oynalar» ni yoqing.
-4. «Salom Ares» deng, signaldan keyin buyruq bering. To'xtamay «Salom Ares, ertaga ob-havo qanaqa» desangiz ham bo'ladi.
+4. «Salom Ares» deng, signaldan keyin buyruq bering. Signalni kutsangiz, aniqroq eshitadi.
 
 - Botda `/uygotish`: qaysi iboralarga yonishi, sezgirligi, qulfda tinglashi va gapiradigan ovozi.
+- Telefon qulfda bo'lsa ham buyuravering: ilova ochish kerak bo'lsa, barmoq izi yoki PIN oynasi chiqadi, ochsangiz ish o'zi davom etadi. PIN'ni ovoz chiqarib aytmang.
 - O'chirish: ekranning istalgan joyiga teging yoki quvvat tugmasini bosing. Ovoz ham to'xtaydi. Ish tugasa, o'zi jim turadi.
 - Yonmay qolsa, yumshoqroq qiling. O'zi yonib ketsa, qattiqroq.
 - Yuborish, o'chirish, o'rnatish va to'lovdan oldin barmoq izi yoki PIN so'raydi.

@@ -63,6 +63,7 @@ class MainActivity : Activity() {
     private var focusInput = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        restored = savedInstanceState != null
         super.onCreate(savedInstanceState)
         current = WeakReference(this)
         window.statusBarColor = BG
@@ -102,7 +103,10 @@ class MainActivity : Activity() {
     private fun handleIntent(i: Intent?) {
         // QR yoki havola: ares://ulash?kod=ARES-…@manzil
         val d = i?.data
-        if (i?.action == Intent.ACTION_VIEW && d?.scheme == "ares" && d.host == "ulash") {
+        // ilova qayta tiklanganda eski havola yana so'ramasin
+        val old = restored || (i?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        restored = false
+        if (!old && i?.action == Intent.ACTION_VIEW && d?.scheme == "ares" && d.host == "ulash") {
             i.data = null // oyna qayta yaralsa, ikkinchi marta so'ralmasin
             val key = (d.getQueryParameter("kod") ?: "").trim()
             main.post { askPair(key) }
@@ -162,6 +166,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ ko'rinish
     private var lastSig = ""
     private var renders = 0
+    private var restored = false
 
     private fun render() {
         renders++
@@ -337,7 +342,6 @@ class MainActivity : Activity() {
             AresService.busy -> "O'ylayapman…" to CYAN
             wakeOn -> "Men tinglayapman…" to GREEN
             Prefs.wake(this) && WakeService.state == WakeService.State.RUNNING -> Hotword.state to CYAN
-            !Owner.ready(this) -> "Ovozingiz hali o'rgatilmagan" to Color.parseColor("#ffab40")
             !Prefs.wake(this) -> "Ovozli uyg'otish o'chiq — orbni bosing" to DIM
             else -> "Tinglash to'xtatilgan — Sozlamalarni oching" to Color.parseColor("#ffab40")
         }
@@ -346,7 +350,6 @@ class MainActivity : Activity() {
         text(sr, st, 16f, Color.parseColor("#c9d3ea"))
         col.addView(sr)
         if (AresService.busy) button(col, "⏹  To'xtatish") { AresService.instance?.cancel() }
-        if (!Owner.ready(this)) button(col, "Ovozimni o'rgatish (2 daqiqa)", true) { go2(EnrollActivity::class.java) }
         inputPill()
         replyCard()
         quickSettings()
@@ -458,6 +461,7 @@ class MainActivity : Activity() {
             thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(Color.WHITE, Color.parseColor("#8090b0")))
             trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(BLUE, Color.parseColor("#2a3550")))
             setOnCheckedChangeListener { _, v -> cb(v) }
+            r.setOnClickListener { toggle() } // yozuvi bosilsa ham o'zgaradi
         })
         c.addView(r)
     }
@@ -590,10 +594,7 @@ class MainActivity : Activity() {
     private fun wakeCard() {
         val c = card()
         text(c, "«Salom Ares» bilan yoqish", 16f, GOLD, true)
-        if (!Owner.ready(this)) {
-            text(c, "Avval ovozingizni o'rgating: 24 marta aytasiz, 2 daqiqa. Begona ovozga yonmaydi.", 14f)
-            button(c, "Ovozimni o'rgatish", true) { go2(EnrollActivity::class.java) }
-        }
+        text(c, "Kim aytsa ham yonadi, faqat shu iboralar to'liq aytilganda.", 13f, DIM)
         text(c, "Qaysi iboralarga yonsin", 14f, Color.WHITE).setPadding(0, dp(10), 0, 0)
         val on = Prefs.phrases(this)
         for ((id, name) in Prefs.ALL) switchRow(c, R.drawable.ic_mic, name, null, id in on) { v ->
@@ -622,6 +623,11 @@ class MainActivity : Activity() {
         text(c, "Yonmay qolsa, yumshoqroq qiling. O'zi yonib ketsa, qattiqroq.", 12f, DIM)
         divider(c)
         switchRow(c, R.drawable.ic_phone, "Qulf va o'chiq ekranda ham", "Batareyani ko'proq oladi", Prefs.screenOffListen(this)) { v -> Prefs.setScreenOffListen(this, v); WakeService.instance?.applyScreen() }
+        switchRow(c, R.drawable.ic_ear, "Faqat mening ovozimga", if (Owner.ready(this)) "O'chiq bo'lsa, kim aytsa ham yonadi" else "Avval ovozingizni o'rgatasiz, 2 daqiqa", Prefs.ownerOnly(this)) { v ->
+            if (v && !Owner.ready(this)) go2(EnrollActivity::class.java)
+            else { Prefs.setOwnerOnly(this, v); WakeService.instance?.reloadAudio() }
+            render()
+        }
         switchRow(c, R.drawable.ic_sparkle, "Ekran chetida nur", null, Prefs.glow(this)) { v -> Prefs.setGlow(this, v) }
         switchRow(c, R.drawable.ic_video, "Musiqani vaqtincha to'xtatish", "Gaplashib bo'lgach, o'zi davom etadi", Prefs.holdMusic(this)) { v -> Prefs.setHoldMusic(this, v) }
         switchRow(c, R.drawable.ic_mic, "Signal o'rniga «Aha»", null, Prefs.aha(this)) { v -> Prefs.setAha(this, v) }
@@ -633,13 +639,13 @@ class MainActivity : Activity() {
         }
         divider(c)
         val w = Prefs.stat(this, "wake")
-        text(c, "Yondi: $w. Buyruqsiz: ${Prefs.stat(this, "false")}. Begona ovoz rad etildi: ${Prefs.stat(this, "begona")}.", 13f, DIM)
+        text(c, "Yondi: $w. Buyruqsiz: ${Prefs.stat(this, "false")}." + if (Prefs.ownerOnly(this)) " Begona ovoz rad etildi: ${Prefs.stat(this, "begona")}." else "", 13f, DIM)
+        button(c, "Sinov: necha marta to'g'ri yonadi") { go2(TestActivity::class.java) }
         if (Owner.ready(this)) {
-            button(c, "Sinov: necha marta to'g'ri yonadi") { go2(TestActivity::class.java) }
             button(c, "Ovozimni qayta o'rgatish") { go2(EnrollActivity::class.java) }
             button(c, "O'rgatilgan ovozni o'chirish") {
-                AlertDialog.Builder(this).setTitle("O'chirilsinmi?").setMessage("Qayta o'rgatmaguningizcha «Salom Ares» ishlamaydi.")
-                    .setPositiveButton("O'chirish") { _, _ -> Owner.clear(this); WakeService.sync(this); render() }.setNegativeButton("Yo'q", null).show()
+                AlertDialog.Builder(this).setTitle("O'chirilsinmi?").setMessage("«Faqat mening ovozimga» o'chadi, kim aytsa ham yonadi.")
+                    .setPositiveButton("O'chirish") { _, _ -> Owner.clear(this); WakeService.instance?.reloadAudio(); render() }.setNegativeButton("Yo'q", null).show()
             }
         }
     }

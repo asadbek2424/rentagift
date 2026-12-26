@@ -11,8 +11,8 @@ import { InputFile } from "grammy";
 
 export const PHRASES: Record<string, string> = { salom: "Salom Ares", hey: "Hey Ares", privet: "Privet Ares" };
 const SENS = ["juda qattiq", "qattiq", "o'rtacha", "yumshoq", "juda yumshoq"];
-export type WakeSet = { rev: number; phrases?: string[]; sens?: number; on?: boolean; locked?: boolean; glow?: boolean };
-export type WakeState = { phrases: string[]; sens: number; on: boolean; locked: boolean; glow: boolean; enrolled: boolean; assistant: boolean; running: boolean; finger: boolean };
+export type WakeSet = { rev: number; phrases?: string[]; sens?: number; on?: boolean; locked?: boolean; glow?: boolean; owner?: boolean };
+export type WakeState = { phrases: string[]; sens: number; on: boolean; locked: boolean; glow: boolean; owner?: boolean; enrolled: boolean; assistant: boolean; running: boolean; finger: boolean };
 
 type Link = { send(o: unknown): number; states(): { name: string; wake?: WakeState }[] };
 let link: Link = { send: () => 0, states: () => [] };
@@ -57,13 +57,14 @@ async function view() {
   const kb = new InlineKeyboard();
   for (const [k, n] of Object.entries(PHRASES)) kb.text(`${c.phrases.includes(k) ? "✅" : "▫️"} ${n}`, `wk:p:${k}`).row();
   kb.text("➖ Qattiqroq", "wk:s:-1").text("➕ Yumshoqroq", "wk:s:1").row();
+  if (c.w?.enrolled) kb.text(`${c.w.owner ? "✅" : "▫️"} Faqat mening ovozim`, "wk:owner").row();
   kb.text(`${c.locked ? "✅" : "▫️"} Qulfda ham`, "wk:locked").text(`${c.glow ? "✅" : "▫️"} Ekran nuri`, "wk:glow").row();
   kb.text(c.on ? "⏸ Tinglashni to'xtatish" : "▶️ Tinglashni yoqish", "wk:on").text("🔊 Ovozi", "wk:v");
   const l = !c.w
     ? ["⚪ Telefon hozir ulanmagan. O'zgartirsangiz, ulanganda qo'llanadi."]
     : [
-        `📱 ${c.name}: ${c.w.running ? "tinglayapti" : !c.w.enrolled ? "ovozingiz o'rgatilmagan" : !c.on ? "to'xtatilgan" : "hozir tinglamayapti"}`,
-        ...(!c.w.enrolled ? ["Ilovada «Ovozimni o'rgatish» ni bosing."] : []),
+        `📱 ${c.name}: ${c.w.running ? "tinglayapti" : !c.on ? "to'xtatilgan" : "hozir tinglamayapti"}`,
+        c.w.owner ? "Faqat sizning ovozingizga yonadi." : "Kim aytsa ham yonadi.",
         ...(!c.w.assistant ? ["Ilova → Ruxsatlar → «Asosiy yordamchi» ni yoqing: shunda telefon qayta yonganda ham tinglaydi."] : []),
         ...(!c.w.finger ? ["Telefonda barmoq izi yoki PIN yo'q: xavfli amallar bajarilmaydi."] : []),
       ];
@@ -81,7 +82,7 @@ export function registerWake(bot: Bot, ownerId: number) {
     const v = await view();
     await ctx.reply(v.text, { reply_markup: v.kb });
   });
-  bot.callbackQuery(/^wk:(p|s|locked|glow|on|v)(?::(.+))?$/, async (ctx) => {
+  bot.callbackQuery(/^wk:(p|s|locked|glow|on|owner|v)(?::(.+))?$/, async (ctx) => {
     if (ctx.from.id !== ownerId) return ctx.answerCallbackQuery();
     const [, k, a] = ctx.match!;
     if (k === "v") {
@@ -101,7 +102,7 @@ export function registerWake(bot: Bot, ownerId: number) {
       const s = Math.max(0, Math.min(4, c.sens + Number(a)));
       if (s === c.sens) return ctx.answerCallbackQuery("Bu eng chekkasi");
       await changeWake({ sens: s }, "bot");
-    } else await changeWake({ [k]: !c[k as "locked" | "glow" | "on"] }, "bot");
+    } else await changeWake({ [k]: k === "owner" ? !c.w?.owner : !c[k as "locked" | "glow" | "on"] }, "bot");
     await ctx.answerCallbackQuery(link.states().length ? "O'zgardi" : "Saqlandi, telefon ulanganda qo'llanadi");
     await new Promise((r) => setTimeout(r, 1600)); // telefon haqiqiy holatini qaytarsin
     const v = await view();

@@ -45,6 +45,9 @@ object Prefs {
     fun phrases(c: Context): List<String> = (p(c).getString("phrases", null)?.split(',') ?: ALL.map { it.first }).filter { x -> ALL.any { it.first == x } }.ifEmpty { listOf("salom") }
     fun setPhrases(c: Context, l: List<String>) = p(c).edit().putString("phrases", l.filter { x -> ALL.any { it.first == x } }.ifEmpty { listOf("salom") }.joinToString(",")).apply()
     fun names(c: Context) = ALL.filter { it.first in phrases(c) }.joinToString(", ") { "«${it.second}»" }
+    /** Standart: kim aytsa ham yonadi. Yoqilsa — faqat o'rgatilgan ovozga */
+    fun ownerOnly(c: Context) = p(c).getBoolean("owner_only", false) && Owner.ready(c)
+    fun setOwnerOnly(c: Context, on: Boolean) = p(c).edit().putBoolean("owner_only", on).apply()
     /** Ekran chetidagi nur va miya */
     fun glow(c: Context) = p(c).getBoolean("glow", true)
     fun setGlow(c: Context, on: Boolean) = p(c).edit().putBoolean("glow", on).apply()

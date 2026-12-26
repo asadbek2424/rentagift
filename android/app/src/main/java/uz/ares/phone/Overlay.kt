@@ -47,7 +47,7 @@ object Overlay {
 
     /** Egasi ekranga tegdi: hammasi o'chadi (ovoz, tinglash, panel) */
     private fun touched() {
-        if (FingerActivity.open || android.os.SystemClock.uptimeMillis() - AresAccessibility.gestureAt < 900) return
+        if (FingerActivity.open || UnlockActivity.open || android.os.SystemClock.uptimeMillis() - AresAccessibility.gestureAt < 900) return
         AresService.instance?.dismiss("teginish") ?: remove()
     }
 

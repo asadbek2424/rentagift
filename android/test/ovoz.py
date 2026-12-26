@@ -8,15 +8,31 @@ V={k:PiperVoice.load(f'{T}/v/{k}.onnx') for k in('irina','dmitri','dfki')}
 def say(who,t,ls=None,vol=.35):
     a=np.concatenate([c.audio_int16_array for c in V[who].synthesize(t,SynthesisConfig(length_scale=ls or R.uniform(.9,1.2),noise_scale=R.uniform(.5,.75),noise_w_scale=R.uniform(.6,.9)))]).astype(np.float32)
     sr=V[who].config.sample_rate;g=gcd(sr,SR);a=resample_poly(a,SR//g,sr//g);i=np.where(np.abs(a)>300)[0];a=a[max(0,i[0]-400):i[-1]+800];return a/np.abs(a).max()*vol*32767
+# Ilova oqimini sinash uchun ibora modelga aniq eshitiladigan bo'lsin (qanchalik tanishi alohida o'lchanadi: wake/umumiy_sinov.py)
+import onnxruntime as ort,os
+W=os.path.join(os.path.dirname(os.path.abspath(__file__)),'../app/src/main/assets/wake/');MD={n:ort.InferenceSession(W+n+'.onnx') for n in('melspectrogram','embedding_model','salom_ares','hey_ares','privet_ares')}
+def prob(a,k):
+    x=np.concatenate([np.zeros(32000),a,np.zeros(6400)])+H.standard_normal(38400+len(a))*22;x=x.astype(np.float32)[None];m=MD['melspectrogram'];M=m.run(None,{m.get_inputs()[0].name:x})[0].squeeze()/10+2
+    e=MD['embedding_model'];E=np.stack([e.run(None,{e.get_inputs()[0].name:M[i:i+76][None,...,None].astype(np.float32)})[0].ravel() for i in range(0,len(M)-75,8)]);w=np.fromfile(W+k+'_w.bin',np.float32);h=MD[k+'_ares']
+    return max(1/(1+np.exp(-(h.run(None,{'x':E[i:i+16][None].astype(np.float32)})[0][0,1:]@w[:64]+w[64]))) for i in range(len(E)-15))
+def sure(who,t,k):
+    best=(0,None)
+    for n in range(40):
+        a=say(who,t);p=prob(a,k)
+        if p>best[0]:best=(p,a)
+        if p>.96:break
+    print(who,t,'p=%.2f'%best[0],n+1,'urinish');return best[1]
 sil=lambda s:np.zeros(int(s*SR),np.float32)
 def save(n,*p):x=np.concatenate(p);x=x+H.standard_normal(len(x))*22;np.clip(x,-32767,32767).astype('<i2').tofile(f'{T}/{n}.pcm');print(n,round(len(x)/SR,1),'s')
 P=['салом арес']*12+['эй арес']*6+['привет арес']*6
-save('orgat',sil(2.5),*sum(([say('irina',t,vol=.35 if i%12<5 else .18),sil(2.6)] for i,t in enumerate(P+['салом арес']*0)),[]))
+save('orgat',sil(2.5),*sum(([say('irina',t,vol=.35 if i%12<5 else .18),sil(2.6)] for i,t in enumerate(P+['привет арес']*3)),[]))
 C='сколько будет два плюс два'
-save('salom',sil(1.5),say('irina','салом арес'),sil(2.2),say('irina',C),sil(8))
-save('hey',sil(1.5),say('irina','эй арес'),sil(2.2),say('irina',C),sil(8))
-save('privet',sil(1.5),say('irina','привет арес'),sil(2.2),say('irina',C),sil(8))
-save('birga',sil(1.5),say('irina','салом арес'),sil(.12),say('irina',C),sil(8))
+save('salom',sil(1.5),sure('irina','салом арес','salom'),sil(2.2),say('irina',C),sil(8))
+save('hey',sil(1.5),sure('irina','эй арес','hey'),sil(2.2),say('irina',C),sil(8))
+save('privet',sil(1.5),sure('irina','привет арес','privet'),sil(2.2),say('irina',C),sil(8))
+save('birga',sil(1.5),sure('irina','салом арес','salom'),sil(.35),say('irina',C),sil(8))
 save('begona',sil(1.5),*sum(([say(w,t),sil(1.6)] for w,t in(('dmitri','салом арес'),('dfki','salom ares'),('dmitri','эй арес'),('dfki','hey ares'),('dmitri','привет арес'),('dmitri','салом, арес'))),[]),sil(2))
-save('oxshash',sil(1.5),*sum(([say('irina',t),sil(1.6)] for t in('салом азиз','скажи адрес','привет андрей','это интересно','как дела сегодня','салом ака')),[]),sil(2))
-save('jim',sil(1.5),say('irina','салом арес'),sil(12))
+save('oxshash',sil(1.5),*sum(([say('irina',t),sil(1.6)] for t in('арес','салом','салом азиз','арес','скажи адрес','привет андрей','это интересно','как дела сегодня','салом ака')),[]),sil(2))
+save('jim',sil(1.5),sure('irina','салом арес','salom'),sil(12))
+save('b1',sil(1.5),sure('dmitri','салом арес','salom'),sil(2.2),say('dmitri',C),sil(8))
+save('b2',sil(1.5),sure('dfki','hey ares','hey'),sil(2.2),say('dmitri',C),sil(8))

@@ -27,9 +27,9 @@ class TestActivity : Activity() {
 
     private val kinds = listOf(
         Kind("men", "Men: 50 marta", "Signal chiqqanda «Salom Ares» deng", 50),
-        Kind("b1", "Begona 1: 50 marta", "Boshqa odam aytadi", 50),
-        Kind("b2", "Begona 2: 50 marta", "Boshqa odam aytadi", 50),
-        Kind("b3", "Begona 3: 50 marta", "Boshqa odam aytadi", 50),
+        Kind("b1", "Odam 1: 50 marta", "Boshqa odam aytadi", 50),
+        Kind("b2", "Odam 2: 50 marta", "Boshqa odam aytadi", 50),
+        Kind("b3", "Odam 3: 50 marta", "Boshqa odam aytadi", 50),
         Kind("tv", "Televizor: 3 soat", "Telefonni televizor yoniga qo'ying, zaryadga ulamang", 0),
     )
     private val main = Handler(Looper.getMainLooper())
@@ -84,12 +84,12 @@ class TestActivity : Activity() {
     private fun line(k: Kind): String {
         val o = res(k.id) ?: return "Hali sinalmagan"
         return when (k.id) {
-            "men" -> "To'g'ri yondi: ${o.optInt("hit")} / ${o.optInt("n")}"
+            "men" -> "Yondi: ${o.optInt("hit")} / ${o.optInt("n")}"
             "tv" -> {
                 val m = o.optLong("min")
                 "Yolg'on yondi: ${o.optInt("hit")} marta, ${m / 60} soat ${m % 60} daqiqada\n" + power(o)
             }
-            else -> "Yolg'on yondi: ${o.optInt("hit")} / ${o.optInt("n")}"
+            else -> "Yondi: ${o.optInt("hit")} / ${o.optInt("n")}"
         }
     }
 
@@ -105,11 +105,6 @@ class TestActivity : Activity() {
         col.removeAllViews()
         tv("Sinov", 26f, "#ffffff", true)
         tv("Tinglagich aynan kundalikdagidek ishlaydi, faqat yonish o'rniga sanaydi. Sezgirlik: ${Prefs.sens(this) + 1} / 5.", 14f, "#93a3c4")
-        if (!Owner.ready(this)) {
-            tv("Avval ovozingizni o'rgating.", 16f, "#ffab40")
-            bt("O'rgatish", true) { startActivity(android.content.Intent(this, EnrollActivity::class.java)); finish() }
-            return
-        }
         for (k in kinds) {
             tv(k.title, 18f, "#8fd3ff", true).setPadding(0, dp(18), 0, 0)
             tv(line(k), 15f, "#ffffff")
@@ -178,7 +173,7 @@ class TestActivity : Activity() {
 
     private fun show() {
         val k = run ?: return
-        live?.text = if (k.total > 0) "$n / ${k.total}\n\nyondi: $hit\nbegona deb rad etildi: $foreign"
+        live?.text = if (k.total > 0) "$n / ${k.total}\n\nyondi: $hit" + if (Prefs.ownerOnly(this)) "\nbegona deb rad etildi: $foreign" else ""
         else { val s = (SystemClock.elapsedRealtime() - t0) / 1000; "%d:%02d:%02d\n\nyolg'on yondi: %d\nbegona deb rad etildi: %d".format(s / 3600, s / 60 % 60, s % 60, hit, foreign) }
     }
 

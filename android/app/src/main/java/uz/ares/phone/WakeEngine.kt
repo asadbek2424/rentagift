@@ -274,8 +274,9 @@ object Personal {
     private fun asset(c: Context, n: String) = floats(c.assets.open("wake/$n").use { it.readBytes() })
     private fun file(c: Context, p: String) = java.io.File(c.filesDir, "ibora_$p.bin")
 
+    /** Moslash faqat «Faqat mening ovozimga» rejimida; hamma uchun umumiy model */
     fun weights(c: Context, p: String): FloatArray = try {
-        if (file(c, p).length() == 65L * 4) floats(file(c, p).readBytes()) else asset(c, "${p}_w.bin")
+        if (Prefs.ownerOnly(c) && file(c, p).length() == 65L * 4) floats(file(c, p).readBytes()) else asset(c, "${p}_w.bin")
     } catch (_: Exception) {
         asset(c, "${p}_w.bin")
     }
@@ -284,7 +285,7 @@ object Personal {
 
     /** Moslashgandan keyin shu namuna o'rtacha sezgirlikda yonarmidi */
     fun knows(c: Context, p: String, z: List<FloatArray>): Boolean {
-        val w = weights(c, p)
+        val w = try { floats(file(c, p).readBytes()) } catch (_: Exception) { asset(c, "${p}_w.bin") }
         val th = Hotword.PHRASE[p]?.get(2) ?: 0.5f
         return z.any { x -> var s = w[64]; for (k in 0 until 64) s += w[k] * x[k]; 1f / (1f + exp(-s)) > th }
     }
