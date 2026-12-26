@@ -32,4 +32,4 @@ jobs:
         with: { path: d, key: "ovoz-${{ hashFiles('android/test/wake/data.py') }}" }
       - if: steps.ovoz.outputs.cache-hit != 'true'
         run: python -u android/test/wake/data.py
-      - run: python -u android/test/wake/shaxsiy.py
+      - run: python -u android/test/wake/umumiy_sinov.py
