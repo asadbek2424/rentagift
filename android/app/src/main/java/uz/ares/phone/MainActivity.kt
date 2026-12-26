@@ -1029,6 +1029,7 @@ class MainActivity : Activity() {
             val a = current?.get() ?: return
             a.main.post {
                 if (a.isDestroyed || a.isFinishing) return@post
+                if (android.os.SystemClock.uptimeMillis() - a.touchedAt < 600) { a.main.postDelayed({ refresh() }, 700); return@post }
                 // yozish maydoni fokusda bo'lsa qayta chizmaymiz — matn o'chib ketmasin
                 val sig = AresService.status + WakeService.state + WakeService.running() + AresService.busy + AresService.listening + AresService.voiceNote + Hotword.state + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
                 if (sig == a.lastSig) return@post
