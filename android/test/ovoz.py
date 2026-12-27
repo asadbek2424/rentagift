@@ -41,7 +41,7 @@ def aniq(who,ts,want):
         if s>best[0]:best=(s,a,h)
         if s>.95:break
     print(who,want,'=>',best[2],round(best[0],2),n+1,'urinish');return best[1]
-for n,w,ts,want in(('keyin','irina',['кейингиси','кейингисини'],'keyingisi'),('toxtat','irina',['тухтат','тохтат','тўхтат'],'toxtat'),('keyin_b','dmitri',['кейингиси'],'keyingisi')):save(n,sil(1.2),aniq(w,ts,want),sil(6))
+for n,w,ts,want in(('keyin','irina',['кейингиси','кейингисини'],'keyingisi'),('toxtat','irina',['тухта','тухтат'],'toxta'),('keyin_b','dmitri',['кейингиси'],'keyingisi')):save(n,sil(1.2),aniq(w,ts,want),sil(6))
 for n,t in(('ares','арес'),('salom','салом арес')):save(n,sil(1.5),sure('irina',t,n),sil(2.2),say('irina',C),sil(8))
 # juda past mikrofon (eng baland nuqta 150/32767): uzoqdan yoki sekin gapirilgandagidek
 for n in('ares','salom'):

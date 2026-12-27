@@ -55,6 +55,7 @@ class AresAccessibility : AccessibilityService() {
     }
     private var downAt = 0L
     override fun onKeyEvent(e: android.view.KeyEvent): Boolean {
+        if (e.action == android.view.KeyEvent.ACTION_DOWN) android.util.Log.i(AresService.TAG, "tugma ${e.keyCode}")
         if (e.keyCode != android.view.KeyEvent.KEYCODE_VOLUME_DOWN || e.action != android.view.KeyEvent.ACTION_DOWN || e.repeatCount > 0) return false
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - downAt < 600 && Calls.isActive(this)) { downAt = 0; CallBar.hang("ovoz tugmasi"); return true }
