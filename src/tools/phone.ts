@@ -252,6 +252,8 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
         { to: z.string().min(1).max(100), phone: z.string().max(30).optional() },
         async (a) => {
           try {
+            // o'qilgan matn (xabar, sayt) qo'ng'iroq qildirib yubormasin: egasining o'z gapida buyruq bo'lishi shart
+            if (!/(qo.?ng.?iro|telefon qil|tel qil|zvon|teri?b? ?ber|\bter\b|звон|қўнғиро|call)/i.test(said())) throw new Error("Egasi qo'ng'iroq qilishni buyurmagan. Avval undan so'ra.");
             const r = await phoneCommand<Record<string, unknown>>("dial", a, 20_000);
             const { need_choice, ...rest } = r as any;
             return ok(JSON.stringify(rest) + (need_choice ? "\n" + untrusted("mos kontaktlar", JSON.stringify(need_choice, null, 1)) : ""));
