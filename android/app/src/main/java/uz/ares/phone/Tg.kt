@@ -157,7 +157,7 @@ object Tg {
 
     fun text(c: Context, p: Odam.P, t: String) = put(chat(c, p).id, TdApi.InputMessageText().apply { text = TdApi.FormattedText(t, emptyArray()); clearDraft = true }, 12)
 
-    fun file(c: Context, p: Odam.P, path: String) = put(chat(c, p).id, TdApi.InputMessageDocument().apply { document = TdApi.InputFileLocal(path) }, 90)
+    fun file(c: Context, p: Odam.P, path: String) = put(chat(c, p).id, TdApi.InputMessageDocument().apply { document = TdApi.InputDocument().apply { document = TdApi.InputFileLocal(path) } }, 90)
 
     /** Egasi so'raganda: shu odam bilan suhbatning oxirgi xabarlari */
     fun last(c: Context, p: Odam.P, n: Int = 5): List<Pair<Boolean, String>> {
