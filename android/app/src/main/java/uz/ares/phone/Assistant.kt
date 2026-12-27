@@ -23,6 +23,7 @@ class AresAssistant : VoiceInteractionService() {
         if (Prefs.paired(this) && Prefs.background(this)) try {
             AresService.start(this)
             WakeService.sync(this)
+            Alive.pulse(this)
         } catch (_: Exception) {
         }
     }

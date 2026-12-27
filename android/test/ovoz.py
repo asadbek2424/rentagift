@@ -28,6 +28,7 @@ CM=['арес, телефонни кулфла','арес, музика куйи
 P=['арес']*10+['салом арес']*6+['адрес','салом','салом азиз','ака, келинг']+CM
 save('orgat',sil(2.5),*sum(([say('irina',t,vol=.35 if i%10<5 else .2),sil(2.7)] for i,t in enumerate(P+CM[:3])),[]))
 C='сколько будет два плюс два'
+save('bosh',sil(1))
 for n,t in(('ares','арес'),('salom','салом арес')):save(n,sil(1.5),sure('irina',t,n),sil(2.2),say('irina',C),sil(8))
 save('birga',sil(1.5),sure('irina','арес','ares'),sil(.35),say('irina',C),sil(8))
 save('almashdi',sil(1.5),sure('irina','арес','ares'),sil(2.2),say('dmitri',C),sil(8)) # egasi uyg'otdi, buyruqni boshqa odam aytdi

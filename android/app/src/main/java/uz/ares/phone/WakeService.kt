@@ -60,18 +60,21 @@ class WakeService : Service() {
             return START_NOT_STICKY
         }
         try {
+            // kar bo'lib qolgan xizmat: oyna ochiq payt huquq qaytadan hisoblanadi
+            if (deafNow && intent?.getBooleanExtra("open", false) == true) stopForeground(STOP_FOREGROUND_DETACH)
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, buildNotif(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(NOTIF_ID, buildNotif())
         } catch (e: Exception) {
-            // Android fonda mikrofon xizmatini boshlashga ruxsat bermadi (masalan qayta yongandan keyin)
+            // Android fonda mikrofon xizmatini boshlashga ruxsat bermadi: ko'rinadigan oynadan qayta yoqamiz
             Log.w(AresService.TAG, "wake fg rad etildi: ${e.message}")
             state = State.BLOCKED
-            notifyBlocked(this, "«ARES» tinglash to'xtadi", "Android mikrofonni fonda bermadi. Qayta yoqish uchun bosing.")
+            Journal.add(this, "tizim fonda mikrofonni bermadi")
+            Alive.revive(applicationContext, "fonda yoqilmadi")
             MainActivity.refresh()
             stopSelf()
             return START_NOT_STICKY
         }
-        if (hotword == null) begin()
+        if (hotword == null) begin() else if (deafNow) { applyScreen(); if (!paused && !idle) hotword?.restart() }
         return START_STICKY
     }
 
@@ -101,6 +104,9 @@ class WakeService : Service() {
         stoppedNotified = false
         getSystemService(android.app.NotificationManager::class.java).cancel(NOTIF_BLOCKED)
         Stats.start(this)
+        val gone = (System.currentTimeMillis() - Prefs.beat(this)) / 60_000
+        Journal.add(this, "tinglash boshlandi" + if (Prefs.beat(this) > 0 && gone in 2..100_000) ". Oldin $gone daqiqa o'chiq bo'lgan" else "")
+        Alive.pulse(this)
         hotword = Hotword(this) { cmd, name ->
             Stats.wakes++
             paused = true // mikrofonni tinglagich o'zi bo'shatdi
@@ -118,6 +124,7 @@ class WakeService : Service() {
             if (i?.action == Intent.ACTION_SCREEN_OFF && (AresService.talking || AresService.listening)) AresService.instance?.dismiss("ekran o'chdi")
             screenOn = i.action == Intent.ACTION_SCREEN_ON
             applyScreen()
+            if (screenOn && deafNow) Alive.revive(applicationContext, "mikrofon jim edi")
         }
     }
 
@@ -162,11 +169,17 @@ class WakeService : Service() {
                 h.restart()
             }
             if (h?.stuck() != true) dead = 0
+            val now = SystemClock.elapsedRealtime()
+            if (h?.running == true && !deafNow) { Alive.ok(); if (now - beatAt > 60_000) { beatAt = now; Prefs.setBeat(this@WakeService) } }
             // tinglagich to'xtatib qo'yilgan, lekin hech kim mikrofon ishlatmayapti: uxlab qolgan, uyg'otamiz
             val used = AresService.listening || AresService.talking || enrolling || AresService.pinning || h?.firing == true || FingerActivity.open
-            if (h != null && !idle && !used && (paused || h.halted)) {
-                if (++asleep >= 2) {
-                    Log.i(AresService.TAG, "tinglagich uxlab qolgan edi, uyg'otildi")
+            if (!used || h?.running == true) usedAt = now
+            // «band» belgisi osilib qolgan (ovoz xizmati o'chib qolgan va h.k.): abadiy kutib turmaymiz
+            val hung = used && now - usedAt > (if (AresService.talking) 150_000 else 75_000) && !enrolling && !FingerActivity.open
+            if (hung) { Journal.add(this@WakeService, "band belgisi osilib qoldi, tozalandi"); AresService.instance?.unhang(); usedAt = now }
+            if (h != null && !idle && (!used || hung) && (paused || h.halted)) {
+                if (++asleep >= 2 || hung) {
+                    Journal.add(this@WakeService, "tinglagich uxlab qolgan edi, uyg'otildi")
                     asleep = 0
                     doResume()
                 }
@@ -175,6 +188,25 @@ class WakeService : Service() {
         }
     }
     private var asleep = 0
+    private var beatAt = 0L
+    private var usedAt = SystemClock.elapsedRealtime()
+    @Volatile private var deafNow = false
+
+    private fun setDeaf(on: Boolean) {
+        if (!on) {
+            if (deafNow) { Journal.add(this, "mikrofon yana eshityapti"); deafNow = false; Alive.ok(); Hotword.state = "${Prefs.names(this)} deyishingizni kutyapman"; MainActivity.refresh() }
+            return
+        }
+        val am = getSystemService(android.media.AudioManager::class.java)
+        val other = am.mode != android.media.AudioManager.MODE_NORMAL || (Build.VERSION.SDK_INT >= 29 && am.activeRecordingConfigurations.any { !it.isClientSilenced })
+        if (!deafNow) {
+            deafNow = true
+            Journal.add(this, if (other) "mikrofonni boshqa ilova yoki qo'ng'iroq oldi" else "mikrofon jim: Android fonda ovoz bermayapti")
+        }
+        Hotword.state = if (other) "Mikrofon boshqa ilovada, bo'shashi bilan davom etaman" else "Mikrofon jim qoldi, tiklayapman"
+        MainActivity.refresh()
+        if (!other) Alive.revive(applicationContext, "mikrofon jim")
+    }
     private var dead = 0
 
     @Volatile private var paused = false
@@ -265,10 +297,11 @@ class WakeService : Service() {
          * Sozlamaga moslab yoqadi yoki o'chiradi. Faqat ilova ochiq paytda yoki egasi bildirishnomani
          * bosganda chaqiriladi — Android cheklovlarini aylanib o'tmaymiz.
          */
-        fun sync(c: Context) {
+        fun sync(c: Context, open: Boolean = false) {
             if (want(c)) {
-                if (instance == null) try {
-                    c.startForegroundService(Intent(c, WakeService::class.java))
+                // open — hozir oyna ochiq: xizmat ishlab turgan bo'lsa ham mikrofon huquqi yangilanadi
+                if (instance == null || open) try {
+                    c.startForegroundService(Intent(c, WakeService::class.java).putExtra("open", open))
                 } catch (e: Exception) {
                     Log.w(AresService.TAG, "wake start: ${e.message}")
                     state = State.BLOCKED
@@ -290,13 +323,14 @@ class WakeService : Service() {
             instance?.hotword?.quiet(ms, echo)
         }
 
+        fun deaf(on: Boolean) { instance?.let { s -> s.main.post { s.setDeaf(on) } } }
+
         fun running() = instance?.hotword?.running == true
 
         @Volatile private var stoppedNotified = false
 
         /** Tinglash to'xtagani haqida bir marta bildirish (qayta yoqilguncha takrorlanmaydi) */
         fun notifyStoppedOnce(c: Context) {
-            if (AresAssistant.chosen(c)) return sync(c) // asosiy yordamchi: tizim fonda ham ruxsat beradi
             if (stoppedNotified) return
             stoppedNotified = true
             state = State.BLOCKED

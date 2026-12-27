@@ -20,6 +20,8 @@ interface Mic {
     /** To'liq o'qiydi; false — mikrofon uzildi */
     fun read(b: ShortArray): Boolean
     fun close()
+    /** Android mikrofon o'rniga jimlik beryapti (fonda huquq yo'q yoki boshqa ilova band qilgan) */
+    val silenced: Boolean get() = false
 
     companion object {
         const val RATE = 16000
@@ -46,6 +48,8 @@ interface Mic {
             ar.startRecording()
             if (ar.recordingState != AudioRecord.RECORDSTATE_RECORDING) { close(); throw IllegalStateException("mikrofon band") }
         }
+
+        override val silenced: Boolean get() = Build.VERSION.SDK_INT >= 29 && try { ar.activeRecordingConfiguration?.isClientSilenced == true } catch (_: Exception) { false }
 
         @android.annotation.TargetApi(31)
         private fun route(c: Context) = try {
@@ -93,12 +97,14 @@ interface Mic {
 /** Faqat debug yig'mada (emulyator sinovi): mikrofon o'rniga fayldagi ovoz, haqiqiy vaqt tezligida */
 private class TestMic : Mic {
     private var at = SystemClock.elapsedRealtime()
+    override val silenced: Boolean get() = File(file.parentFile, "mic.deaf").exists()
 
     override fun read(b: ShortArray): Boolean {
         val need = at + b.size * 1000L / Mic.RATE
         val w = need - SystemClock.elapsedRealtime()
         if (w > 0) try { Thread.sleep(w) } catch (_: InterruptedException) { return false }
         load()
+        if (silenced) { b.fill(0); at = need; return true }
         val off = ((at - t0) * Mic.RATE / 1000).toInt()
         for (i in b.indices) b[i] = if (off + i in data.indices) data[off + i] else ((i * 7919 + off) % 23 - 11).toShort()
         at = need

@@ -35,14 +35,12 @@ class AresAccessibility : AccessibilityService() {
      */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastCheck < 60_000) return
+        if (now - lastCheck < 15_000) return
         lastCheck = now
         if (!Prefs.paired(this)) return
         if (!Prefs.background(this)) return
         try {
-            if (AresService.instance == null) AresService.start(this)
-            // tinglagich kerak, lekin ishlamayapti: asosiy yordamchi bo'lsa qayta yoqiladi, bo'lmasa egasiga bildirishnoma
-            if (WakeService.want(this) && WakeService.instance == null) WakeService.notifyStoppedOnce(this)
+            Alive.check(this, "tinglagich o'chib qolgan")
         } catch (_: Exception) {
         }
     }

@@ -157,6 +157,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Tinglash uzilib qolsa, tiklash -->
+        <activity
+            android:name=".ReviveActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:showOnLockScreen="true"
+            android:taskAffinity="uz.ares.phone.revive"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name=".PulseReceiver" android:exported="false" />
+
         <receiver
             android:name=".InstallReceiver"
             android:exported="false" />

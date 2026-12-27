@@ -28,6 +28,10 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
     @Volatile private var quietIsEcho = false
     /** Tinglagich «tirikmi»: har 80 ms yangilanadi */
     @Volatile private var beat = 0L
+    /** Yaqinda deyarli yongan urinish: egasi qayta chaqirsa, biroz yumshoqroq tekshiriladi */
+    private var nearAt = 0L
+    /** Shuncha jimlikdan keyin mikrofon qayta ochiladi (1 daqiqa); telefon jimlikni o'zi nol qilsa, tez-tez uzilmaslik uchun o'sib boradi */
+    private var zeroMax = 750
 
     fun stuck(): Boolean = !paused && (!running || SystemClock.elapsedRealtime() - beat > 20_000)
 
@@ -99,6 +103,8 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             var topName = ""
             var after = -1
             var music = false
+            var zeros = 0
+            var loudest = 0.0
             while (loop === me && !paused) {
                 val b = ShortArray(S)
                 if (!mic.read(b)) throw IllegalStateException("mikrofon uzildi")
@@ -108,11 +114,21 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 var sum = 0L
                 for (v in b) sum += abs(v.toInt())
                 val level = sum.toDouble() / S
-                val loud = level > maxOf(60.0, noise * 1.5)
+                // mikrofon ochiq, lekin faqat nol kelyapti: xizmat «ishlayapti», aslida kar
+                if (sum == 0L) {
+                    if (++zeros % 25 == 0) {
+                        if (mic.silenced) WakeService.deaf(true)
+                        else if (zeros >= zeroMax) { zeroMax *= 6; Journal.once(ctx, "mikrofondan 1 daqiqa jimlik, qayta ochildi"); throw IllegalStateException("mikrofon jim") }
+                    }
+                } else { if (zeros >= 25) WakeService.deaf(false); zeros = 0 }
+                val loud = level > maxOf(40.0, noise * 1.4)
                 noise = if (loud) noise * 0.997 + level * 0.003 else noise * 0.95 + level * 0.05
                 val was = hang > 0
                 if (loud) hang = 20 else if (hang > 0) hang--
+                if (loud && level > loudest) loudest = level
                 if (hang == 0) {
+                    if (top > 0.15f) { Journal.add(ctx, "yonmadi «$topName»: o'xshashlik %.0f%%, balandlik %.0f".format(top * 100, loudest)); nearAt = SystemClock.elapsedRealtime() }
+                    loudest = 0.0
                     if (top > 0.02f) Log.i(AresService.TAG, "gap: «$topName» %.2f".format(top))
                     top = 0f; peak = 0f; after = -1; continue
                 }
@@ -120,7 +136,8 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 if (!was) { music = Sound.loudHere(ctx); spot.reset(); for (r in ring) p = spot.push(r) } else p = spot.push(b)
                 val sens = Prefs.sens(ctx)
                 // telefon karnayidan musiqa yoki video chalinyapti: qo'shiq so'zlariga yonib ketmasin (bir pog'ona)
-                val th = PHRASE[p.second]?.get(if (music) maxOf(0, sens - 1) else sens) ?: 1f
+                val again = SystemClock.elapsedRealtime() - nearAt < 6_000
+                val th = (PHRASE[p.second]?.get(if (music) maxOf(0, sens - 1) else sens) ?: 1f) * if (again) 0.75f else 1f
                 if (p.first > top) { top = p.first; topName = p.second }
                 if (p.first > th) {
                     if (p.first > peak) { peak = p.first; name = p.second }
@@ -144,12 +161,14 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 val sv = if (e == null) -9f else owner.rank(ctx, e)
                 // suhbat ichida aytilgan «Ares»: ovoz juda aniq bo'lmasa, yonmaydi
                 val inside = spokenBefore(v) > if (name == "ares") 30 else 48
-                val need = Owner.SHORT[sens] + if (inside) 0.7f else 0f
+                val need = Owner.SHORT[sens] + (if (inside) 0.7f else 0f) - (if (again) 0.5f else 0f) - (if (peak >= 0.9f && !inside) 0.4f else 0f)
                 Log.i(AresService.TAG, "wake «$name» ibora=%.2f egasi=%.2f chegara=%.2f%s".format(peak, sv, need, if (inside) " (gap ichida)" else ""))
                 val pr = probe
                 val mine = sv >= need && (!inside || peak >= 0.8f)
                 val quiet = SystemClock.elapsedRealtime() < quietUntil
                 val shown = peak
+                Journal.add(ctx, (if (quiet) "yonmadi (endigina yongan edi)" else if (mine) "YONDI" else "yonmadi (ovoz egasi tanilmadi)") + " «$name»: o'xshashlik %.0f%%, ovoz %.1f / %.1f, balandlik %.0f".format(shown * 100, sv, need, loudest))
+                if (!mine && sv >= need - 1.2f) nearAt = SystemClock.elapsedRealtime()
                 peak = 0f
                 if (pr != null) { // «Sinov» bo'limi: faqat sanaymiz
                     pr(Event(mine, name, sv))
@@ -170,6 +189,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             }
         } catch (e: Throwable) {
             Log.w(AresService.TAG, "hotword: ${e.message}")
+            if (loop === me) Journal.once(ctx, "mikrofon xatosi: ${e.message}")
             running = false
             state = "Mikrofon band yoki ruxsat yo'q. Qayta urinilmoqda"
             MainActivity.refresh()
