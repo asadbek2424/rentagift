@@ -293,7 +293,18 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                         Journal.add(ctx, (if (sv >= need) "chaqirmasdan: " else "chaqirmasdan rad etildi (begona ovoz): ") + "${x.act}, ovoz %.1f / %.1f".format(sv, need))
                         if (sv >= need && on) { keep(); main.post { AresService.instance?.runFree(x) } }
                         clear()
-                    } else if (end) clear()
+                    } else if (end) {
+                        // telefon tushunmadi, lekin 60 soniya ichida egasi buyruq ohangida aytdi: AI'ga
+                        if (win && ish != Buyruq.Ish.QONGIROQ && ish != Buyruq.Ish.JIRINGLAYAPTI && gap.size >= 12 && Buyruq.wish(text)) {
+                            val n = PhraseSpotter.STEP
+                            val pcm = ShortArray(gap.size * n); gap.forEachIndexed { i, a -> System.arraycopy(boost(a, g), 0, pcm, i * n, n) }
+                            val sv = who.embed(trim(pcm))?.let { owner.rankLong(ctx, it) } ?: -9f
+                            val ok = sv >= Owner.LONG[sens0()] + 0.1f
+                            Journal.add(ctx, (if (ok) "chaqirmasdan, AI'ga: " else "chaqirmasdan rad etildi (begona ovoz): ") + "ovoz %.1f".format(sv))
+                            if (ok && on) { keep(); main.post { AresService.instance?.freeAsk(pcm) } }
+                        }
+                        clear()
+                    }
                 }
             }
         }

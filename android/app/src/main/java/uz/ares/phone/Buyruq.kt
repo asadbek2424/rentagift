@@ -481,6 +481,10 @@ object Buyruq {
         return cmd
     }
 
+    private val VERB = Regex("(qil|qiling|qilib|och|ochib|yoz|yozib|top|topib|korsat|ayt|aytib|qoy|qoyib|ber|bergin|ochir|yoq|yubor|tashla|qidir|izla|oqi|tarjima|kir|chiq|almashtir|ozgartir|sozla|yukla|ornat|bos|sur|tekshir|kor|korib|eslat|saqla|yop|hisobla|tushuntir|jonat|boshla|qosh|olib|kel)")
+    /** Buyruqqa o'xshaydimi: oxirgi ikki so'zdan biri buyruq fe'li (suhbatdagi oddiy gap serverga ketmasin) */
+    fun wish(t: String): Boolean { val l = flat(t).replace(Regex("[^a-z ]"), " ").trim().split(Regex("\\s+")); return l.size >= 2 && l.takeLast(2).any { VERB.matches(it) } }
+
     private val PLAIN = setOf("answer", "hangup", "reject", "reject_text", "speaker", "mic", "read", "media", "volume", "sleep", "flash", "bright", "quiet", "battery", "time", "toggle", "shot", "photo", "close", "scroll", "nav", "tap_nth", "lock", "alarm", "timer", "ring_off", "ring_later", "map_off", "map_left", "scene", "mute", "stop", "similar", "mood", "set_home")
     /** Telefon ichidagi tanigich natijasi bilan darhol bajarsa bo'ladimi. Ism, matn va nomlar aniqroq (server) tanigichni kutadi. */
     fun sure(x: Cmd): Boolean = x.act in PLAIN || x.act == "call" && kin(x.s("who")) != null || x.act == "open" && APPS.any { it.first == x.s("app") } || x.act == "route" && x.a["home"] == true || x.act == "play" && x.s("query").isEmpty()

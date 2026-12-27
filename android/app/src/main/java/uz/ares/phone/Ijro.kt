@@ -14,7 +14,7 @@ import java.util.Calendar
 /** Tushunilgan buyruqni telefonning o'zida, savolsiz bajarish */
 object Ijro {
     /** say — ovozda aytilsinmi (aks holda faqat ekranda) */
-    class Res(val text: String, val ok: Boolean = true, val say: Boolean = false, val silent: Boolean = false)
+    class Res(val text: String, val ok: Boolean = true, val say: Boolean = false, val silent: Boolean = false, val fix: Boolean = false)
 
     /** Aniq odam kerak: javobdan keyin davom etadi */
     @Volatile var pending: Pair<Odam.Ask, Buyruq.Cmd>? = null
@@ -47,12 +47,15 @@ object Ijro {
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
-            Res(e.message ?: "Bajarilmadi", ok = false, say = true)
+            // ruxsat, qulf va qo'ng'iroq holati — egasi kerak; qolganini AI boshqa yo'l bilan bajarib ko'radi
+            val own = e is SecurityException || x.act in OWN || Regex("qulf|ochilmadi|ruxsat|To'xtat").containsMatchIn(e.message ?: "")
+            Res(e.message ?: "Bajarilmadi", ok = false, say = true, fix = !own)
         }
         Jadval.add(c, x.act, r.ok, SystemClock.elapsedRealtime() - t0, if (r.ok) "" else r.text)
         return r
     }
 
+    private val OWN = setOf("answer", "hangup", "reject", "lock", "power", "battery", "time", "ring_off", "ring_later", "mute", "stop", "map_left", "set_home")
     private const val DONE = "Bo'ldi"
     private fun q(t: String = DONE) = Res(t, silent = true)
 
