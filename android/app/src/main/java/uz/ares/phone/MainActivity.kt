@@ -1092,7 +1092,7 @@ class MainActivity : Activity() {
                 open(Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", packageName))
             }
         }
-        text(c, "Qo'ng'iroqni tugmasi bilan tugatish: Maxsus imkoniyatlar ichida «Quvvat tugmasi qo'ng'iroqni tugatadi»ni yoqing. Quloqchin tugmasini bosish ham qo'ng'iroqni tugatadi. Bu ovoz eshitilmay qolgan payt uchun zaxira.", 12f, DIM).setPadding(0, dp(10), 0, 0)
+        text(c, "Qo'ng'iroq paytida ekranda «Qo'yish» tugmasi chiqadi, ovoz pasaytirish tugmasini ikki marta tez bosish ham tugatadi (Maxsus imkoniyatlar yoqilgan bo'lsa). Yana bir yo'l: Maxsus imkoniyatlar ichida «Quvvat tugmasi qo'ng'iroqni tugatadi»ni yoqing. Quloqchin tugmasini bosish ham qo'ng'iroqni tugatadi. Bu ovoz eshitilmay qolgan payt uchun zaxira.", 12f, DIM).setPadding(0, dp(10), 0, 0)
         // bank ilovalari (Click, Payme …) ekranni boshqaruvchi xizmat yoqiq bo'lsa ishlamaydi —
         // ularni aldamaymiz, xizmatni haqiqatan o'chiramiz; qayta yoqish — tizim tugmasi bilan
         text(c, "Bank ilovalari (Click, Payme…) «Maxsus imkoniyatlar» yoqiq bo'lsa ochilmaydi — bu ularning firibgarlikdan himoyasi. Bank ilovasidan oldin o'chiring, keyin qayta yoqing. Ovozli uyg'otish, xabar, qo'ng'iroq, musiqa bunsiz ham ishlaydi.", 12f, DIM).setPadding(0, dp(10), 0, dp(2))

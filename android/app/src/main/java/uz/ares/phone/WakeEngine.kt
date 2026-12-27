@@ -75,6 +75,24 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
         }
         q.raw.copyInto(raw); q.mels.copyInto(mels); q.feats.copyInto(feats); warm = q.warm
     }
+    /** Shu bo'lakni yarim qadam siljitib va pastroq balandlikda qayta o'qiydi: eng kichik ehtimol */
+    fun confirm(phrase: String, l: List<ShortArray>, gain: Float): Float {
+        val a = ShortArray(l.size * STEP)
+        l.forEachIndexed { i, x -> System.arraycopy(x, 0, a, i * STEP, STEP) }
+        var worst = 1f
+        for ((shift, g) in if (phrase == "salom") listOf(320 to 1f, 960 to 0.15f) else listOf(320 to 1f)) {
+            calmReset()
+            val n = (a.size - shift) / STEP
+            var m = 0f
+            for (i in 0 until n) {
+                val b = ShortArray(STEP) { (a[shift + i * STEP + it] * gain * g).toInt().coerceIn(-32767, 32767).toShort() }
+                val (p, w) = push(b, i >= n - 7)
+                if (w == phrase) m = max(m, p)
+            }
+            worst = min(worst, m)
+        }
+        return worst
+    }
     private class Calm(val raw: FloatArray, val mels: FloatArray, val feats: FloatArray, val warm: Int)
 
     /** Oxirgi qadamda har ibora modelining 64 o'lchamli belgisi (moslash uchun) */

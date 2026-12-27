@@ -324,6 +324,7 @@ class WakeService : Service() {
             instance?.hotword?.quiet(ms, echo)
         }
 
+        fun isDeaf() = instance?.deafNow == true
         fun deaf(on: Boolean) { instance?.let { s -> s.main.post { s.setDeaf(on) } } }
 
         fun running() = instance?.hotword?.running == true

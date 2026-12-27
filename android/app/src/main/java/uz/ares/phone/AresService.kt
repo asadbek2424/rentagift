@@ -576,7 +576,10 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         Journal.add(this, if (Calls.ringing) "qo'ng'iroq kelyapti" else if (Calls.active) "qo'ng'iroq ketyapti" else "qo'ng'iroq tugadi")
         if (Calls.ringing && !wasRinging && Sound.headset(this)) main.postDelayed({ if (Calls.ringing) pool.execute { val w = Calls.who(this); main.post { if (Calls.ringing) announce("$w qo'ng'iroq qilyapti") } } }, 900)
         if (!Calls.ringing && !Calls.active && (wasRinging || wasActive)) main.postDelayed({ Calls.resumeSong(this) }, 2000)
-        main.postDelayed({ WakeService.instance?.reloadAudio() }, 400)
+        // panel avval chiqsin: shundan keyin ochilgan mikrofon qo'ng'iroq paytida ham eshitadi
+        if (Calls.ringing || Calls.active) CallBar.show() else CallBar.hide()
+        main.postDelayed({ WakeService.instance?.reloadAudio() }, 700)
+        if (Calls.active) main.postDelayed({ if (Calls.active) Journal.add(this, if (WakeService.isDeaf()) "qo'ng'iroqda mikrofon berilmadi: «Qo'yish» yoki ovoz tugmasini ikki marta bosish ishlaydi" else "qo'ng'iroqda ham eshityapman") }, 9_000)
     }
 
     private var lastMsg = ""
