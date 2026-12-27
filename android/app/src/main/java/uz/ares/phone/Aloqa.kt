@@ -48,7 +48,10 @@ object Calls {
     /** Ilova orqali qo'ng'iroq (Telegram, WhatsApp) bildirishnomasi */
     private fun appCall(): StatusBarNotification? = AresNotificationListener.active().firstOrNull { it.notification.category == Notification.CATEGORY_CALL && (it.notification.actions?.size ?: 0) > 0 }
     fun isRinging() = ringing || appCall()?.let { action(it, UP) != null } == true
-    fun isActive(c: Context) = active || c.getSystemService(AudioManager::class.java).mode.let { it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION && !Sound.ownRoute }
+    /** Tizimning o'zidan: xabar (broadcast) kechiksa ham to'g'ri */
+    @SuppressLint("MissingPermission")
+    private fun line(c: Context) = try { ok(c, Manifest.permission.READ_PHONE_STATE) && c.getSystemService(TelecomManager::class.java).isInCall } catch (_: Exception) { false }
+    fun isActive(c: Context) = active || !ringing && line(c) || c.getSystemService(AudioManager::class.java).mode.let { it == AudioManager.MODE_IN_CALL || it == AudioManager.MODE_IN_COMMUNICATION && !Sound.ownRoute }
 
     fun who(c: Context): String = if (number.isNotEmpty()) Odam.byPhone(c, number) ?: "Noma'lum raqam" else appCall()?.notification?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: "Kimdir"
 
@@ -67,10 +70,10 @@ object Calls {
 
     @SuppressLint("MissingPermission")
     fun end(c: Context) {
-        if (ringing || active) {
+        if (ringing || active || line(c)) {
             if (!ok(c, Manifest.permission.ANSWER_PHONE_CALLS)) throw SecurityException("«Telefon» ruxsati yo'q. Ruxsatlar bo'limida yoqing")
             if (Build.VERSION.SDK_INT >= 28 && @Suppress("DEPRECATION") c.getSystemService(TelecomManager::class.java).endCall()) return
-            for (i in 0 until 12) { Thread.sleep(200); if (!ringing && !active) return } // suhbatdosh o'zi qo'yib bo'lgan yoki endi tugadi
+            for (i in 0 until 12) { Thread.sleep(200); if (!ringing && !active && !line(c)) return } // suhbatdosh o'zi qo'yib bo'lgan yoki endi tugadi
         }
         val n = appCall()
         if (n != null) { action(n, DOWN)?.actionIntent?.send() ?: throw IllegalStateException("Qo'ng'iroqni tugatib bo'lmadi"); return }
