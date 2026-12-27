@@ -576,7 +576,10 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         Journal.add(this, if (Calls.ringing) "qo'ng'iroq kelyapti" else if (Calls.active) "qo'ng'iroq ketyapti" else "qo'ng'iroq tugadi")
         if (Calls.ringing && !wasRinging && Sound.headset(this)) main.postDelayed({ if (Calls.ringing) pool.execute { val w = Calls.who(this); main.post { if (Calls.ringing) announce("$w qo'ng'iroq qilyapti") } } }, 900)
         if (!Calls.ringing && !Calls.active && (wasRinging || wasActive)) main.postDelayed({ Calls.resumeSong(this) }, 2000)
-        main.postDelayed({ WakeService.instance?.reloadAudio() }, 400)
+        // panel avval chiqsin: shundan keyin ochilgan mikrofon qo'ng'iroq paytida ham eshitadi
+        if (Calls.ringing || Calls.active) CallBar.show() else CallBar.hide()
+        main.postDelayed({ WakeService.instance?.reloadAudio() }, 700)
+        if (Calls.active) main.postDelayed({ if (Calls.active) Journal.add(this, if (WakeService.isDeaf()) "qo'ng'iroqda mikrofon berilmadi: «Qo'yish» tugmasi ishlaydi" else "qo'ng'iroqda ham eshityapman") }, 9_000)
     }
 
     private var lastMsg = ""
@@ -622,7 +625,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             say(if (again) "Qaytadan ayting" else "PIN kodni ayting")
             Sound.chime(true)
             Log.i(TAG, "PIN tinglanyapti")
-            val mic = Mic.open(this)
+            val mic = Mic.Boost(Mic.open(this), Hotword.gain)
             val h = try { Recorder.record(this, mic, waitMs = 7000, maxMs = 12_000) } finally { mic.close() } ?: return@Callable null
             if (!h.mine) { Log.i(TAG, "PIN: begona ovoz"); return@Callable null } // PIN'ni ham faqat egasi ayta oladi
             val wav = h.wav
@@ -765,7 +768,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 try {
                     if (follow) Thread.sleep(150) else if (Prefs.aha(this)) sayAha() else Sound.chime(true)
                     if (!fromWake) send(JSONObject().put("type", "woke").put("by", if (follow) "suhbat" else by).put("locked", ListenActivity.locked(this)))
-                    val mic = Mic.open(this, headset = !fromWake || Sound.bt(this))
+                    val mic = Mic.Boost(Mic.open(this, headset = !fromWake || Sound.bt(this)), Hotword.gain)
                     wav = try { Recorder.record(this, mic, waitMs = if (follow) 4500 else 5500, wake = if (fromWake) Hotword.last else null) } finally { mic.close() }
                 } catch (_: InterruptedException) { // o'chirildi
                 } catch (e: Exception) {

@@ -63,11 +63,43 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
 
     init { reset() }
 
+    /** Jimlikdan keyingi tayyor holat: tovush boshlanganda 3 soniyani qayta hisoblamaymiz, telefon sekin bo'lsa ham ulguradi */
+    fun calmReset() {
+        val q = synchronized(Companion) {
+            calm ?: run {
+                reset()
+                val r = java.util.Random(1)
+                repeat(34) { push(ShortArray(STEP) { (r.nextGaussian() * 9).toInt().toShort() }, false) }
+                Calm(raw.copyOf(), mels.copyOf(), feats.copyOf(), warm).also { calm = it }
+            }
+        }
+        q.raw.copyInto(raw); q.mels.copyInto(mels); q.feats.copyInto(feats); warm = q.warm
+    }
+    /** Shu bo'lakni yarim qadam siljitib va pastroq balandlikda qayta o'qiydi: eng kichik ehtimol */
+    fun confirm(phrase: String, l: List<ShortArray>, gain: Float): Float {
+        val a = ShortArray(l.size * STEP)
+        l.forEachIndexed { i, x -> System.arraycopy(x, 0, a, i * STEP, STEP) }
+        var worst = 1f
+        for ((shift, g) in if (phrase == "salom") listOf(320 to 1f, 960 to 0.15f) else listOf(320 to 1f)) {
+            calmReset()
+            val n = (a.size - shift) / STEP
+            var m = 0f
+            for (i in 0 until n) {
+                val b = ShortArray(STEP) { (a[shift + i * STEP + it] * gain * g).toInt().coerceIn(-32767, 32767).toShort() }
+                val (p, w) = push(b, i >= n - 7)
+                if (w == phrase) m = max(m, p)
+            }
+            worst = min(worst, m)
+        }
+        return worst
+    }
+    private class Calm(val raw: FloatArray, val mels: FloatArray, val feats: FloatArray, val warm: Int)
+
     /** Oxirgi qadamda har ibora modelining 64 o'lchamli belgisi (moslash uchun) */
     val last = Array(phrases.size) { FloatArray(64) }
 
     /** Natija: eng yuqori ehtimol va iborasi. Yetarli ovoz yig'ilmaguncha 0. */
-    fun push(pcm: ShortArray): Pair<Float, String> {
+    fun push(pcm: ShortArray, judge: Boolean = true): Pair<Float, String> {
         System.arraycopy(raw, STEP, raw, 0, 480)
         for (i in 0 until STEP) raw[480 + i] = pcm[i].toFloat()
         val m = Models.run(mel, raw, 1, raw.size.toLong())
@@ -79,7 +111,7 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
         val e = Models.run(emb, mels, 1, 76, 32, 1)
         System.arraycopy(feats, 96, feats, 0, feats.size - 96)
         System.arraycopy(e, 0, feats, feats.size - 96, 96)
-        if (warm < 26) return 0f to ""
+        if (warm < 26 || !judge) return 0f to ""
         var best = 0f
         var rel = 0f
         var who = ""
@@ -106,6 +138,7 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
 
     companion object {
         const val STEP = 1280
+        private var calm: Calm? = null
     }
 }
 
@@ -261,7 +294,8 @@ class Owner(val list: List<FloatArray>, private val cmds: List<FloatArray> = emp
         private var co: FloatArray? = null
         /** Sezgirlik 0..4: chegaralar (o'lchov: android/test/wake/yolgiz.py) */
         // «Ares»ning o'zi: begonalarning 0,3 / 0,5 / 1,6 / 2,5 / 5 foizi o'tadi, egasining 68 / 76 / 89 / 92 / 97 foizi
-        val SHORT = floatArrayOf(2.55f, 2.16f, 1.35f, 0.95f, 0.32f)
+        // Yonish uchun yumshoqroq: buyruqning o'zi baribir LONG bilan qattiq tekshiriladi, begona yoqsa ham hech narsa qila olmaydi
+        val SHORT = floatArrayOf(2.16f, 1.35f, 0.6f, 0.2f, -0.3f)
         // «Ares» + buyruq: begonalarning 0,1 / 0,3 / 0,5 / 1 / 2 foizi, egasining 88 / 95 / 97 / 98 / 100 foizi
         val LONG = floatArrayOf(2.61f, 2.14f, 1.88f, 1.45f, 0.93f)
 
@@ -322,7 +356,8 @@ object Personal {
     fun knows(c: Context, p: String, z: List<FloatArray>): Boolean {
         val w = try { floats(file(c, p).readBytes()) } catch (_: Exception) { asset(c, "${p}_w.bin") }
         val th = Hotword.PHRASE[p]?.get(2) ?: 0.5f
-        return z.any { x -> var s = w[64]; for (k in 0 until 64) s += w[k] * x[k]; 1f / (1f + exp(-s)) > th }
+        // tinglashda ham umumiy va moslangan modelning kuchlisi olinadi
+        return listOf(w, asset(c, "${p}_w.bin")).any { v -> z.any { x -> var s = v[64]; for (k in 0 until 64) s += v[k] * x[k]; 1f / (1f + exp(-s)) > th } }
     }
 
     /** pos — uning «Ares»lari, yot — uning o'zi aytgan o'xshash so'zlar («Adres», «Salom Aziz»): bularga yonmasin */

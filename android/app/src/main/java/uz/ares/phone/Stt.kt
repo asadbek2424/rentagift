@@ -42,6 +42,7 @@ object Stt {
                 model = Model(root.path)
                 note = "Tayyor"
                 Log.i(AresService.TAG, "nutq modeli tayyor")
+                Journal.add(c, "internetsiz tanish tayyor")
             } catch (e: Throwable) {
                 note = "Yuklanmadi: ${e.message}"
                 Log.w(AresService.TAG, "nutq: ${e.message}")
