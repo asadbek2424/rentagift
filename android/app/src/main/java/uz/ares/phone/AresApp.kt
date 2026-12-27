@@ -8,6 +8,7 @@ import android.content.Context
 class AresApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        ctx = this
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_SERVICE, "ARES ishlayapti", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         nm.createNotificationChannel(NotificationChannel(CH_ALERT, "ARES xabarlari", NotificationManager.IMPORTANCE_HIGH))
@@ -15,6 +16,7 @@ class AresApp : Application() {
     }
 
     companion object {
+        @Volatile var ctx: Context? = null
         const val CH_SERVICE = "ares_service"
         const val CH_ALERT = "ares_alert"
         const val CH_MIC = "ares_mic"
@@ -31,6 +33,22 @@ object Prefs {
     fun paired(c: Context) = !host(c).isNullOrBlank() && !token(c).isNullOrBlank()
     fun wake(c: Context) = p(c).getBoolean("wake", true)
     fun setWake(c: Context, on: Boolean) = p(c).edit().putBoolean("wake", on).apply()
+    /** «Tinglama» deyilgan: faqat «Salom Ares» qaytaradi */
+    fun hush(c: Context) = p(c).getBoolean("hush", false)
+    fun setHush(c: Context, on: Boolean) = p(c).edit().putBoolean("hush", on).apply()
+    /** Yo'lda: kelgan xabarlar o'zi o'qiladi */
+    fun drive(c: Context) = p(c).getBoolean("drive", false)
+    fun setDrive(c: Context, on: Boolean) = p(c).edit().putBoolean("drive", on).apply()
+    /** ARES'ning o'z signali (telefon qayta yonsa tiklanadi) */
+    fun ringAt(c: Context) = p(c).getLong("ring_at", 0)
+    fun ringText(c: Context) = p(c).getString("ring_text", "") ?: ""
+    fun setRing(c: Context, at: Long, t: String) = p(c).edit().putLong("ring_at", at).putString("ring_text", t).apply()
+    /** Chaqirgandan keyin 60 soniya va ish paytida «Ares»siz tinglash */
+    fun free(c: Context) = p(c).getBoolean("free", true)
+    fun setFree(c: Context, on: Boolean) = p(c).edit().putBoolean("free", on).apply()
+    /** Quloqchin: a — telefon mikrofoni, b — quloqchinni bosish, c — quloqchin doim ochiq */
+    fun ear(c: Context) = p(c).getString("ear", "a") ?: "a"
+    fun setEar(c: Context, v: String) = p(c).edit().putString("ear", v).apply()
     /** Tinglagich oxirgi marta tirik bo'lgan vaqt */
     fun beat(c: Context) = p(c).getLong("beat", 0)
     fun setBeat(c: Context) = p(c).edit().putLong("beat", System.currentTimeMillis()).apply()
@@ -51,8 +69,8 @@ object Prefs {
     /** ARES fayllarni ko'ra oladimi (Android ruxsatidan tashqari, egasining o'z kaliti) */
     fun files(c: Context) = p(c).getBoolean("can_files", android.os.Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager())
     fun setFiles(c: Context, on: Boolean) = p(c).edit().putBoolean("can_files", on).apply()
-    /** ARES telefon sozlamalarini o'zgartira oladimi: standart — yo'q, egasi yoqadi */
-    fun tune(c: Context) = p(c).getBoolean("can_tune", false)
+    /** ARES telefon sozlamalarini o'zgartira oladimi: egasi o'chirib qo'yishi mumkin */
+    fun tune(c: Context) = p(c).getBoolean("can_tune", true)
     fun setTune(c: Context, on: Boolean) = p(c).edit().putBoolean("can_tune", on).apply()
     /** Telefonni o'chirish va qayta yoqish buyrug'i */
     fun power(c: Context) = p(c).getBoolean("can_power", true)

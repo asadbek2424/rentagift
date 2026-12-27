@@ -359,6 +359,7 @@ object Buyruq {
         Regex("^(shu |topilgan |oxirgi |bu )?(faylni|hujjatni|rasmni|skrinshotni) (.{2,40}?)(ga|ka|qa) (yubor|jonat|tashla|yuborib ber)$").find(s)?.let { return Cmd("send_file", mapOf("who" to it.groupValues[3])) }
         if (Regex("^(.+?)(ni) (bos|bosgin|bosing)$").matches(s) && f.size <= 5) return Cmd("tap", mapOf("text" to l.dropLast(1).joinToString(" ") { it.raw }.replace(Regex("['’]?ni$"), "")))
         if (r("(telefonni|qulfni|ekranni|ekran qulfini|telefon qulfini|telefon) (och|ochib ber|yech|ochgin)").matches(s)) return Cmd("unlock")
+        Regex("^(.{2,30}?) (bu|degani|deganim) (.{2,40})$").find(s)?.let { m -> if (kin(m.groupValues[1]) != null || m.groupValues[2] != "bu") return Cmd("bind", mapOf("who" to m.groupValues[1], "to" to m.groupValues[3])) }
         if (STOPALL.matches(s) || r(STOP).matches(s)) return Cmd("stop")
         return null
     }
@@ -476,6 +477,10 @@ object Buyruq {
         if (top.second > (if (strict) 0.2 else 0.3) || gap < 0.06) return null
         return cmd
     }
+
+    private val PLAIN = setOf("answer", "hangup", "reject", "reject_text", "speaker", "mic", "read", "media", "volume", "sleep", "flash", "bright", "quiet", "battery", "time", "toggle", "shot", "photo", "close", "scroll", "nav", "tap_nth", "lock", "alarm", "timer", "ring_off", "ring_later", "map_off", "map_left", "scene", "mute", "stop", "similar", "mood", "set_home")
+    /** Telefon ichidagi tanigich natijasi bilan darhol bajarsa bo'ladimi. Ism, matn va nomlar aniqroq (server) tanigichni kutadi. */
+    fun sure(x: Cmd): Boolean = x.act in PLAIN || x.act == "call" && kin(x.s("who")) != null || x.act == "open" && APPS.any { it.first == x.s("app") } || x.act == "route" && x.a["home"] == true || x.act == "play" && x.s("query").isEmpty()
 
     // ------------------------------------------------------------ odamlar
     private val KIN = mapOf(

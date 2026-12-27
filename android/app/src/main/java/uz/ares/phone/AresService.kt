@@ -60,6 +60,9 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         main.postDelayed(notifFlusher, 3000)
         main.postDelayed(watchdog, 30_000)
         Updater.schedule(this)
+        Stt.prepare(this)
+        Calls.watch(this)
+        Quloqchin.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -82,6 +85,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         stopped = true
         instance = null
+        Calls.unwatch(this)
+        Quloqchin.stop(this)
         stopVoice()
         ws?.close(1000, "stop")
         tts?.shutdown()
@@ -246,6 +251,21 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             }
             // tugagan yoki o'chirilgan ishning xabari panelni qayta ochmasin
             "status" -> if (busy && m.optString("rid") == curRid) Overlay.status(this, m.optString("text"))
+            // server matnga aylantirdi: oddiy buyruq bo'lsa, telefonning o'zi bajaradi (Claude'ga bormaydi)
+            "try" -> {
+                val rid = m.optString("rid")
+                val text = m.optString("text")
+                val mineNow = rid == curRid
+                pool.execute {
+                    val had = Ijro.waiting()
+                    val r = if (mineNow) try { Ijro.answerPending(this, text) } catch (_: InterruptedException) { null } else null
+                    val x = if (r == null && mineNow && !had) Buyruq.parse(text, Holat.now(this))?.takeIf { it.act != "unlock" } else null
+                    send(JSONObject().put("type", "tried").put("rid", rid).put("take", r != null || x != null || had))
+                    if (r != null) main.post { finishLocal(r, text, "javob") }
+                    else if (x != null) main.post { runLocal(x, text) }
+                    else if (had && mineNow) main.post { finishLocal(Ijro.Res("Tushunmadim. Ismini to'liq ayting", ok = false, say = true), text, "javob") }
+                }
+            }
             "heard" -> {
                 lastAsk = m.optString("text")
                 if (busy && m.optString("rid") == curRid) Overlay.heard(this, lastAsk)
@@ -274,6 +294,9 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                     pendingVoice = rid
                     main.postDelayed({ if (pendingVoice == rid) { pendingVoice = null; speak(say) } }, 15_000)
                 } else if (!m.optBoolean("silent")) speak(lastSay) // musiqa, ilova ochish kabi ishda ustidan gapirmaydi
+                if (m.optBoolean("again") && lastAskVoice && askAgain++ < 1) { main.postDelayed({ listenAfterTalk() }, 600); return }
+                askAgain = 0
+                Hotword.keep()
                 if (m.optBoolean("ok", true)) scheduleFollow(if (voiceOn()) 900 else 2200) else followCount = 0
             }
             "speech" -> {
@@ -403,6 +426,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             .put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
             .put("accessibility", AresAccessibility.instance != null)
             .put("notifications", AresNotificationListener.enabled(this))
+            .put("local", 1)
             .put("wake", WakeService.running())
             .put("wake_set", wakeState())
             .put("wake_stats", wakeStats(this))
@@ -457,7 +481,113 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         MainActivity.refresh()
     }
 
+    @Volatile private var askAgain = 0
+
+    /** Gapirib bo'lgach, yana bir marta tinglaymiz */
+    private fun listenAfterTalk() { if (speaking || pendingVoice != null || tts?.isSpeaking == true) main.postDelayed({ listenAfterTalk() }, 300) else listenNow(follow = true) }
+
+    /** Telefonning o'zi bajaradigan buyruq */
+    fun runLocal(x: Buyruq.Cmd, text: String) {
+        busy = true
+        acted = true
+        if (curRid.isEmpty()) curRid = UUID.randomUUID().toString().take(8)
+        lastAsk = text.ifBlank { x.act }
+        val rid = curRid
+        if (text.isNotBlank()) Overlay.heard(this, text)
+        MainActivity.refresh()
+        val f = pool.submit {
+            val r = try { Ijro.run(this, x) } catch (_: InterruptedException) { return@submit }
+            main.post { if (rid == curRid) finishLocal(r, text, x.act) }
+        }
+        synchronized(running) { running.removeAll { it.isDone }; running.add(f) }
+    }
+
+    /** Chaqirilmasdan aytilgan qisqa buyruq: panel ochilmaydi, darhol bajariladi */
+    fun runFree(x: Buyruq.Cmd) {
+        if (busy || listening) return
+        lastAskVoice = true
+        curRid = ""
+        runLocal(x, "")
+    }
+
+    private val MUTE_ACTS = setOf("call", "answer", "hangup", "reject", "speaker", "mic", "lock", "power", "type", "shot", "mute", "stop", "play")
+
+    private fun finishLocal(r: Ijro.Res, text: String, act: String) {
+        busy = false
+        curRid = ""
+        lastReply = r.text
+        lastSay = r.text
+        if (text.isNotBlank() || !r.ok || r.say) Overlay.reply(this, r.text, r.ok)
+        History.add(this, lastAsk, if (act == "read") "Xabarlarni o'qidim" else r.text, r.ok)
+        // xabar matnlari serverga yuborilmaydi
+        send(JSONObject().put("type", "done").put("q", lastAsk).put("a", if (act == "read") "Xabarlarni o'qib berdim" else r.text).put("ok", r.ok))
+        lastAsk = ""
+        MainActivity.refresh()
+        Hotword.keep()
+        when {
+            r.say || !r.ok -> speak(r.text)
+            act in MUTE_ACTS -> {}
+            Sound.headset(this) || Device.playing(this) != null || Sound.held != null || !lastAskVoice -> pool.execute { Sound.chime(false) }
+            else -> speak("Bo'ldi")
+        }
+        if (Ijro.waiting() && lastAskVoice) main.postDelayed({ listenAfterTalk() }, 700)
+    }
+
+    /** Yondi, shu mikrofonda gap kutilyapti */
+    fun prelisten() {
+        listening = true
+        Log.i(TAG, "tinglash boshlandi (uyg'onish: true, davomi: false)")
+        main.post {
+            if (Prefs.holdMusic(this)) Sound.hold(this)
+            main.removeCallbacks(calm)
+            main.postDelayed(calm, 1500)
+            Overlay.listening(this)
+            MainActivity.refresh()
+        }
+    }
+
+    /** Yondi, lekin buyruq aytilmadi */
+    fun closeEmpty() {
+        Hotword.empty = false
+        val stopped = !listening
+        listening = false
+        if (!stopped) Prefs.bump(this, "false")
+        Overlay.remove()
+        WakeService.resume()
+        MainActivity.refresh()
+    }
+
+    fun haltAll() { main.post { cancel(); hush() } }
+
+    /** Majburiy ovozli xabar (kim qo'ng'iroq qilyapti, xabar keldi) */
+    private fun announce(text: String, then: () -> Unit = {}) {
+        if (!ttsReady || busy || listening) return
+        lastSay = text
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ares")
+        main.postDelayed({ then() }, 500)
+    }
+
+    fun callChanged(wasRinging: Boolean, wasActive: Boolean) {
+        Journal.add(this, if (Calls.ringing) "qo'ng'iroq kelyapti" else if (Calls.active) "qo'ng'iroq ketyapti" else "qo'ng'iroq tugadi")
+        if (Calls.ringing && !wasRinging && Sound.headset(this)) main.postDelayed({ if (Calls.ringing) pool.execute { val w = Calls.who(this); main.post { if (Calls.ringing) announce("$w qo'ng'iroq qilyapti") } } }, 900)
+        if (!Calls.ringing && !Calls.active && (wasRinging || wasActive)) main.postDelayed({ Calls.resumeSong(this) }, 2000)
+        main.postDelayed({ WakeService.instance?.reloadAudio() }, 400)
+    }
+
+    private var lastMsg = ""
+    fun newMessage(m: Xat.Msg) {
+        val k = m.sbn.key + m.text
+        if (k == lastMsg || System.currentTimeMillis() - m.at > 60_000) return
+        lastMsg = k
+        pool.execute { try { if (!m.group) { Odam.chat(this, m.from, m.sbn.packageName); Organish.chat(this, m) } } catch (_: Exception) {} }
+        val drive = Prefs.drive(this)
+        if (m.group || !(drive || Sound.headset(this)) || Calls.isActive(this) || Calls.isRinging()) return
+        Xat.last = m.sbn.key
+        main.post { announce(if (drive) "${m.from}dan xabar: ${m.text.take(300)}" else "${m.from}dan xabar") { Hotword.keep(20_000) } }
+    }
+
     fun askText(text: String) {
+        Buyruq.parse(text, Holat.now(this))?.takeIf { it.act != "unlock" }?.let { lastAskVoice = false; curRid = ""; runLocal(it, text); return }
         lastAsk = text
         lastAskVoice = false
         busy = true
@@ -523,6 +653,24 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     private fun askAudio(h: Heard, phrase: String?) {
         lastAskVoice = true
+        if (h.cmd != null && !Ijro.waiting()) { curRid = h.rid; return runLocal(h.cmd, h.said) }
+        if (!connected) {
+            // internet yo'q: telefonning o'zi tushunganicha bajaradi
+            curRid = h.rid
+            busy = true
+            Overlay.status(this, "Tushunyapman…")
+            pool.execute {
+                val t = h.said.ifEmpty { Stt.text(pcmOf(h.wav)) ?: "" }
+                val p = try { Ijro.answerPending(this, t) } catch (_: InterruptedException) { null }
+                val x = if (p == null) Buyruq.near(t, Holat.now(this), free = false) else null
+                main.post {
+                    if (p != null) finishLocal(p, t, "javob")
+                    else if (x != null && x.act != "unlock") runLocal(x, t)
+                    else finishLocal(Ijro.Res(if (!Stt.ready()) "Internet yo'q, oflayn tanish paketi hali yuklanmagan" else if (t.isBlank()) "Eshitmadim, qaytaring" else "Internet yo'q. Bu buyruqqa internet kerak", ok = false, say = true), t, "")
+                }
+            }
+            return
+        }
         lastAsk = "🎤"
         busy = true
         MainActivity.refresh()
@@ -535,6 +683,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         if (phrase != null) o.put("wake", phrase)
         if (!send(o)) Overlay.reply(this, "Server bilan aloqa yo'q. Internetni tekshiring.", false)
     }
+
+    private fun pcmOf(wav: ByteArray): ShortArray { val s = java.nio.ByteBuffer.wrap(wav, 44, wav.size - 44).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer(); return ShortArray(s.remaining()).also { s.get(it) } }
 
     /** «ARES» eshitildi yoki «Gapirish» bosildi: tinglash → yozish → yuborish */
     @Volatile private var lastAskVoice = false
@@ -567,6 +717,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     /** ready — uyg'onish iborasidan keyin to'xtamay aytilgan buyruq (bo'lsa, qayta tinglanmaydi) */
     fun listenNow(follow: Boolean = false, fromWake: Boolean = false, ready: Heard? = null, phrase: String? = null, by: String = "tugma") {
+        if (fromWake) listening = false // kutish tinglagichning o'zida tugadi
         if (listening || pinning) return // tinglab turibdi; tugagach tinglagich o'zi davom etadi
         if (follow) followCount++ else followCount = 0
         if (!has(android.Manifest.permission.RECORD_AUDIO)) {
@@ -608,7 +759,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 try {
                     if (follow) Thread.sleep(150) else if (Prefs.aha(this)) sayAha() else Sound.chime(true)
                     if (!fromWake) send(JSONObject().put("type", "woke").put("by", if (follow) "suhbat" else by).put("locked", ListenActivity.locked(this)))
-                    val mic = Mic.open(this, headset = !fromWake)
+                    val mic = Mic.open(this, headset = !fromWake || Sound.bt(this))
                     wav = try { Recorder.record(this, mic, waitMs = if (follow) 4500 else 5500, wake = if (fromWake) Hotword.last else null) } finally { mic.close() }
                 } catch (_: InterruptedException) { // o'chirildi
                 } catch (e: Exception) {

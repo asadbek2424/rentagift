@@ -110,6 +110,7 @@ class WakeService : Service() {
         hotword = Hotword(this) { cmd, name ->
             Stats.wakes++
             paused = true // mikrofonni tinglagich o'zi bo'shatdi
+            if (cmd == null && Hotword.empty) { AresService.instance?.closeEmpty(); return@Hotword }
             AresService.instance?.listenNow(fromWake = true, ready = cmd, phrase = name) ?: AresService.start(this, AresService.ACTION_LISTEN)
         }.also { it.start() }
         applyScreen()

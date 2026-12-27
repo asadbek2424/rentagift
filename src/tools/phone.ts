@@ -248,7 +248,7 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
       ),
       tool(
         "phone_call",
-        "Kontaktga qo'ng'iroq: telefonda faqat raqam terish oynasi ochiladi, qo'ng'iroq tugmasini egasi o'zi bosadi. to — kontakt nomi, yoki phone.",
+        "Kontaktga qo'ng'iroq: telefon darhol teradi. Faqat egasi shu gapda buyurganda chaqir. to — kontakt nomi, yoki phone.",
         { to: z.string().min(1).max(100), phone: z.string().max(30).optional() },
         async (a) => {
           try {

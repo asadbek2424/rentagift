@@ -203,6 +203,50 @@ class AresAccessibility : AccessibilityService() {
     }
 
     // ------------------------------------------------------------ qulflash, o'chirish, tezkor tugmalar
+    /** Nomi yoki ID'si mos tugmani bosish (qaysi oynada bo'lsa ham). false — topilmadi */
+    fun press(re: Regex, ids: Regex? = null): Boolean {
+        for (r in windows.mapNotNull { it.root } + listOfNotNull(rootInActiveWindow)) {
+            if (Maxfiy.app(r.packageName?.toString() ?: "", "")) continue
+            var hit: AccessibilityNodeInfo? = null
+            each(r, { n -> if (hit == null && n.isVisibleToUser && (listOfNotNull(n.contentDescription, n.text).any { re.containsMatchIn(it.toString().trim()) } || ids != null && ids.containsMatchIn(n.viewIdResourceName ?: ""))) hit = n })
+            val h = hit ?: continue
+            val b = clickableOf(h) ?: h
+            if (b.performAction(AccessibilityNodeInfo.ACTION_CLICK) || gestureTap(b, false)) return true
+        }
+        return false
+    }
+
+    /** Tizimning o'z skrinshoti: galereyaga saqlanadi */
+    fun shot() {
+        if (Build.VERSION.SDK_INT < 28) throw UnsupportedOperationException("Skrinshot Android 9 dan ishlaydi")
+        Overlay.remove()
+        Thread.sleep(350)
+        if (!performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)) throw IllegalStateException("Skrinshot olinmadi")
+    }
+
+    /** Ro'yxatdagi n-qator (1 dan; -1 — oxirgisi; 0 — tanlab turilgani) */
+    fun tapNth(n: Int) {
+        val root = open()
+        if (n == 0) {
+            val f = root.findFocus(AccessibilityNodeInfo.FOCUS_ACCESSIBILITY) ?: root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            throw if (f != null && (clickableOf(f) ?: f).performAction(AccessibilityNodeInfo.ACTION_CLICK)) return else IllegalStateException("Qaysi birini? «Ikkinchisini bos» deb ayting")
+        }
+        var best: List<AccessibilityNodeInfo> = emptyList()
+        // eng ko'p bir xil bosiladigan qatori bor ro'yxat
+        each(root, { p ->
+            if (p.isVisibleToUser && (p.isScrollable || p.collectionInfo != null || Regex("RecyclerView|ListView|GridView").containsMatchIn(p.className ?: ""))) {
+                val rows = (0 until p.childCount).mapNotNull { p.getChild(it) }.filter { it.isVisibleToUser }.mapNotNull { k -> if (k.isClickable) k else { var h: AccessibilityNodeInfo? = null; each(k, { x -> if (h == null && x.isClickable) h = x }); h } }
+                if (rows.size > best.size) best = rows
+            }
+        })
+        if (best.isEmpty()) { val l = ArrayList<AccessibilityNodeInfo>(); each(root, { x -> if (x.isClickable && x.isVisibleToUser) l += x }); best = l }
+        val r = Rect()
+        val l = best.sortedWith(compareBy({ it.getBoundsInScreen(r); r.top / 20 }, { it.getBoundsInScreen(r); r.left }))
+        val t = (if (n < 0) l.lastOrNull() else l.getOrNull(n - 1)) ?: throw IllegalStateException("Ro'yxatda ${l.size} ta bor")
+        if (SEND.containsMatchIn(labelOf(t).lowercase()) && !allowed(labelOf(t).lowercase(), emptySet())) return tap(null, labelOf(t).trim(), false).let {}
+        if (!t.performAction(AccessibilityNodeInfo.ACTION_CLICK) && !gestureTap(t, false)) throw IllegalStateException("Bosib bo'lmadi")
+    }
+
     fun lockNow(): JSONObject {
         if (Build.VERSION.SDK_INT < 28) throw UnsupportedOperationException("Qulflash Android 9 dan ishlaydi")
         if (!performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)) throw IllegalStateException("Telefon qulflanmadi")

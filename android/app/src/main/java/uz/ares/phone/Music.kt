@@ -44,6 +44,29 @@ object Music {
         return open(c, found[0])
     }
 
+    /** Chalinayotgan ilovaning o'zida qidirib qo'yish (ekran ochilmaydi). false — ilova buni bilmaydi */
+    fun inPlace(c: Context, q: String, app: String): Boolean {
+        val want = APP[app]
+        val m = Device.controllers(c)?.firstOrNull { if (want != null) it.packageName == want else it.packageName in APP.values && (it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING || it.packageName == Sound.held) } ?: return false
+        if ((m.playbackState?.actions ?: 0) and android.media.session.PlaybackState.ACTION_PLAY_FROM_SEARCH == 0L) return false
+        val was = m.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+        Sound.release(c)
+        m.transportControls.playFromSearch(q, null)
+        val end = SystemClock.elapsedRealtime() + 6_000
+        while (SystemClock.elapsedRealtime() < end) { SystemClock.sleep(250); Halt.check(); if (m.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) != was) return true }
+        return false
+    }
+
+    /** Hozirgi qo'shiqqa o'xshashi: YouTube'ning o'xshashlar ro'yxatidan navbatdagisi */
+    fun similar(c: Context, s: Pair<String, String?>) {
+        val l = search("${s.first} ${s.second ?: ""}".trim())
+        val base = l.firstOrNull() ?: throw IllegalStateException("O'xshashi topilmadi")
+        Sound.release(c)
+        found = l; at = 0; foundAt = SystemClock.elapsedRealtime()
+        open(c, base)
+        Device.media(c, "next")
+    }
+
     /** «Keyingi» tugmasi ish bermasa (bitta video ochilgan): ro'yxatdagi navbatdagi video */
     fun step(c: Context, by: Int): JSONObject? {
         val n = at + by

@@ -28,15 +28,30 @@ object Sound {
         false
     }
 
+    /** Quloqchin mikrofoni uchun aloqa rejimini ARES o'zi yoqqan (qo'ng'iroq emas) */
+    @Volatile var ownRoute = false
+    /** Musiqani oxirgi marta ARES o'zi boshqargan vaqt: quloqchin bosilganidan ajratish uchun */
+    @Volatile var touched = 0L
+    fun mark() { touched = android.os.SystemClock.elapsedRealtime() }
+
+    /** Mikrofonli Bluetooth quloqchin (AirPods ham) */
+    fun bt(c: Context): Boolean = try {
+        c.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_ALL).any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == 26 || it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+    } catch (_: Exception) {
+        false
+    }
+
     /** Musiqa jim bo'ladi; release() dan keyin o'zi davom etadi */
     fun hold(c: Context) {
         if (focus != null) return
+        mark()
         held = Device.controllers(c)?.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }?.packageName
         val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(ATTR).setOnAudioFocusChangeListener { }.build()
         if (c.getSystemService(AudioManager::class.java).requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = r
     }
 
     fun release(c: Context) {
+        mark()
         focus?.let { c.getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
         focus = null
         held = null

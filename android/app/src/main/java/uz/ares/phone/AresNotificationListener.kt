@@ -10,6 +10,9 @@ import org.json.JSONObject
 
 /** Kelgan bildirishnomalarni ARES'ga uzatadi (telefoningiz egasi so'raganda o'qish uchun). */
 class AresNotificationListener : NotificationListenerService() {
+    override fun onListenerConnected() { me = this }
+    override fun onListenerDisconnected() { if (me === this) me = null }
+
     private val seen = LinkedHashMap<String, Long>()
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -32,6 +35,7 @@ class AresNotificationListener : NotificationListenerService() {
         } catch (e: Exception) {
             s.packageName
         }
+        Xat.parse(this, s)?.let { AresService.instance?.newMessage(it) }
         // parol, bank va SMS kodlar telefondan chiqmaydi
         val (t, x) = Maxfiy.notif(s.packageName, app, title, text) ?: return
         AresService.queueNotif(
@@ -40,6 +44,9 @@ class AresNotificationListener : NotificationListenerService() {
     }
 
     companion object {
+        @Volatile private var me: AresNotificationListener? = null
+        fun active(): List<StatusBarNotification> = try { me?.activeNotifications?.toList() ?: emptyList() } catch (_: Exception) { emptyList() }
+
         fun enabled(c: Context): Boolean {
             val flat = Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners") ?: return false
             val me = ComponentName(c, AresNotificationListener::class.java).flattenToString()
