@@ -345,7 +345,7 @@ object Personal {
             for (x in yot) {
                 var s = w[64]
                 for (k in 0 until 64) s += w[k] * x[k]
-                val e = 1 / (1 + exp(-s)) * 0.5 / yot.size
+                val e = 1 / (1 + exp(-s)) * (if (p == "salom") 0.2 else 0.5) / yot.size
                 for (k in 0 until 64) g[k] += e * x[k]
                 g[64] += e
             }
