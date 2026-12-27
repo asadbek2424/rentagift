@@ -173,7 +173,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 after = -1
                 // taqillash, eshik, cholg'u: ibora modeliga o'xshab ketsa ham odam ovozi bo'lmasa yonmaydi
                 // ikkinchi tekshiruv: xuddi shu ovoz boshqa balandlik va siljishda ham «Ares» bo'lib chiqsin (o'xshash so'zlarni to'sadi)
-                val sure = spot.confirm(name, seg.toList().takeLast(20), gain)
+                val sure = if (name in CONFIRM) spot.confirm(name, seg.toList().takeLast(20), gain) else 1f
                 if (sure < (CONFIRM[name] ?: 0f)) {
                     Journal.add(ctx, "yonmadi: «$name»ga o'xshash so'z, %.0f%%, tasdiq %.0f%%".format(peak * 100, sure * 100))
                     peak = 0f; hush(); hang = 0; top = 0f
@@ -392,7 +392,8 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             "ares" to floatArrayOf(0.7f, 0.5f, 0.3f, 0.1f, 0.05f),
             "salom" to floatArrayOf(0.85f, 0.5f, 0.25f, 0.1f, 0.05f),
         )
-        private val CONFIRM = mapOf("ares" to 0.1f, "salom" to 0.25f)
+        // yolg'iz «Ares»da bu tekshiruv haqiqiy chaqiruvlarning ham 8–10 foizini to'sardi (o'lchov: uzoq.py), shuning uchun faqat «Salom Ares»da
+        private val CONFIRM = mapOf("salom" to 0.25f)
         /** Uyg'otgan so'zning o'zi: buyruq bilan birga tekshiriladi */
         @Volatile var last: ShortArray? = null
 
