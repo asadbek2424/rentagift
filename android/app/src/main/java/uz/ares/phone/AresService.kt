@@ -63,6 +63,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         Stt.prepare(this)
         Calls.watch(this)
         Quloqchin.start(this)
+        if (Tg.linked(this)) pool.execute { Tg.start(this) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -352,6 +353,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             }
             // botdan: iboralar, sezgirlik, qulfda tinglash, nur
             "wake_set" -> applySet(m)
+            // Telegram ilova raqami (server sozlamasidan, egasi ilovada «Ulash»ni bosgandan keyin)
+            "tg_api" -> if (m.optInt("id") != 0) pool.execute { Tg.setApi(this, m.optInt("id"), m.optString("hash")); Tg.start(this) } else main.post { android.widget.Toast.makeText(this, "Serverda Telegram API raqami yo'q", android.widget.Toast.LENGTH_LONG).show() }
             // serverdagi xavfli amal shu telefondan aytilgan: barmoq izi bilan tasdiqlanadi (botdagi tugma ham ishlaydi)
             "approve" -> {
                 val id = m.optString("id")
@@ -413,6 +416,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     /** Qulf ochilishi kutilayotgani ekranda ko'rinsin (faqat shu telefondan so'ralgan ish bo'lsa) */
     fun hold(text: String) { if (busy) Overlay.status(this, text) }
+
+    fun askTgApi(): Boolean = send(JSONObject().put("type", "tg_api"))
 
     /** «Sinov» natijasini botga yuborish */
     fun report(text: String): Boolean = send(JSONObject().put("type", "test_report").put("text", text))

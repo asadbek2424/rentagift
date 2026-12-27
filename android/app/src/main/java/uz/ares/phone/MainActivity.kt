@@ -619,6 +619,7 @@ class MainActivity : Activity() {
             wakeCard()
             earCard()
             knowCard()
+            tgCard()
             powersCard()
             backgroundCard()
         }
@@ -733,6 +734,27 @@ class MainActivity : Activity() {
             }
             val (n, m, a) = Baza.read(this) { Triple(it.optJSONArray("kontakt")?.length() ?: 0, it.optJSONObject("suhbat")?.length() ?: 0, it.optJSONArray("ilovalar")?.length() ?: 0) }
             text(c, "$n kontakt, $m suhbat, $a ilova. Ovozda ham tuzatsa bo'ladi: «onam bu Onajonim».", 12f, DIM)
+        }
+    }
+
+    /** Telegram hisobi (rasmiy TDLib). Kod va parolni egasi shu yerda kiritadi */
+    private fun tgCard() {
+        val c = card()
+        text(c, "Telegram hisobim", 16f, GOLD, true)
+        text(c, "Ulansa, xabar va fayllar ekranni ochmasdan, qulfda ham yuboriladi. Kod va parol hech qayerda saqlanmaydi.", 13f, DIM)
+        if (Tg.note.isNotEmpty()) text(c, Tg.note, 13f, Color.parseColor("#ff8a65"))
+        fun ask(title: String, hint: String, type: Int) = button(c, title, true) {
+            val e = EditText(this).apply { this.hint = hint; inputType = type }
+            AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("Yuborish") { _, _ -> if (e.text.isNotBlank()) Tg.enter(e.text.toString().trim()); e.text.clear() }.setNegativeButton("Bekor", null).show()
+        }
+        when (Tg.step) {
+            Tg.Step.READY -> { row(c, "Holati", "Ulangan", true); button(c, "Uzish") { Tg.logout(this); render() } }
+            Tg.Step.PHONE -> ask("Telefon raqamim", "+998901234567", android.text.InputType.TYPE_CLASS_PHONE)
+            Tg.Step.CODE -> ask("Telegram'ga kelgan kod", "12345", android.text.InputType.TYPE_CLASS_NUMBER)
+            Tg.Step.PASSWORD -> ask("Ikki bosqichli parol", "", android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            Tg.Step.LOAD -> text(c, "Ulanmoqda…", 14f, CYAN)
+            Tg.Step.OTHER -> text(c, "Telegram qo'shimcha tasdiq so'rayapti, rasmiy ilovada tasdiqlang", 14f, CYAN)
+            Tg.Step.OFF -> button(c, "Telegram'ni ulash", true) { if (Tg.hasApi(this)) Tg.start(this) else if (AresService.instance?.askTgApi() != true) toastLike("Server bilan aloqa yo'q") }
         }
     }
 
@@ -1120,7 +1142,7 @@ class MainActivity : Activity() {
                 if (a.isDestroyed || a.isFinishing) return@post
                 if (android.os.SystemClock.uptimeMillis() - a.touchedAt < 600) { a.main.postDelayed({ refresh() }, 700); return@post }
                 // yozish maydoni fokusda bo'lsa qayta chizmaymiz — matn o'chib ketmasin
-                val sig = AresService.status + WakeService.state + WakeService.running() + AresService.busy + AresService.listening + AresService.voiceNote + Hotword.state + Stt.note + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
+                val sig = AresService.status + WakeService.state + WakeService.running() + AresService.busy + AresService.listening + AresService.voiceNote + Hotword.state + Stt.note + Tg.step + Tg.note + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
                 if (sig == a.lastSig) return@post
                 a.lastSig = sig
                 if (a.currentFocus is EditText && (a.currentFocus as EditText).text.isNotEmpty()) return@post
