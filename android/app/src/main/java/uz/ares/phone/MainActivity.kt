@@ -138,7 +138,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // ilova ochiq — Android mikrofon xizmatini boshlashga ruxsat beradigan payt
-        WakeService.sync(this)
+        AresService.open(this)
+        WakeService.sync(this, true)
         render()
         main.removeCallbacks(ticker)
         main.postDelayed(ticker, 5000)
@@ -362,11 +363,28 @@ class MainActivity : Activity() {
         text(sr, st, 16f, Color.parseColor("#c9d3ea"))
         col.addView(sr)
         if (!Owner.ready(this)) button(col, "Ovozimni o'rgatish (2 daqiqa)", true) { go2(EnrollActivity::class.java) }
+        if (Owner.ready(this) && Prefs.wake(this)) sleepCard()
         if (AresService.busy) button(col, "⏹  To'xtatish") { AresService.instance?.cancel() }
         inputPill()
         replyCard()
         quickSettings()
         actionsRow()
+    }
+
+    /** Tinglash uxlab qolmasligi uchun yetishmayotgan ruxsatlar (hammasi yoqilgan bo'lsa ko'rinmaydi) */
+    private fun sleepCard() {
+        val pm = getSystemService(PowerManager::class.java)
+        val auto = if (Alive.xiaomi()) Alive.autostart(this) else true
+        val l = listOf(
+            Perm("Asosiy yordamchi", "ekran o'chiq turganda ham mikrofon ishlaydi", AresAssistant.chosen(this)) { open(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) },
+            Perm("Maxsus imkoniyatlar", "telefon ARES'ni o'chirib qo'ysa, o'zi tiklanadi", AresAccessibility.instance != null) { open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+            Perm("Batareya cheklovsiz", "telefon ARES'ni uxlatmaydi", pm.isIgnoringBatteryOptimizations(packageName)) { open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) },
+            Perm("Avtozapusk", if (auto == null) "yoqilganini tekshirib qo'ying" else "o'chirilsa, o'zi qayta yonadi", auto == true) { open(Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")) },
+        ).filter { !it.ok }
+        if (l.isEmpty()) return
+        val c = card()
+        text(c, "Uxlab qolmasligi uchun yoqing", 16f, GOLD, true)
+        for (p in l) row(c, p.title, p.why, false, "Yoqish") { p.fix() }
     }
 
     private fun inputPill() {
@@ -655,6 +673,12 @@ class MainActivity : Activity() {
         val w = Prefs.stat(this, "wake")
         text(c, "Yondi: $w. Buyruqsiz: ${Prefs.stat(this, "false")}." + " Begona ovoz rad etildi: ${Prefs.stat(this, "begona")}.", 13f, DIM)
         button(c, "Sinov: necha marta to'g'ri yonadi") { go2(TestActivity::class.java) }
+        button(c, "Jurnal: nega yondi yoki yonmadi") {
+            val l = Journal.last(this, 80)
+            AlertDialog.Builder(this).setTitle("Jurnal").setMessage(l.reversed().joinToString("\n\n").ifEmpty { "Hali yozuv yo'q" })
+                .setPositiveButton("Botga yuborish") { _, _ -> toastLike(if (AresService.instance?.report("📋 Tinglash jurnali\n" + Journal.last(this, 45).joinToString("\n").takeLast(3700)) == true) "Yuborildi" else "Server bilan aloqa yo'q") }
+                .setNegativeButton("Yopish", null).show()
+        }
         if (Owner.ready(this)) {
             button(c, "Ovozimni qayta o'rgatish") { go2(EnrollActivity::class.java) }
             button(c, "O'rgatilgan ovozni o'chirish") {

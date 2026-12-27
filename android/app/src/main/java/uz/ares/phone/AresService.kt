@@ -65,8 +65,10 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // har bir startForegroundService() dan keyin startForeground() chaqirilishi shart
         try {
-            fg(buildNotif(status), fgType)
+            if (intent?.getBooleanExtra("open", false) == true && has(android.Manifest.permission.RECORD_AUDIO)) { fg(buildNotif(status), fgType or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE); micInFg = true }
+            else fg(buildNotif(status), fgType)
         } catch (_: Exception) {
+            try { fg(buildNotif(status), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) } catch (_: Exception) {}
         }
         when (intent?.action) {
             ACTION_LISTEN -> listenNow(by = intent.getStringExtra("by") ?: "tugma")
@@ -427,6 +429,13 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             Overlay.remove()
             MainActivity.refresh()
         } else cancel()
+    }
+
+    /** «Gapiryapman» yoki «tinglayapman» belgisi osilib qolgan bo'lsa tozalanadi */
+    fun unhang() {
+        hush()
+        speaking = false
+        listening = false
     }
 
     private fun hush() {
@@ -866,6 +875,9 @@ class AresService : Service(), TextToSpeech.OnInitListener {
             c.stopService(Intent(c, AresService::class.java))
             status = "To'xtatilgan"
         }
+
+        /** Oyna ko'rinib turganda: mikrofon huquqi bilan */
+        fun open(c: Context) = try { c.startForegroundService(Intent(c, AresService::class.java).putExtra("open", true)); Unit } catch (_: Exception) {}
 
         fun start(c: Context, action: String? = null) {
             val i = Intent(c, AresService::class.java)

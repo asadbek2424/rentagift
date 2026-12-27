@@ -31,6 +31,9 @@ object Prefs {
     fun paired(c: Context) = !host(c).isNullOrBlank() && !token(c).isNullOrBlank()
     fun wake(c: Context) = p(c).getBoolean("wake", true)
     fun setWake(c: Context, on: Boolean) = p(c).edit().putBoolean("wake", on).apply()
+    /** Tinglagich oxirgi marta tirik bo'lgan vaqt */
+    fun beat(c: Context) = p(c).getLong("beat", 0)
+    fun setBeat(c: Context) = p(c).edit().putLong("beat", System.currentTimeMillis()).apply()
     /** Fon rejimi: ilova yopiq bo'lsa ham ARES ishlab turadi (o'chiq — xizmatlar to'xtatiladi) */
     fun background(c: Context) = p(c).getBoolean("background", true)
     fun setBackground(c: Context, on: Boolean) = p(c).edit().putBoolean("background", on).apply()
