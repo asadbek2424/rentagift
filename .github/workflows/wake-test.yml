@@ -12,9 +12,18 @@ jobs:
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
+      - if: inputs.nima == 'model'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -sSfLo vosk-uz.zip https://alphacephei.com/vosk/models/vosk-model-small-uz-0.22.zip
+          gh release view vosk-uz >/dev/null 2>&1 || gh release create vosk-uz --latest=false --title "O'zbekcha nutq modeli (internetsiz)" --notes "vosk-model-small-uz-0.22, alphacephei.com, Apache 2.0"
+          gh release upload vosk-uz vosk-uz.zip --clobber
+          sha256sum vosk-uz.zip; stat -c %s vosk-uz.zip; unzip -l vosk-uz.zip | head -30
       - uses: actions/setup-python@v5
+        if: inputs.nima != 'model'
         with: { python-version: "3.11" }
       - name: Modellar va ovozlar
+        if: inputs.nima != 'model'
         run: |
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q piper-tts sherpa-onnx sentencepiece onnxruntime onnx sympy soundfile scipy numpy transformers pypinyin
@@ -53,7 +62,7 @@ jobs:
       - if: inputs.nima == 'hammasi'
         run: python -u android/test/wake/orgat.py
       - name: Modellarni branch'ga qo'yish
-        if: inputs.nima != 'tanish'
+        if: inputs.nima != 'tanish' && inputs.nima != 'model'
         run: |
           mkdir -p android/app/src/main/assets/wake
           cp out/* melspectrogram.onnx embedding_model.onnx android/app/src/main/assets/wake/
