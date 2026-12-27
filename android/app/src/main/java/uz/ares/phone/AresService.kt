@@ -579,7 +579,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         // panel avval chiqsin: shundan keyin ochilgan mikrofon qo'ng'iroq paytida ham eshitadi
         if (Calls.ringing || Calls.active) CallBar.show() else CallBar.hide()
         main.postDelayed({ WakeService.instance?.reloadAudio() }, 700)
-        if (Calls.active) main.postDelayed({ if (Calls.active) Journal.add(this, if (WakeService.isDeaf()) "qo'ng'iroqda mikrofon berilmadi: «Qo'yish» yoki ovoz tugmasini ikki marta bosish ishlaydi" else "qo'ng'iroqda ham eshityapman") }, 9_000)
+        if (Calls.active) main.postDelayed({ if (Calls.active) Journal.add(this, if (WakeService.isDeaf()) "qo'ng'iroqda mikrofon berilmadi: «Qo'yish» tugmasi ishlaydi" else "qo'ng'iroqda ham eshityapman") }, 9_000)
     }
 
     private var lastMsg = ""

@@ -42,7 +42,6 @@ object CallBar {
         val p = WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(36) }
         try { wm = a.getSystemService(WindowManager::class.java); wm?.addView(box, p); v = box } catch (e: Exception) { v = null }
-        a.keys(true)
         val q = box.getChildAt(box.childCount - 1)
         box.postDelayed({ val l = IntArray(2); q.getLocationOnScreen(l); android.util.Log.i(AresService.TAG, "qoyish tugmasi ${l[0] + q.width / 2} ${l[1] + q.height / 2}") }, 500)
     }
@@ -51,10 +50,9 @@ object CallBar {
         val x = v
         v = null
         if (x != null) try { wm?.removeViewImmediate(x) } catch (_: Exception) {}
-        AresAccessibility.instance?.keys(false)
     }
 
-    /** Tugma yoki ovoz tugmasi: ovozli buyruqqa bog'liq emas */
+    /** Tugma: ovozli buyruqqa bog'liq emas */
     fun hang(by: String) {
         val c = AresApp.ctx ?: return
         kotlin.concurrent.thread {

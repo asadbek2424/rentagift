@@ -46,23 +46,6 @@ class AresAccessibility : AccessibilityService() {
     }
     override fun onInterrupt() {}
 
-    /** Faqat qo'ng'iroq paytida: ovoz pasaytirish tugmasi ikki marta tez bosilsa, go'shak qo'yiladi (telefon cho'ntakda bo'lsa ham) */
-    fun keys(on: Boolean) = try {
-        val f = android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
-        serviceInfo?.let { i -> i.flags = if (on) i.flags or f else i.flags and f.inv(); serviceInfo = i }
-        Unit
-    } catch (_: Exception) {
-    }
-    private var downAt = 0L
-    override fun onKeyEvent(e: android.view.KeyEvent): Boolean {
-        if (e.action == android.view.KeyEvent.ACTION_DOWN) android.util.Log.i(AresService.TAG, "tugma ${e.keyCode}")
-        if (e.keyCode != android.view.KeyEvent.KEYCODE_VOLUME_DOWN || e.action != android.view.KeyEvent.ACTION_DOWN || e.repeatCount > 0) return false
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - downAt < 600 && Calls.isActive(this)) { downAt = 0; CallBar.hang("ovoz tugmasi"); return true }
-        downAt = now
-        return false
-    }
-
     override fun onDestroy() {
         if (instance === this) instance = null
         super.onDestroy()

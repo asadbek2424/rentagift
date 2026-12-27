@@ -393,7 +393,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             "salom" to floatArrayOf(0.85f, 0.5f, 0.25f, 0.1f, 0.05f),
         )
         // yolg'iz «Ares»da bu tekshiruv haqiqiy chaqiruvlarning ham 8–10 foizini to'sardi (o'lchov: uzoq.py), shuning uchun faqat «Salom Ares»da
-        private val CONFIRM = mapOf("salom" to 0.25f)
+        private val CONFIRM = mapOf("salom" to 0.1f)
         /** Uyg'otgan so'zning o'zi: buyruq bilan birga tekshiriladi */
         @Volatile var last: ShortArray? = null
 
