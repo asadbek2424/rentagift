@@ -49,7 +49,7 @@ android {
 
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // Internetsiz o'zbekcha nutq (Vosk)
+    // Internetsiz nutqni tanish (Vosk, o'zbekcha)
     implementation("com.alphacephei:vosk-android:0.3.47")
     // «Salom Ares» va ovoz egasi: telefon ichida (ONNX)
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
