@@ -144,6 +144,73 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
           }
         }
       ),
+      tool(
+        "phone_do",
+        "Telefonning TAYYOR buyruqlari, oddiy o'zbekcha gap bilan. Bitta gap — bitta ish. Misollar: «onamga telefon qil», «go'shakni ol», «go'shakni qo'y», «karnayga ol», «xabarlarni o'qi», «Alining xabarini o'qi», «javob yoz: boraman», " +
+          "«Aliga sms yubor: keldim», «keyingisi», «boshidan qo'y», «30 soniya oldinga», «shuni takrorla», «buni yoqtirdim», «30 daqiqadan keyin o'chir», «ovozsiz qil», «ovozini yoq», «ertaga 7 da uyg'ot», «budilnikni o'chir», «Chorsuga yo'l ko'rsat», «eng yaqin dorixona», " +
+          "«skrinshot ol», «rasmga ol», «selfi ol», «uchinchisini bos», «shartnoma faylni top», «faylni Aliga yubor», «ukam bu Sardor» (kimligini eslab qoladi). took=false — telefon bunday buyruqni bilmaydi, ekran bilan bajar.",
+        { text: z.string().min(2).max(500) },
+        async ({ text }) => {
+          try {
+            // boshqalar yozgan matn ta'sirida qo'ng'iroq yoki xabar ketib qolmasin: egasining o'z gapida shunday buyruq bo'lsin
+            const f = (t: string) => t.toLowerCase().replace(/['`‘’ʻʼ]/g, "");
+            const need: [RegExp, RegExp][] = [
+              [/qongiroq|telefon qil|tel qil/, /qongiro|telefon|\btel\b|zvon|ter(ib)?\b|қўнғиро|звон|gaplash|bogla/],
+              [/yoz|yubor|jonat|sms/, /yoz|yubor|jonat|sms|xabar|ayt|javob|ташла|ёз|юбор|tashla|esemes/],
+              [/telefonni.*(ochir|qayta yoq)/, /ochir|sondir|qayta|ўчир/],
+            ];
+            for (const [act, own] of need) if (act.test(f(text)) && !own.test(f(said()))) throw new Error("Egasi buni buyurmagan. Avval undan so'ra.");
+            const r = await phoneCommand<{ took: boolean; act: string; text: string; done: boolean; ask: boolean }>("aytdi", { text }, 60_000);
+            if (!r.took) return ok("took=false: telefon bu gapni bilmaydi. Boshqa tool yoki ekran bilan bajar.");
+            const head = r.done ? "Bajarildi." : r.ask ? "Egasidan so'rash kerak." : "Bajarilmadi.";
+            return ok(`${head}\n${untrusted("telefon javobi", r.text)}`);
+          } catch (e) {
+            return fail(e);
+          }
+        }
+      ),
+      tool(
+        "phone_steps",
+        "Ekranda BIR NECHA qadamni birdan bajarish (tez). Qadamlar ketma-ket: {do:'open',app}, {do:'tap',text|ref}, {do:'type',text}, {do:'scroll',dir}, {do:'nav',key}, {do:'wait',ms}. " +
+          "ref faqat oxirgi ko'rilgan ekranga tegishli, ekran o'zgargach text bilan bos. Qadam chiqmasa, shu yerda to'xtaydi. Natija — oxirgi ekran.",
+        {
+          steps: z
+            .array(
+              z.object({
+                do: z.enum(["open", "tap", "type", "scroll", "nav", "wait"]),
+                text: z.string().max(4000).optional(),
+                ref: z.number().int().min(0).optional(),
+                app: z.string().max(80).optional(),
+                dir: z.enum(["down", "up"]).optional(),
+                key: z.enum(["back", "home", "recents", "notifications"]).optional(),
+                ms: z.number().int().min(100).max(5000).optional(),
+              })
+            )
+            .min(1)
+            .max(8),
+        },
+        async ({ steps }) => {
+          let done = 0;
+          let last: Screen | null = null;
+          try {
+            for (const s of steps) {
+              if (s.do === "open") await phoneCommand("open_app", { query: s.app ?? s.text ?? "" }, 15_000), (last = null), await new Promise((r) => setTimeout(r, 900));
+              else if (s.do === "tap") last = await phoneCommand<Screen>("tap", { ...(s.ref !== undefined ? { ref: s.ref } : { text: s.text }), free: freeKinds(said()) }, 70_000);
+              else if (s.do === "type") last = await phoneCommand<Screen>("type", { ...(s.ref !== undefined ? { ref: s.ref } : {}), text: s.text ?? "" }, 20_000);
+              else if (s.do === "scroll") last = await phoneCommand<Screen>("scroll", { dir: s.dir ?? "down" }, 15_000);
+              else if (s.do === "nav") last = await phoneCommand<Screen>("nav", { key: s.key ?? "back" }, 15_000);
+              else await new Promise((r) => setTimeout(r, s.ms ?? 800)), (last = null);
+              done++;
+            }
+            last ??= await phoneCommand<Screen>("screen", {}, 15_000);
+            return screen(last, `${done} qadam bajarildi.\n`);
+          } catch (e: any) {
+            const now = await phoneCommand<Screen>("screen", {}, 15_000).catch(() => null);
+            const head = `${done} qadam bajarildi, ${done + 1}-qadam (${steps[done]?.do}) chiqmadi: ${e?.message ?? e}\n`;
+            return now ? screen(now, head) : fail(head);
+          }
+        }
+      ),
       tool("phone_scroll", "Ekranni aylantirish (pastga/yuqoriga).", { dir: z.enum(["down", "up"]) }, async ({ dir }) => {
         try {
           return screen(await phoneCommand<Screen>("scroll", { dir }, 15_000));

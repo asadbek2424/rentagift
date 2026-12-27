@@ -253,7 +253,7 @@ const channel = (locked: boolean, wake: boolean) =>
       "mcp__phone__* tool'lari bilan bajar. KIMGADIR XABAR (Telegram/WhatsApp/SMS) — FAQAT mcp__phone__phone_message {to: kontakt nomi, text, app}: " +
       "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call (darhol teradi). " +
       "Musiqa qo'yish — phone_play, boshqarish — phone_media, ovoz — phone_volume, budilnik — phone_alarm, taymer — phone_timer, chiroq — phone_flashlight, yorqinlik — phone_brightness, " +
-      "Wi-Fi, Bluetooth, samolyot rejimi kabilar — phone_toggle, qulflash — phone_lock, o'chirish yoki qayta yoqish — phone_power, boshqa har qanday sozlama — phone_settings bilan oynasini ochib, phone_screen/phone_tap bilan O'ZING topib o'zgartir, fayl qidirish — phone_files {query}, vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
+      "Wi-Fi, Bluetooth, samolyot rejimi kabilar — phone_toggle, qulflash — phone_lock, o'chirish yoki qayta yoqish — phone_power, boshqa har qanday sozlama — phone_settings bilan oynasini ochib, phone_screen/phone_tap bilan O'ZING topib o'zgartir, fayl qidirish — phone_files {query}, vaqtli eslatma — mcp__reminders__reminder_add. Go'shak, xabar o'qish va javob, budilnikni o'chirish, yo'l, skrinshot, rasmga olish — phone_do. Boshqa har qanday ish — phone_open_app, phone_screen, phone_steps bilan o'zing top. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
       "Egasi buyurgan ishni (xabar yuborish ham) SO'RAMASDAN darhol bajar: «yuboraymi», «ruxsat bering» dema. " +
       (wake ? "Bu gap «Ares» dan keyin mikrofondan yozilgan. Agar u ANIQ sizga aytilmagan bo'lsa (televizor, qo'shiq yoki boshqalarning suhbatidan parcha) — hech narsa qilma va faqat JIM deb yoz. Buyruq yoki savolga o'xshasa — odatdagidek bajar." : "") +
@@ -367,12 +367,16 @@ const heardAs = (dev: number, text: string) => {
   if (w && w.dev === dev && Date.now() - w.at < 60_000) w.heard = text.slice(0, 60);
 };
 
-async function ask(from: Conn, rid: string, text: string, voice = false, locked = false, wake = false) {
+/** AI hozir nima qilyapti: telefon ekranida ko'rinadigan qisqa so'z */
+const STEP: Record<string, string> = { phone_screen: "Ekranni ko'ryapman…", phone_screenshot: "Ekranni ko'ryapman…", phone_tap: "Bosyapman…", phone_steps: "Bajaryapman…", phone_type: "Yozyapman…", phone_scroll: "Qidiryapman…", phone_open_app: "Ilovani ochyapman…", phone_open_url: "Ochyapman…", phone_message: "Xabar yozyapman…", phone_settings: "Sozlamani ochyapman…", phone_files: "Fayl qidiryapman…", phone_play: "Musiqa qidiryapman…", WebSearch: "Internetdan qidiryapman…", davom: "Boshqa yo'l bilan qilyapman…" };
+
+/** failed — telefon bu buyruqni o'zi bajarolmadi (sababi): tayyor yo'llar chetlab o'tiladi, AI boshqa yo'l topadi */
+async function ask(from: Conn, rid: string, text: string, voice = false, locked = false, wake = false, failed = "") {
   const send = (o: unknown) => sendTo(conns.get(from.device.id) ?? from, o); // javob aynan so'ragan telefonga
   lastUsed = from.device.id;
   if (!core) return send({ type: "reply", rid, ok: false, text: "ARES hali tayyor emas" });
   if (isStop(text)) return send({ type: "reply", rid, ok: true, text: stopEverything(core, "telefon").text.replace(/\n.*$/s, ""), voice: false });
-  const fast = quick(text);
+  const fast = failed ? null : quick(text);
   if (fast) {
     const t0 = Date.now();
     void emitEvent("notify", "core", "core", `📱 Telefondan: ${text.slice(0, 80)}`);
@@ -406,10 +410,13 @@ async function ask(from: Conn, rid: string, text: string, voice = false, locked 
     timeoutMs: 10 * 60_000,
     owner: true,
     extraSystem: channel(locked, wake),
+    hard: Boolean(failed),
+    onStep: (t) => void (STEP[t] && send({ type: "status", rid, text: STEP[t] })),
     context: async () => {
       const from = talkSeen;
       talkSeen = Date.now();
-      return { text: await talkSince(OWNER, from), tainted: false };
+      const talk = await talkSince(OWNER, from);
+      return { text: failed ? `${talk}\n\n[TELEFON] Bu buyruqni telefonning o'zi bajarolmadi: «${failed}». Boshqa yo'l top va bajar.`.trim() : talk, tainted: false };
     },
     getSession: async () => phoneSession,
     saveSession: async (id) => void (phoneSession = id),
@@ -697,8 +704,9 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
           if (!text) return sendTo(me, { type: "reply", rid: m.rid, ok: false, again: true, text: "Eshitmadim, qaytaring.", say_local: "Eshitmadim, qaytaring" });
           text = hidePin(text);
           // oddiy buyruqni telefonning o'zi bajaradi; bajarib natijasini «done» bilan aytadi
-          if ((me.info as any).local && typeof m.text !== "string" && (await tryLocal(me, m.rid, text))) return void timingOf.delete(m.rid);
-          await ask(me, m.rid, text.slice(0, 4000), m.speak === true, m.locked === true, Boolean(m.wake));
+          const failed = typeof m.failed === "string" ? hidePin(m.failed).slice(0, 200) : "";
+          if (!failed && (me.info as any).local && typeof m.text !== "string" && (await tryLocal(me, m.rid, text))) return void timingOf.delete(m.rid);
+          await ask(me, m.rid, text.slice(0, 4000), m.speak === true, m.locked === true, Boolean(m.wake), failed);
         } catch (e: any) {
           sendTo(me, { type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
         }

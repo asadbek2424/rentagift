@@ -70,7 +70,7 @@ object Recorder {
 
     private fun join(l: List<ShortArray>): ShortArray { val a = ShortArray(l.size * F); l.forEachIndexed { i, x -> System.arraycopy(x, 0, a, i * F, F) }; return a }
 
-    private fun wav(l: List<ShortArray>): ByteArray {
+    fun wav(l: List<ShortArray>): ByteArray {
         var peak = 1
         for (a in l) for (v in a) peak = maxOf(peak, abs(v.toInt()))
         val gain = (29000f / peak).coerceIn(1f, 8f)

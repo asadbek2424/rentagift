@@ -502,7 +502,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         MainActivity.refresh()
         val f = pool.submit {
             val r = try { Ijro.run(this, x) } catch (_: InterruptedException) { return@submit }
-            main.post { if (rid == curRid) finishLocal(r, text, x.act) }
+            main.post { if (rid == curRid) { if (r.fix && connected && text.isNotBlank()) askAi(text, r.text) else finishLocal(r, text, x.act) } }
         }
         synchronized(running) { running.removeAll { it.isDone }; running.add(f) }
     }
@@ -513,6 +513,24 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         lastAskVoice = true
         curRid = ""
         runLocal(x, "")
+    }
+
+    /** Telefonning o'zi bajarolmadi: AI boshqa yo'l topib bajaradi */
+    private fun askAi(text: String, why: String) {
+        val rid = UUID.randomUUID().toString().take(8)
+        curRid = rid
+        busy = true
+        lastAsk = text
+        Journal.add(this, "AI'ga o'tdi: $why")
+        Overlay.status(this, "Boshqa yo'l bilan qilyapman…")
+        if (!send(JSONObject().put("type", "ask").put("rid", rid).put("text", text).put("failed", why).put("locked", ListenActivity.locked(this)).put("speak", lastAskVoice || Prefs.speak(this)))) finishLocal(Ijro.Res(why, ok = false, say = true), text, "")
+    }
+
+    /** 60 soniya ichida «Ares»siz aytilgan, telefon tushunmagan buyruq: AI'ga (faqat egasining ovozi) */
+    fun freeAsk(pcm: ShortArray) {
+        if (busy || listening || !connected) return
+        lastAskVoice = true
+        askAudio(Heard(Recorder.wav(listOf(pcm)), true, UUID.randomUUID().toString().take(8), false), "suhbat")
     }
 
     private val MUTE_ACTS = setOf("call", "answer", "hangup", "reject", "speaker", "mic", "lock", "power", "type", "shot", "mute", "stop", "play")
