@@ -217,6 +217,10 @@ object Ijro {
             val name = try { Odam.find(c, who)?.name } catch (_: Odam.Ask) { null }
             l = l.filter { it.from == name || Messaging.norm(it.from).contains(Messaging.norm(who)) }
         }
+        if (l.isEmpty() && who.isNotEmpty() && Tg.ready()) {
+            val p = Odam.find(c, who)
+            if (p != null) return Res("${p.name} bilan oxirgi xabarlar:\n" + Tg.last(c, p).reversed().joinToString("\n") { (me, t) -> (if (me) "Siz: " else "${p.name}: ") + t.take(300) }, say = true)
+        }
         if (l.isEmpty()) return Res(if (who.isEmpty()) "Yangi xabar yo'q" else "Undan yangi xabar yo'q", say = true)
         Xat.last = l.first().sbn.key
         return Res(l.take(5).joinToString("\n") { "${it.from}: ${it.text.take(400)}" } + if (l.size > 5) "\nYana ${l.size - 5} ta" else "", say = true)

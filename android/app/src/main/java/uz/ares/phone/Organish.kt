@@ -43,6 +43,7 @@ object Organish {
                 for ((k, _) in KIN) if (!kim.has(k)) people.filter { Buyruq.kinName(it.name) == k }.let { l -> if (l.distinctBy { it.phones.toSet() }.size == 1) kim.put(k, l[0].name) }
                 val chats = Baza.obj(b, "suhbat")
                 for ((a, at) in sms) { val n = Odam.byPhone(c, a) ?: a; val o = chats.optJSONObject("$n|SMS"); if (o == null || o.optLong("at") < at) chats.put("$n|SMS", JSONObject().put("nom", n).put("ilova", "SMS").put("tur", if (a.any { it.isLetter() }) "xizmat" else "odam").put("at", at)) }
+                for (t in Tg.list()) chats.put(t.optString("nom") + "|Telegram", t)
                 b.put("ilovalar", JSONArray().apply { apps.forEach { (p, l) -> put(JSONObject().put("n", l).put("p", p).put("qila", CAN.firstOrNull { Regex(it.first).containsMatchIn(p) }?.second ?: "ochish, ekranini boshqarish")) } })
                 b.put("organildi", System.currentTimeMillis())
             }
