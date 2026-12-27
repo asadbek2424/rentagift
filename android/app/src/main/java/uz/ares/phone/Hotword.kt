@@ -30,6 +30,8 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
     @Volatile private var beat = 0L
     /** Yaqinda deyarli yongan urinish: egasi qayta chaqirsa, biroz yumshoqroq tekshiriladi */
     private var nearAt = 0L
+    /** Shuncha jimlikdan keyin mikrofon qayta ochiladi (1 daqiqa); telefon jimlikni o'zi nol qilsa, tez-tez uzilmaslik uchun o'sib boradi */
+    private var zeroMax = 750
 
     fun stuck(): Boolean = !paused && (!running || SystemClock.elapsedRealtime() - beat > 20_000)
 
@@ -116,7 +118,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 if (sum == 0L) {
                     if (++zeros % 25 == 0) {
                         if (mic.silenced) WakeService.deaf(true)
-                        else if (zeros >= 750) { Journal.once(ctx, "mikrofondan 1 daqiqa jimlik, qayta ochildi"); throw IllegalStateException("mikrofon jim") }
+                        else if (zeros >= zeroMax) { zeroMax *= 6; Journal.once(ctx, "mikrofondan 1 daqiqa jimlik, qayta ochildi"); throw IllegalStateException("mikrofon jim") }
                     }
                 } else { if (zeros >= 25) WakeService.deaf(false); zeros = 0 }
                 val loud = level > maxOf(40.0, noise * 1.4)
