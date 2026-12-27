@@ -338,14 +338,14 @@ object Personal {
             for (x in pos) {
                 var s = w[64]
                 for (k in 0 until 64) s += w[k] * x[k]
-                val e = (1 / (1 + exp(-s)) - 1) * 0.5 / pos.size
+                val e = (1 / (1 + exp(-s)) - 1) * 1.0 / pos.size
                 for (k in 0 until 64) g[k] += e * x[k]
                 g[64] += e
             }
             for (x in yot) {
                 var s = w[64]
                 for (k in 0 until 64) s += w[k] * x[k]
-                val e = 1 / (1 + exp(-s)) * 0.5 / yot.size
+                val e = 1 / (1 + exp(-s)) * 0.4 / yot.size
                 for (k in 0 until 64) g[k] += e * x[k]
                 g[64] += e
             }
@@ -360,6 +360,12 @@ object Personal {
             }
             for (k in 0..64) w[k] -= 0.05 * g[k]
         }
+        // egasining ko'p namunasi chegaradan past qolgan bo'lsa, biroz ko'tariladi — lekin o'zining o'xshash so'zlari yonmaydigan darajada
+        fun sc(x: FloatArray): Double { var s = w[64]; for (k in 0 until 64) s += w[k] * x[k]; return s }
+        val th = (Hotword.PHRASE[p]?.get(2) ?: 0.5f).toDouble().let { kotlin.math.ln(it / (1 - it)) }
+        val lift = (th + 0.4 - pos.map { sc(it) }.sorted()[pos.size * 35 / 100]).coerceIn(0.0, 1.2)
+        val room = if (yot.isEmpty()) 1.2 else (th - 0.3 - yot.map { sc(it) }.sorted()[yot.size * 9 / 10]).coerceAtLeast(0.0)
+        w[64] += minOf(lift, room)
         val b = java.nio.ByteBuffer.allocate(65 * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
         for (v in w) b.putFloat(v.toFloat())
         file(c, p).writeBytes(b.array())
