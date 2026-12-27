@@ -27,10 +27,16 @@ jobs:
           for f in wespeaker_en_voxceleb_CAM++ wespeaker_en_voxceleb_resnet34_LM 3dspeaker_speech_campplus_sv_en_voxceleb_16k nemo_en_titanet_small; do curl -sSfLo "sv/$f.onnx" "$G/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$f.onnx" || { echo "YOQ $f"; unlink "sv/$f.onnx" || true; }; done
           for s in train test; do curl -sSfLo $s.tar.gz $H/datasets/google/fleurs/resolve/main/data/uz_uz/audio/$s.tar.gz || echo "YOQ fleurs $s"; done
           ls -la voices sv *.onnx *.gz | awk '{print $5,$9}'
+      - if: inputs.nima == 'tanish'
+        run: |
+          pip install -q vosk
+          curl -sSfLo v.zip https://alphacephei.com/vosk/models/vosk-model-small-uz-0.22.zip && unzip -q v.zip && du -sh vosk-model-small-uz-0.22/* v.zip
+          curl -sSfLo test.tsv https://huggingface.co/datasets/google/fleurs/resolve/main/data/uz_uz/test.tsv
+          python -u android/test/wake/tanish.py
       - uses: actions/cache@v4
-        if: inputs.nima != 'hammasi'
+        if: inputs.nima == 'ares'
         with: { path: d1, key: yolgiz-ovoz-1 }
-      - if: inputs.nima != 'hammasi'
+      - if: inputs.nima == 'ares'
         run: python -u android/test/wake/yolgiz.py
       - uses: actions/cache@v4
         if: inputs.nima == 'hammasi'
@@ -47,6 +53,7 @@ jobs:
       - if: inputs.nima == 'hammasi'
         run: python -u android/test/wake/orgat.py
       - name: Modellarni branch'ga qo'yish
+        if: inputs.nima != 'tanish'
         run: |
           mkdir -p android/app/src/main/assets/wake
           cp out/* melspectrogram.onnx embedding_model.onnx android/app/src/main/assets/wake/
