@@ -242,7 +242,15 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
         @Volatile private var on = true
         @Volatile private var used = false
         fun start() = kotlin.concurrent.thread(name = "ares-quloq") { try { run() } catch (_: InterruptedException) {} catch (e: Throwable) { Log.w(AresService.TAG, "quloq: ${e.message}") } }.let {}
-        fun offer(b: ShortArray, loud: Boolean, ish: Buyruq.Ish) { if (loud || used) { used = true; if (!q.offer(Triple(b, loud, ish))) q.clear() } }
+        /** Tovush boshlanishidan oldingi bo'laklar: so'zning boshi kesilmasin */
+        private val pre = ArrayDeque<ShortArray>()
+        fun offer(b: ShortArray, loud: Boolean, ish: Buyruq.Ish) {
+            if (loud || used) {
+                if (!used) { pre.forEach { q.offer(Triple(it, true, ish)) }; pre.clear() }
+                used = true
+                if (!q.offer(Triple(b, loud, ish))) q.clear()
+            } else { pre.addLast(b); if (pre.size > 3) pre.removeFirst() }
+        }
         fun idle() { if (used) { used = false; q.clear() } }
         fun stop() { on = false; q.clear(); q.offer(Triple(ShortArray(0), false, Buyruq.Ish.YOQ)) }
 
