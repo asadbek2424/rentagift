@@ -356,7 +356,8 @@ object Personal {
     fun knows(c: Context, p: String, z: List<FloatArray>): Boolean {
         val w = try { floats(file(c, p).readBytes()) } catch (_: Exception) { asset(c, "${p}_w.bin") }
         val th = Hotword.PHRASE[p]?.get(2) ?: 0.5f
-        return z.any { x -> var s = w[64]; for (k in 0 until 64) s += w[k] * x[k]; 1f / (1f + exp(-s)) > th }
+        // tinglashda ham umumiy va moslangan modelning kuchlisi olinadi
+        return listOf(w, asset(c, "${p}_w.bin")).any { v -> z.any { x -> var s = v[64]; for (k in 0 until 64) s += v[k] * x[k]; 1f / (1f + exp(-s)) > th } }
     }
 
     /** pos — uning «Ares»lari, yot — uning o'zi aytgan o'xshash so'zlar («Adres», «Salom Aziz»): bularga yonmasin */

@@ -95,7 +95,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             // boshida jimlik bilan to'ldiramiz: model 2 s kutmasdan darhol eshitadi
             fun hush() { ring.clear(); val r = java.util.Random(); repeat(34) { ring.addLast(ShortArray(S) { (r.nextGaussian() * 9).toInt().toShort() }) } }
             hush()
-            var noise = 40.0
+            var noise = 1000.0
             var hang = 0
             var peak = 0f
             var name = ""
@@ -137,6 +137,8 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                         else if (zeros >= zeroMax) { zeroMax *= 6; Journal.once(ctx, "mikrofondan 1 daqiqa jimlik, qayta ochildi"); throw IllegalStateException("mikrofon jim") }
                     }
                 } else { if (zeros >= 25) WakeService.deaf(false); zeros = 0 }
+                // yoqilgan zahoti xona shovqini birinchi yarim soniyadan olinadi: past ovoz shu paytda ham o'tib ketmaydi
+                if (frames <= 6 && sum > 0) noise = minOf(noise, level)
                 val loud = level > maxOf(6.0, noise * 1.3)
                 noise = if (loud) noise * 0.997 + level * 0.003 else noise * 0.95 + level * 0.05
                 val was = hang > 0
