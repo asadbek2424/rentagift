@@ -64,6 +64,9 @@ object Buyruq {
 
     private fun firstNum(l: List<String>): Int? { for (i in l.indices) numAt(l, i)?.let { return it.first }; return null }
 
+    /** Ketma-ket sonlar (PIN bo'lishi mumkin): jurnalga yozilmaydi */
+    fun manyNumbers(t: String) = flat(t).split(Regex("\\s+")).count { it.isNotEmpty() && num1(it) != null } >= 2
+
     private val ORD = listOf("birinchi", "ikkinchi", "uchinchi", "tortinchi", "beshinchi", "oltinchi", "yettinchi", "sakkizinchi", "toqqizinchi", "oninchi")
 
     /** «ertaga 7 da», «soat yetti yarimda», «7:30 da», «kechqurun sakkizda» → soat, daqiqa, ertaga */
