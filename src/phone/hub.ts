@@ -251,7 +251,7 @@ const channel = (locked: boolean, wake: boolean) =>
       "Ish bitgach natijani BIR gapda ayt va to'xta: «yana nima qilay», «xohlaysizmi», «kerakmi» kabi savol va taklif QO'SHMA. Savolni faqat usiz ishni bajarib bo'lmasa ber. " +
       "MUHIM — BU BUYRUQ TELEFONDAN KELDI: «yoz», «xabar yubor», «och», «qo'ng'iroq», «ko'r», «tekshir» kabi barcha amallarni TELEFONDA, " +
       "mcp__phone__* tool'lari bilan bajar. KIMGADIR XABAR (Telegram/WhatsApp/SMS) — FAQAT mcp__phone__phone_message {to: kontakt nomi, text, app}: " +
-      "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call. " +
+      "u kontaktni telefonda o'zi topadi, username SO'RAMA. Qo'ng'iroq — mcp__phone__phone_call (darhol teradi). " +
       "Musiqa qo'yish — phone_play, boshqarish — phone_media, ovoz — phone_volume, budilnik — phone_alarm, taymer — phone_timer, chiroq — phone_flashlight, yorqinlik — phone_brightness, " +
       "Wi-Fi, Bluetooth, samolyot rejimi kabilar — phone_toggle, qulflash — phone_lock, o'chirish yoki qayta yoqish — phone_power, boshqa har qanday sozlama — phone_settings bilan oynasini ochib, phone_screen/phone_tap bilan O'ZING topib o'zgartir, fayl qidirish — phone_files {query}, vaqtli eslatma — mcp__reminders__reminder_add. Boshqa ishlar — phone_open_app/phone_screen/phone_tap/phone_type. Kompyuter tool'larini (mcp__pc__*, jumladan mcp__pc__telegram_send) ISHLATMA — " +
       "faqat egasi aniq «kompyuterda / noutbukda» desa ishlat. Telefon ulanmagan bo'lsa — buni ayt, kompyuterga o'tib ketma. " +
@@ -345,6 +345,18 @@ async function runQuick(q: Quick, dev: number): Promise<{ text: string; silent?:
       await cmd("unlock", {}, 90_000);
       return { text: "Ochildi.", silent: true };
   }
+}
+
+/** Telefon bu gapni o'zi bajara oladimi: 1,5 s ichida javob bermasa, odatdagidek Claude'ga boradi */
+const tried = new Map<string, (take: boolean) => void>();
+function tryLocal(to: Conn, rid: string, text: string): Promise<boolean> {
+  const k = `${to.device.id}:${rid}`;
+  return new Promise((ok) => {
+    const end = (v: boolean) => (clearTimeout(t), tried.delete(k), ok(v));
+    const t = setTimeout(() => end(false), 1500);
+    tried.set(k, end);
+    sendTo(to, { type: "try", rid, text });
+  });
 }
 
 /** Oxirgi yonishlar: nega yongani ko'rinib tursin (/uygotish) */
@@ -682,8 +694,10 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
             heardAs(me.device.id, text);
             sendTo(me, { type: "heard", rid: m.rid, text });
           }
-          if (!text) return sendTo(me, { type: "reply", rid: m.rid, ok: false, text: "Gapingizni eshitmadim. Qaytadan ayting." });
+          if (!text) return sendTo(me, { type: "reply", rid: m.rid, ok: false, again: true, text: "Eshitmadim, qaytaring.", say_local: "Eshitmadim, qaytaring" });
           text = hidePin(text);
+          // oddiy buyruqni telefonning o'zi bajaradi; bajarib natijasini «done» bilan aytadi
+          if ((me.info as any).local && typeof m.text !== "string" && (await tryLocal(me, m.rid, text))) return void timingOf.delete(m.rid);
           await ask(me, m.rid, text.slice(0, 4000), m.speak === true, m.locked === true, Boolean(m.wake));
         } catch (e: any) {
           sendTo(me, { type: "reply", rid: m.rid, ok: false, text: `Xato: ${String(e?.message ?? e).slice(0, 200)}` });
@@ -706,12 +720,27 @@ export function startPhone(c: Core, bot: Bot, ownerId: number, onPaired?: (id: n
         for (const id of ids) jobs.get(id)?.cancel();
         return sendTo(me, { type: "status", rid: m.rid ?? "", text: ids.length ? "To'xtatildi" : "Hozir bajarilayotgan ish yo'q" });
       }
+      if (m?.type === "tried" && typeof m.rid === "string") return void tried.get(`${me.device.id}:${m.rid}`)?.(m.take === true);
+      if (m?.type === "done" && typeof m.a === "string") {
+        lastUsed = me.device.id;
+        const q = hidePin(String(m.q ?? "")).slice(0, 400), a = m.a.slice(0, 400);
+        ownerWords("phone", q);
+        void emitEvent("notify", "core", "core", `📱 Telefonda: ${q.slice(0, 80)}`);
+        await remember(OWNER, "egasi", `(telefonda) ${q}`).catch(() => {});
+        await remember(OWNER, "ares", a).catch(() => {});
+        return void audit("phone", "Telefonning o'zi bajardi", { decision: m.ok === false ? "bo'lmadi" : "bajarildi", detail: a.slice(0, 120) });
+      }
       if (m?.type === "wake_state" && m.wake) return void (me.info = { ...me.info, wake_set: m.wake });
       if (m?.type === "approve_answer" && typeof m.id === "string") {
         if (fingers.get(m.id) !== me.device.id) return; // faqat shu telefonga yuborilgan so'rov
         audit("permission", "Telefonda barmoq izi", { decision: m.ok === true ? "tasdiqlandi" : "rad etildi", target: me.device.name });
         answerPending(m.id, m.ok === true);
         return;
+      }
+      // egasi ilovada «Telegram'ni ulash»ni bosdi: ilova raqami (hisob kaliti yoki sessiya emas) faqat tasdiqlangan telefonga beriladi
+      if (m?.type === "tg_api") {
+        audit("phone", "Telegram ilova raqami telefonga berildi", { target: me.device.name });
+        return void sendTo(me, { type: "tg_api", id: Number(process.env.TG_API_ID) || 0, hash: process.env.TG_API_HASH ?? "" });
       }
       if (m?.type === "test_report" && typeof m.text === "string") return void bot.api.sendMessage(ownerId, m.text.slice(0, 3900)).catch(() => {});
       if (m?.type === "notif" && Array.isArray(m.items)) {

@@ -17,7 +17,7 @@ object Recorder {
      * head — uyg'onish iborasidan keyin to'xtamay davom etgan gapning boshi (bo'lsa, gap boshlangan hisoblanadi).
      * strict — gap aniqlanmasa hech narsa qaytarmaydi.
      */
-    fun record(c: Context, mic: Mic, head: ShortArray? = null, waitMs: Int = 5000, maxMs: Int = 25_000, wake: ShortArray? = null): Heard? {
+    fun record(c: Context, mic: Mic, head: ShortArray? = null, waitMs: Int = 5000, maxMs: Int = 25_000, wake: ShortArray? = null, pre: ShortArray? = null, stop: () -> Boolean = { false }): Heard? {
         val take = Take(c, wake)
         var asked = false
         val gate = SpeechGate(c)
@@ -32,8 +32,12 @@ object Recorder {
             spoke = 400
             first = 0
         }
+        // signaldan oldingi ovoz ham saqlanadi: gapning boshi kesilmasin
+        if (pre != null) { var i = 0; while (i + F <= pre.size) { gate.prob(pre, i); out += pre.copyOfRange(i, i + F); i += F } }
         val b = ShortArray(F)
         while (total < maxMs) {
+            if (stop()) return null
+            if (asked && take.hit != null) break
             if (Thread.currentThread().isInterrupted || !mic.read(b)) break
             total += 32
             var s = 0L
@@ -53,8 +57,8 @@ object Recorder {
                 val part = out.subList(maxOf(0, first - 12), out.size).toList()
                 take.pause(join(part)) { wav(part) }
             }
-            // qisqa gapdan keyin biroz ko'proq kutamiz: odam davomini o'ylayotgan bo'lishi mumkin
-            if (spoke >= 160 && silent >= if (spoke < 700) 720 else 560) break
+            // gap tugadi: 1,2 s jimlik (telefon buyruqni oldinroq tushungan bo'lsa, kutilmaydi)
+            if (spoke >= 160 && silent >= 1200) break
             if (spoke < 160 && total > waitMs) break
         }
         Fx.level = 0f

@@ -14,3 +14,6 @@ android/test/tmp/
 android/test/node_modules/
 android/app/src/debug/
 android/test/wake/__pycache__/
+
+android/app/src/main/jniLibs/
+android/app/src/main/java/org/

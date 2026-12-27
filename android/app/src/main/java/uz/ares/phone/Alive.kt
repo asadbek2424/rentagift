@@ -90,6 +90,9 @@ class PulseReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         Alive.pulse(c)
         Alive.check(c, "tinglagich o'chib qolgan")
+        // har kecha telefondagi yangiliklarni o'rganish
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        if (h in 2..5 && Organish.done(c) && Organish.due(c)) { val r = goAsync(); kotlin.concurrent.thread { try { Organish.run(c.applicationContext) } catch (_: Exception) {} finally { r.finish() } } }
     }
 }
 

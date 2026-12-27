@@ -125,6 +125,26 @@ object Messaging {
         }
     }
 
+    fun hasTelegram(c: Context) = installed(c, TG) != null
+
+    /** Faylni Telegram'ning «ulashish» oynasi orqali yuborish */
+    fun sendFile(c: Context, name: String, path: String) {
+        val acc = AresAccessibility.need()
+        val p = installed(c, TG) ?: throw IllegalStateException("Telegram o'rnatilmagan")
+        val uri = c.contentResolver.query(android.provider.MediaStore.Files.getContentUri("external"), arrayOf("_id"), "_data=?", arrayOf(path), null)?.use { if (it.moveToFirst()) android.content.ContentUris.withAppendedId(android.provider.MediaStore.Files.getContentUri("external"), it.getLong(0)) else null } ?: throw IllegalStateException("Faylni ulashib bo'lmadi")
+        val ext = path.substringAfterLast('.', "").lowercase()
+        acc.launch(Intent(Intent.ACTION_SEND).setType(android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).setPackage(p))
+        SystemClock.sleep(1800)
+        if (!acc.press(Regex("^(search|поиск|qidir).*", RegexOption.IGNORE_CASE))) throw IllegalStateException("Telegram'da odamni qidirib bo'lmadi, o'zingiz tanlang")
+        val f = waitInput(acc, p, 3000) ?: throw IllegalStateException("Qidiruv maydoni ochilmadi")
+        f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, name) })
+        SystemClock.sleep(1500)
+        if (!acc.press(Regex("^" + Regex.escape(name), RegexOption.IGNORE_CASE))) throw IllegalStateException("Telegram'da $name topilmadi")
+        SystemClock.sleep(1000)
+        findSend(acc, p)?.let { it.performAction(AccessibilityNodeInfo.ACTION_CLICK) || acc.gestureTap(it, false) } ?: throw IllegalStateException("Yuborish tugmasi topilmadi, o'zingiz bosing")
+        SystemClock.sleep(800)
+    }
+
     fun send(c: Context, a: JSONObject): JSONObject {
         val app = a.optString("app", "telegram").lowercase()
         val text = a.getString("text").trim()
@@ -254,7 +274,7 @@ object Messaging {
         for (i in 0 until n.childCount) n.getChild(i)?.let { collect(it, out) }
     }
 
-    // ------------------------------------------------------------ qo'ng'iroq — faqat raqam terish oynasi
+    // ------------------------------------------------------------ qo'ng'iroq (egasi buyurgan)
     fun dial(c: Context, a: JSONObject): JSONObject {
         val explicit = a.optString("phone").filter { it.isDigit() }
         val (who, number) = if (explicit.length >= 7) a.optString("to") to phone(explicit) else {
@@ -263,9 +283,7 @@ object Messaging {
             val p = pick(list) ?: return JSONObject().put("ok", false).put("need_choice", contactsJson(list))
             p.name to p.phones[0]
         }
-        val i = Intent(Intent.ACTION_DIAL, Uri.parse("tel:+$number"))
-        val acc = AresAccessibility.instance
-        if (acc != null) acc.launch(i) else c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return JSONObject().put("ok", true).put("to", who).put("note", "Raqam terish oynasi ochildi — qo'ng'iroqni egasi o'zi bosadi")
+        Calls.dial(c, number)
+        return JSONObject().put("ok", true).put("to", who).put("note", "Qo'ng'iroq boshlandi")
     }
 }

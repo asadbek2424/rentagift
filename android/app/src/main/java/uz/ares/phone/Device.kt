@@ -53,7 +53,60 @@ object Device {
 
     private fun titleOf(m: android.media.session.MediaController?) = m?.metadata?.let { it.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) + "|" + it.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST) }
 
+    fun playing(c: Context) = controllers(c)?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+
+    /** Hozirgi qo'shiq: nomi va ijrochisi */
+    fun song(c: Context): Pair<String, String?>? = target(c)?.metadata?.let { m -> m.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)?.let { it to m.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST) } }
+
+    @Volatile private var loopOn = false
+
+    /** Boshidan, surish, yoqtirish, takrorlash: ekran yoqilmaydi */
+    fun extra(c: Context, what: String, by: Int) {
+        if (what == "unloop") { loopOn = false }
+        val m = target(c) ?: if (what == "unloop") return else throw IllegalStateException("Hozir musiqa chalinmayapti")
+        val t = m.transportControls
+        val st = m.playbackState
+        fun pos() = m.playbackState?.let { it.position + if (it.state == PlaybackState.STATE_PLAYING) ((SystemClock.elapsedRealtime() - it.lastPositionUpdateTime) * it.playbackSpeed).toLong() else 0L } ?: 0L
+        fun custom(re: Regex) = st?.customActions?.firstOrNull { re.containsMatchIn("${it.action} ${it.name}") }
+        val canSeek = (st?.actions ?: 0) and PlaybackState.ACTION_SEEK_TO != 0L
+        when (what) {
+            "restart" -> { if (canSeek) t.seekTo(0) else t.skipToPrevious(); if (m.packageName != Sound.held) t.play() }
+            "seek" -> { if (!canSeek) throw IllegalStateException("Bu ilova surishga ruxsat bermaydi"); t.seekTo(maxOf(0, pos() + by * 1000L)) }
+            "like" -> {
+                val a = custom(Regex("(like|favo|heart|thumb.?up|нрав|yoqt)", RegexOption.IGNORE_CASE))?.takeIf { !Regex("dislike|unlike", RegexOption.IGNORE_CASE).containsMatchIn(it.action) }
+                if (a != null) t.sendCustomAction(a, null)
+                else if ((st?.actions ?: 0) and PlaybackState.ACTION_SET_RATING != 0L) t.setRating(if (m.ratingType == android.media.Rating.RATING_THUMB_UP_DOWN) android.media.Rating.newThumbRating(true) else android.media.Rating.newHeartRating(true))
+                else throw IllegalStateException("${appName(c, m.packageName)} tashqaridan yoqtirishga ruxsat bermaydi")
+            }
+            "loop" -> {
+                // ilovalarda umumiy «takrorlash» yo'q: qo'shiq oxirida boshiga qaytaramiz
+                if (!canSeek) throw IllegalStateException("Bu ilova takrorlashga ruxsat bermaydi")
+                loopOn = true
+                val name = titleOf(m)
+                kotlin.concurrent.thread(name = "ares-takror") {
+                    var gone = 0
+                    while (loopOn && gone < 240) {
+                        SystemClock.sleep(500)
+                        val x = controllers(c)?.firstOrNull { it.packageName == m.packageName }
+                        val len = x?.metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION) ?: 0
+                        if (x == null || x.playbackState?.state != PlaybackState.STATE_PLAYING) { gone++; continue }
+                        gone = 0
+                        if (titleOf(x) != name) { if (SystemClock.elapsedRealtime() - stepAt < 8_000) break; x.transportControls.skipToPrevious(); SystemClock.sleep(1500); continue }
+                        val p = x.playbackState!!.let { it.position + (SystemClock.elapsedRealtime() - it.lastPositionUpdateTime) }
+                        if (len > 5_000 && p > len - 1_300) { x.transportControls.seekTo(0); SystemClock.sleep(1200) }
+                    }
+                    loopOn = false
+                }
+            }
+        }
+    }
+    @Volatile private var stepAt = 0L
+
+    fun brightNow(c: Context) = try { Settings.System.getInt(c.contentResolver, Settings.System.SCREEN_BRIGHTNESS) * 100 / 255 } catch (_: Exception) { 50 }
+
     fun media(c: Context, action: String): JSONObject {
+        if (action == "next" || action == "prev") stepAt = SystemClock.elapsedRealtime()
+        if (action != "status") Sound.mark()
         val m = if (action == "status") null else target(c)
         if (m != null) {
             val t = m.transportControls

@@ -140,6 +140,8 @@ class MainActivity : Activity() {
         // ilova ochiq — Android mikrofon xizmatini boshlashga ruxsat beradigan payt
         AresService.open(this)
         WakeService.sync(this, true)
+        Stt.prepare(applicationContext)
+        Quloqchin.listen()
         render()
         main.removeCallbacks(ticker)
         main.postDelayed(ticker, 5000)
@@ -615,6 +617,9 @@ class MainActivity : Activity() {
         col.addView(chips)
         if (Prefs.paired(this)) {
             wakeCard()
+            earCard()
+            knowCard()
+            tgCard()
             powersCard()
             backgroundCard()
         }
@@ -663,7 +668,8 @@ class MainActivity : Activity() {
         switchRow(c, R.drawable.ic_sparkle, "Ekran chetida nur", null, Prefs.glow(this)) { v -> Prefs.setGlow(this, v) }
         switchRow(c, R.drawable.ic_video, "Musiqani vaqtincha to'xtatish", "Gaplashib bo'lgach, o'zi davom etadi", Prefs.holdMusic(this)) { v -> Prefs.setHoldMusic(this, v) }
         switchRow(c, R.drawable.ic_mic, "Signal o'rniga «Aha»", null, Prefs.aha(this)) { v -> Prefs.setAha(this, v) }
-        switchRow(c, R.drawable.ic_refresh, "Suhbat rejimi", "Javobdan keyin o'zi yana tinglaydi. O'chiq bo'lsa, ish tugagach jim turadi", Prefs.follow(this)) { v -> Prefs.setFollow(this, v) }
+        switchRow(c, R.drawable.ic_refresh, "«Ares»siz tinglash", "Chaqirgandan keyin 60 soniya, shuningdek musiqa, qo'ng'iroq, budilnik va yo'l paytida qisqa buyruqlar. Faqat sizning ovozingiz", Prefs.free(this)) { v -> Prefs.setFree(this, v) }
+        row(c, "Internetsiz tanish", if (Stt.ready()) "Tayyor" else Stt.note.ifEmpty { "Tayyorlanmoqda" }, Stt.ready(), if (Stt.ready() || Stt.note.startsWith("Yuklanmoqda")) null else "Yuklash") { Stt.prepare(this); render() }
         val fx = listOfNotNull(if (NoiseSuppressor.isAvailable()) "shovqin pasaytirish" else null, if (AcousticEchoCanceler.isAvailable()) "aks-sado o'chirish" else null)
         switchRow(c, R.drawable.ic_ear, "Shovqindan tozalash", if (fx.isEmpty()) "Bu telefonda yo'q" else fx.joinToString(", "), Prefs.echoGuard(this)) { v ->
             Prefs.setEchoGuard(this, v)
@@ -673,6 +679,11 @@ class MainActivity : Activity() {
         val w = Prefs.stat(this, "wake")
         text(c, "Yondi: $w. Buyruqsiz: ${Prefs.stat(this, "false")}." + " Begona ovoz rad etildi: ${Prefs.stat(this, "begona")}.", 13f, DIM)
         button(c, "Sinov: necha marta to'g'ri yonadi") { go2(TestActivity::class.java) }
+        button(c, "Buyruqlar jadvali: nechtasi to'g'ri") {
+            AlertDialog.Builder(this).setTitle("Buyruqlar jadvali").setMessage(Jadval.text(this).ifEmpty { "Hali buyruq berilmagan" })
+                .setPositiveButton("Botga yuborish") { _, _ -> toastLike(if (AresService.instance?.report("📊 Buyruqlar jadvali (bajarildi/jami, o'rtacha soniya, oxirgi xato)\n" + Jadval.text(this).take(3600)) == true) "Yuborildi" else "Server bilan aloqa yo'q") }
+                .setNeutralButton("Tozalash") { _, _ -> Jadval.clear(this) }.setNegativeButton("Yopish", null).show()
+        }
         button(c, "Jurnal: nega yondi yoki yonmadi") {
             val l = Journal.last(this, 80)
             AlertDialog.Builder(this).setTitle("Jurnal").setMessage(l.reversed().joinToString("\n\n").ifEmpty { "Hali yozuv yo'q" })
@@ -686,6 +697,71 @@ class MainActivity : Activity() {
                     .setPositiveButton("O'chirish") { _, _ -> Owner.clear(this); WakeService.sync(this); render() }.setNegativeButton("Yo'q", null).show()
             }
         }
+    }
+
+    /** Quloqchin bilan chaqirish usuli */
+    private fun earCard() {
+        val c = card()
+        text(c, "Quloqchin (AirPods)", 16f, GOLD, true)
+        val now = Prefs.ear(this)
+        val l = listOf(
+            Triple("a", "Telefon mikrofoni", "«Ares»ni telefon eshitadi, buyruqni quloqchin mikrofonidan oladi. Telefon cho'ntakda bo'lsa, yomonroq eshitishi mumkin"),
+            Triple("b", "Quloqchinni bosish", "Oyoqchasini bir marta bosasiz: musiqa to'xtaydi va 5 soniya tinglaydi. Telefon mikrofoni ham ishlaydi"),
+            Triple("c", "Quloqchin doim ochiq", "Eng yaxshi eshitadi. Lekin musiqa sifati pasayadi va batareya tez tugaydi"),
+        )
+        for ((k, n, d) in l) switchRow(c, R.drawable.ic_ear, n, d, now == k) { v ->
+            fun set() { Prefs.setEar(this, if (v) k else "a"); WakeService.instance?.reloadAudio(); render() }
+            if (v && k == "c") AlertDialog.Builder(this).setTitle("Yoqilsinmi?").setMessage("Musiqa sifati pasayadi, telefon va quloqchin batareyasi tez tugaydi.").setPositiveButton("Yoqish") { _, _ -> set() }.setNegativeButton("Yo'q") { _, _ -> render() }.show() else set()
+        }
+        text(c, if (Sound.bt(this)) "Hozir quloqchin ulangan" else "Hozir quloqchin ulanmagan", 12f, DIM)
+    }
+
+    /** Telefonni o'rganish natijasi: kim kimligi. Bosib tuzatiladi */
+    private fun knowCard() {
+        val c = card()
+        text(c, "Telefonimni bilish", 16f, GOLD, true)
+        text(c, "Kontaktlar, suhbat nomlari va ilovalar. Shifrlangan holda shu telefonda turadi, serverga yuborilmaydi.", 13f, DIM)
+        for ((k, v) in Organish.map(this).take(20)) row(c, k, v, true, "Tuzatish") { fixWho(k) }
+        button(c, if (Organish.running) "O'rganilyapti…" else if (Organish.done(this)) "Qayta o'rganish" else "Telefonimni o'rganish", !Organish.done(this)) {
+            val p = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_SMS).filter { !has(it) }
+            if (p.isNotEmpty() && !has(Manifest.permission.READ_CONTACTS)) requestPermissions(p.toTypedArray(), 6)
+            else if (!Organish.running) { Thread { val e = try { Organish.run(applicationContext); null } catch (e: Exception) { e.message }; runOnUiThread { if (!isFinishing) { if (e != null) toastLike(e); render() } } }.start(); main.postDelayed({ render() }, 300) }
+        }
+        if (Organish.done(this)) {
+            button(c, "Kim qo'shish yoki tuzatish") {
+                val names = Organish.KIN.map { it.second }
+                AlertDialog.Builder(this).setTitle("Kim?").setItems(names.toTypedArray()) { _, i -> fixWho(names[i]) }.show()
+            }
+            val (n, m, a) = Baza.read(this) { Triple(it.optJSONArray("kontakt")?.length() ?: 0, it.optJSONObject("suhbat")?.length() ?: 0, it.optJSONArray("ilovalar")?.length() ?: 0) }
+            text(c, "$n kontakt, $m suhbat, $a ilova. Ovozda ham tuzatsa bo'ladi: «onam bu Onajonim».", 12f, DIM)
+        }
+    }
+
+    /** Telegram hisobi (rasmiy TDLib). Kod va parolni egasi shu yerda kiritadi */
+    private fun tgCard() {
+        val c = card()
+        text(c, "Telegram hisobim", 16f, GOLD, true)
+        text(c, "Ulansa, xabar va fayllar ekranni ochmasdan, qulfda ham yuboriladi. Kod va parol hech qayerda saqlanmaydi.", 13f, DIM)
+        if (Tg.note.isNotEmpty()) text(c, Tg.note, 13f, Color.parseColor("#ff8a65"))
+        fun ask(title: String, hint: String, type: Int) = button(c, title, true) {
+            val e = EditText(this).apply { this.hint = hint; inputType = type }
+            AlertDialog.Builder(this).setTitle(title).setView(e).setPositiveButton("Yuborish") { _, _ -> if (e.text.isNotBlank()) Tg.enter(e.text.toString().trim()); e.text.clear() }.setNegativeButton("Bekor", null).show()
+        }
+        when (Tg.step) {
+            Tg.Step.READY -> { row(c, "Holati", "Ulangan", true); button(c, "Uzish") { Tg.logout(this); render() } }
+            Tg.Step.PHONE -> ask("Telefon raqamim", "+998901234567", android.text.InputType.TYPE_CLASS_PHONE)
+            Tg.Step.CODE -> ask("Telegram'ga kelgan kod", "12345", android.text.InputType.TYPE_CLASS_NUMBER)
+            Tg.Step.PASSWORD -> ask("Ikki bosqichli parol", "", android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            Tg.Step.LOAD -> text(c, "Ulanmoqda…", 14f, CYAN)
+            Tg.Step.OTHER -> text(c, "Telegram qo'shimcha tasdiq so'rayapti, rasmiy ilovada tasdiqlang", 14f, CYAN)
+            Tg.Step.OFF -> button(c, "Telegram'ni ulash", true) { if (Tg.hasApi(this)) Tg.start(this) else if (AresService.instance?.askTgApi() != true) toastLike("Server bilan aloqa yo'q") }
+        }
+    }
+
+    private fun fixWho(k: String) {
+        val l = try { Odam.all(this) } catch (e: Exception) { toastLike(e.message ?: ""); return }.sortedBy { it.name.lowercase() }
+        AlertDialog.Builder(this).setTitle("«$k» kim?").setItems(l.map { it.name }.toTypedArray()) { _, i -> Odam.bind(this, k, l[i]); render() }
+            .setNeutralButton("O'chirish") { _, _ -> Odam.unbind(this, Buyruq.kin(k) ?: k); render() }.setNegativeButton("Yopish", null).show()
     }
 
     /** ARES nimalarga ega: har birini egasi yoqadi va o'chiradi */
@@ -923,6 +999,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Odam.forget()
         render()
         WakeService.sync(this)
     }
@@ -930,7 +1007,7 @@ class MainActivity : Activity() {
     private fun permsCard() {
         val c = card()
         text(c, "Ruxsatlar", 16f, GOLD, true)
-        text(c, "Har biri ARES nimadir qila olishi uchun. Hech biri majburiy emas.", 13f, DIM)
+        text(c, "Yashil — berilgan, qizil — yetishmaydi. Biror buyruq ishlamasa, ARES aynan qaysi ruxsat kerakligini aytadi.", 13f, DIM)
         val mediaOk = if (Build.VERSION.SDK_INT >= 33) has(Manifest.permission.READ_MEDIA_IMAGES) else has(Manifest.permission.READ_EXTERNAL_STORAGE)
         val fileOk = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
         val locOk = has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -956,6 +1033,12 @@ class MainActivity : Activity() {
             Perm("Kontaktlar", "«Doniyor akaga yoz» — ismi bo'yicha topish (ro'yxat telefondan chiqmaydi)", has(Manifest.permission.READ_CONTACTS)) {
                 requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 5)
             },
+            Perm("Telefon", "qo'ng'iroq qilish, ko'tarish, tugatish", has(Manifest.permission.CALL_PHONE) && has(Manifest.permission.ANSWER_PHONE_CALLS) && has(Manifest.permission.READ_PHONE_STATE) && has(Manifest.permission.READ_CALL_LOG)) {
+                requestPermissions(arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG), 7)
+            },
+            Perm("SMS", "SMS yozish, suhbatlar ro'yxati", has(Manifest.permission.SEND_SMS) && has(Manifest.permission.READ_SMS)) { requestPermissions(arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.READ_SMS), 8) },
+            Perm("Bezovta qilmaslik", "«ovozsiz qil»", getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted) { open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) },
+            Perm("Aniq budilnik", "taymer va kechiktirilgan budilnik o'z vaqtida", Build.VERSION.SDK_INT < 31 || getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms()) { if (Build.VERSION.SDK_INT >= 31) open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName"))) },
             Perm("Joylashuv", "qayerdaligingiz (so'ralganda)", locOk) {
                 requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 3)
             },
@@ -984,7 +1067,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             }
-            text(t, (if (p.ok) "✓  " else "○  ") + p.title, 15f, if (p.ok) CYAN else Color.WHITE)
+            text(t, (if (p.ok) "🟢  " else "🔴  ") + p.title, 15f, Color.WHITE)
             text(t, p.why, 12f, DIM)
             r.addView(t)
             if (!p.ok) r.addView(Button(this).apply {
@@ -1002,10 +1085,14 @@ class MainActivity : Activity() {
         }
         if (Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")) {
             text(c, "Xiaomi: «Boshqa ruxsatlar» ichida ikkitasini yoqing: «Qulf ekranida ko'rsatish» va «Fonda ishlaganda qalqib chiquvchi oynalar». Shunda qulf turganda ham ekran yonadi.", 13f, GOLD).setPadding(0, dp(10), 0, 0)
+            val auto = Alive.autostart(this)
+            text(c, (if (auto == true) "🟢  " else "🔴  ") + "Avtozapusk", 15f, Color.WHITE).setPadding(0, dp(8), 0, 0)
+            if (auto != true) button(c, "Avtozapuskni ochish") { open(Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")) }
             button(c, "Boshqa ruxsatlarni ochish") {
                 open(Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", packageName))
             }
         }
+        text(c, "Qo'ng'iroqni tugmasi bilan tugatish: Maxsus imkoniyatlar ichida «Quvvat tugmasi qo'ng'iroqni tugatadi»ni yoqing. Quloqchin tugmasini bosish ham qo'ng'iroqni tugatadi. Bu ovoz eshitilmay qolgan payt uchun zaxira.", 12f, DIM).setPadding(0, dp(10), 0, 0)
         // bank ilovalari (Click, Payme …) ekranni boshqaruvchi xizmat yoqiq bo'lsa ishlamaydi —
         // ularni aldamaymiz, xizmatni haqiqatan o'chiramiz; qayta yoqish — tizim tugmasi bilan
         text(c, "Bank ilovalari (Click, Payme…) «Maxsus imkoniyatlar» yoqiq bo'lsa ochilmaydi — bu ularning firibgarlikdan himoyasi. Bank ilovasidan oldin o'chiring, keyin qayta yoqing. Ovozli uyg'otish, xabar, qo'ng'iroq, musiqa bunsiz ham ishlaydi.", 12f, DIM).setPadding(0, dp(10), 0, dp(2))
@@ -1055,7 +1142,7 @@ class MainActivity : Activity() {
                 if (a.isDestroyed || a.isFinishing) return@post
                 if (android.os.SystemClock.uptimeMillis() - a.touchedAt < 600) { a.main.postDelayed({ refresh() }, 700); return@post }
                 // yozish maydoni fokusda bo'lsa qayta chizmaymiz — matn o'chib ketmasin
-                val sig = AresService.status + WakeService.state + WakeService.running() + AresService.busy + AresService.listening + AresService.voiceNote + Hotword.state + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
+                val sig = AresService.status + WakeService.state + WakeService.running() + AresService.busy + AresService.listening + AresService.voiceNote + Hotword.state + Stt.note + Tg.step + Tg.note + Updater.state + AresService.lastReply + (AresAccessibility.instance != null)
                 if (sig == a.lastSig) return@post
                 a.lastSig = sig
                 if (a.currentFocus is EditText && (a.currentFocus as EditText).text.isNotEmpty()) return@post

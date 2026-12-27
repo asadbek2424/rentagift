@@ -9,12 +9,31 @@ permissions:
 jobs:
   orgat:
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
+      - if: inputs.nima == 'model'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          curl -sSfLo vosk-uz.zip https://alphacephei.com/vosk/models/vosk-model-small-uz-0.22.zip
+          gh release view vosk-uz >/dev/null 2>&1 || gh release create vosk-uz --latest=false --title "O'zbekcha nutq modeli (internetsiz)" --notes "vosk-model-small-uz-0.22, alphacephei.com, Apache 2.0"
+          gh release upload vosk-uz vosk-uz.zip --clobber
+          sha256sum vosk-uz.zip; stat -c %s vosk-uz.zip; unzip -l vosk-uz.zip | head -30
+      - if: inputs.nima == 'tdlib'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # Telegram'ning rasmiy TDLib'i rasmiy manbadan yig'iladi (tayyor begona fayl olinmaydi)
+          git clone -q --depth 1 https://github.com/tdlib/td.git && cd td && git rev-parse HEAD && cd example/android && ls
+          docker build --output tdlib . > ../../../td.log 2>&1 || { tail -60 ../../../td.log; exit 1; }
+          find tdlib -maxdepth 4 | head -40; cd tdlib; ls -la
+          Z=$(ls *.zip | grep -v debug | head -1); cp "$Z" ../../../../tdlib-android.zip; cd ../../../..; unzip -l tdlib-android.zip | head -30; sha256sum tdlib-android.zip
+          gh release view tdlib >/dev/null 2>&1 || gh release create tdlib --latest=false --title "TDLib (Android)" --notes "github.com/tdlib/td rasmiy manbasidan shu repo Actions'ida yig'ilgan"
+          gh release upload tdlib tdlib-android.zip --clobber
       - uses: actions/setup-python@v5
+        if: (inputs.nima != 'model' && inputs.nima != 'tdlib')
         with: { python-version: "3.11" }
       - name: Modellar va ovozlar
+        if: (inputs.nima != 'model' && inputs.nima != 'tdlib')
         run: |
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q piper-tts sherpa-onnx sentencepiece onnxruntime onnx sympy soundfile scipy numpy transformers pypinyin
@@ -27,10 +46,16 @@ jobs:
           for f in wespeaker_en_voxceleb_CAM++ wespeaker_en_voxceleb_resnet34_LM 3dspeaker_speech_campplus_sv_en_voxceleb_16k nemo_en_titanet_small; do curl -sSfLo "sv/$f.onnx" "$G/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$f.onnx" || { echo "YOQ $f"; unlink "sv/$f.onnx" || true; }; done
           for s in train test; do curl -sSfLo $s.tar.gz $H/datasets/google/fleurs/resolve/main/data/uz_uz/audio/$s.tar.gz || echo "YOQ fleurs $s"; done
           ls -la voices sv *.onnx *.gz | awk '{print $5,$9}'
+      - if: inputs.nima == 'tanish'
+        run: |
+          pip install -q vosk
+          curl -sSfLo v.zip https://alphacephei.com/vosk/models/vosk-model-small-uz-0.22.zip && unzip -q v.zip && du -sh vosk-model-small-uz-0.22/* v.zip
+          curl -sSfLo test.tsv https://huggingface.co/datasets/google/fleurs/resolve/main/data/uz_uz/test.tsv
+          python -u android/test/wake/tanish.py
       - uses: actions/cache@v4
-        if: inputs.nima != 'hammasi'
+        if: inputs.nima == 'ares'
         with: { path: d1, key: yolgiz-ovoz-1 }
-      - if: inputs.nima != 'hammasi'
+      - if: inputs.nima == 'ares'
         run: python -u android/test/wake/yolgiz.py
       - uses: actions/cache@v4
         if: inputs.nima == 'hammasi'
@@ -47,6 +72,7 @@ jobs:
       - if: inputs.nima == 'hammasi'
         run: python -u android/test/wake/orgat.py
       - name: Modellarni branch'ga qo'yish
+        if: inputs.nima != 'tanish' && (inputs.nima != 'model' && inputs.nima != 'tdlib')
         run: |
           mkdir -p android/app/src/main/assets/wake
           cp out/* melspectrogram.onnx embedding_model.onnx android/app/src/main/assets/wake/

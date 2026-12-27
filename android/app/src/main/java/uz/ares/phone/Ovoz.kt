@@ -9,7 +9,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /** Yozib olingan buyruq. mine — egasining ovozi (telefon ichida tekshirilgan); pre — matnga aylantirish allaqachon boshlangan */
-class Heard(val wav: ByteArray, val mine: Boolean, val rid: String, val pre: Boolean)
+class Heard(val wav: ByteArray, val mine: Boolean, val rid: String, val pre: Boolean, val cmd: Buyruq.Cmd? = null, val said: String = "")
 
 /**
  * Buyruqni tinglash va KIM aytganini tekshirish. «Ares» dan keyin boshqa odam gapirsa ham bajarilmaydi:
@@ -22,23 +22,32 @@ class Take(private val c: Context, private val wake: ShortArray?) {
     private var gen = 0
     private var job: Future<Boolean>? = null
     @Volatile private var sent = -1
+    /** Telefonning o'zi tushungan buyruq: qolgan jimlikni kutmasdan darhol bajariladi */
+    @Volatile var hit: Buyruq.Cmd? = null
+        private set
+    @Volatile private var said = ""
 
     /** Gap to'xtadi (hali tugamagan bo'lishi mumkin) */
     fun pause(pcm: ShortArray, wav: () -> ByteArray) {
         val g = ++gen
         job = pool.submit(Callable {
             val ok = mine(c, wake, pcm)
-            if (ok && g == gen && AresService.instance?.early(rid, wav()) == true) sent = g
+            if (ok) {
+                val t = Stt.text(Hotword.trim(pcm))
+                val x = t?.let { Buyruq.near(it, Holat.now(c), free = false, strict = true) }?.takeIf { Buyruq.sure(it) }
+                if (g == gen) { said = t ?: ""; hit = x }
+            }
+            if (ok && hit == null && g == gen && AresService.instance?.early(rid, wav()) == true) sent = g
             ok
         })
     }
 
     /** Gap davom etdi: hozirgi natija yaroqsiz */
-    fun more() { gen++; job = null }
+    fun more() { gen++; job = null; hit = null }
 
     fun done(pcm: ShortArray, wav: ByteArray): Heard {
         val ok = try { job?.get(4, TimeUnit.SECONDS) } catch (_: Exception) { null } ?: mine(c, wake, pcm)
-        return Heard(wav, ok, rid, ok && sent == gen)
+        return Heard(wav, ok, rid, ok && sent == gen, if (ok) hit else null, said)
     }
 
     companion object {

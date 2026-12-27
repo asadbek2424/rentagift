@@ -29,6 +29,19 @@ P=['арес']*10+['салом арес']*6+['адрес','салом','сало
 save('orgat',sil(2.5),*sum(([say('irina',t,vol=.35 if i%10<5 else .2),sil(2.7)] for i,t in enumerate(P+CM[:3])),[]))
 C='сколько будет два плюс два'
 save('bosh',sil(1))
+# chaqirmasdan aytiladigan qisqa buyruqlar: telefon ichidagi tanigich eshita oladigan talaffuz tanlanadi (aniqlik alohida o'lchangan: wake/tanish.py)
+import vosk,json,glob
+vosk.SetLogLevel(-1);VM=vosk.Model(glob.glob(f'{T}/vosk-model-small-uz*')[0])
+def eshit(a):k=vosk.KaldiRecognizer(VM,16000);k.AcceptWaveform(np.clip(np.concatenate([sil(.3),a,sil(.6)])*1.8,-32767,32767).astype('<i2').tobytes());return json.loads(k.FinalResult())['text']
+def aniq(who,ts,want):
+    import difflib
+    best=(0,None,'')
+    for n in range(90):
+        t=ts[n%len(ts)];a=say(who,t);h=eshit(a).replace("'",'').replace(' ','');s=difflib.SequenceMatcher(None,h,want).ratio()
+        if s>best[0]:best=(s,a,h)
+        if s>.95:break
+    print(who,want,'=>',best[2],round(best[0],2),n+1,'urinish');return best[1]
+for n,w,ts,want in(('keyin','irina',['кейингиси','кейингисини'],'keyingisi'),('toxtat','irina',['тухтат','тохтат','тўхтат'],'toxtat'),('keyin_b','dmitri',['кейингиси'],'keyingisi')):save(n,sil(1.2),aniq(w,ts,want),sil(6))
 for n,t in(('ares','арес'),('salom','салом арес')):save(n,sil(1.5),sure('irina',t,n),sil(2.2),say('irina',C),sil(8))
 save('birga',sil(1.5),sure('irina','арес','ares'),sil(.35),say('irina',C),sil(8))
 save('almashdi',sil(1.5),sure('irina','арес','ares'),sil(2.2),say('dmitri',C),sil(8)) # egasi uyg'otdi, buyruqni boshqa odam aytdi

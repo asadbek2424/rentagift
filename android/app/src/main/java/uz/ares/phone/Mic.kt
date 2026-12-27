@@ -37,7 +37,7 @@ interface Mic {
         private val ar: AudioRecord
 
         init {
-            if (headset && Build.VERSION.SDK_INT >= 31) route(c)
+            if (headset) if (Build.VERSION.SDK_INT >= 31) route(c) else old(c)
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
             ar = AudioRecord(if (routed != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2))
             if (ar.state != AudioRecord.STATE_INITIALIZED) { ar.release(); unroute(); throw IllegalStateException("mikrofon band") }
@@ -69,8 +69,26 @@ interface Mic {
             unroute() // naushnik bermasa — telefon mikrofoni
         }
 
+        /** Android 8–11: quloqchin mikrofoni eski usulda yoqiladi */
+        @Suppress("DEPRECATION")
+        private fun old(c: Context) {
+            val am = c.getSystemService(AudioManager::class.java)
+            if (!Sound.bt(c) || !am.isBluetoothScoAvailableOffCall) return
+            try {
+                Sound.ownRoute = true
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                am.startBluetoothSco()
+                am.isBluetoothScoOn = true
+                routed = am
+                val end = SystemClock.elapsedRealtime() + 2_000
+                while (SystemClock.elapsedRealtime() < end && c.registerReceiver(null, android.content.IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED))?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1) != AudioManager.SCO_AUDIO_STATE_CONNECTED) Thread.sleep(60)
+            } catch (e: InterruptedException) { unroute(); throw e } catch (_: Exception) { unroute() }
+        }
+
         private fun unroute() {
             if (Build.VERSION.SDK_INT >= 31) try { routed?.clearCommunicationDevice() } catch (_: Exception) {}
+            else routed?.let { am -> @Suppress("DEPRECATION") try { am.isBluetoothScoOn = false; am.stopBluetoothSco(); am.mode = AudioManager.MODE_NORMAL } catch (_: Exception) {} }
+            Sound.ownRoute = false
             routed = null
         }
 

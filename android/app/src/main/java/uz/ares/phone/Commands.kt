@@ -51,6 +51,14 @@ object Commands {
         "toggle" -> { tune(c); AresAccessibility.need().toggle(a.getString("what"), a.getBoolean("on")) }
         "tune" -> { tune(c); Device.tune(c, a) }
         "lock" -> AresAccessibility.need().lockNow()
+        // gapning o'zi (botda yozilgan yoki aytilgan): telefon tushunsa, o'zi bajaradi
+        "aytdi" -> {
+            val t = a.getString("text")
+            val r = Ijro.answerPending(c, t)
+            val x = if (r == null) Buyruq.parse(t, Holat.now(c)) else null
+            val z = r ?: x?.takeIf { it.act != "unlock" }?.let { Ijro.run(c, it) }
+            JSONObject().put("took", z != null).put("act", x?.act ?: "").put("text", z?.text ?: "").put("done", z?.ok ?: false).put("ask", Ijro.waiting())
+        }
         "power" -> { if (!Prefs.power(c)) throw SecurityException("Telefonni o'chirish buyrug'i ilova sozlamasida o'chiq"); AresAccessibility.need().power(a.optString("action", "off")) }
         else -> throw IllegalArgumentException("Noma'lum buyruq: $action")
     } }

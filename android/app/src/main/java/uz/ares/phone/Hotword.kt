@@ -85,11 +85,11 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
         var mic: Mic? = null
         try {
             val owner = Owner.load(ctx) ?: throw IllegalStateException("ovoz o'rgatilmagan")
-            val spot = PhraseSpotter(ctx, Prefs.phrases(ctx))
+            val spot = PhraseSpotter(ctx, if (Prefs.hush(ctx)) listOf("salom") else Prefs.phrases(ctx))
             val who = SpeakerId(ctx)
             SpeechGate(ctx) // oldindan yuklansin
             Log.i(AresService.TAG, "tinglagich tayyor")
-            mic = Mic.open(ctx)
+            mic = Mic.open(ctx, headset = Sound.bt(ctx) && (Prefs.ear(ctx) == "c" || Calls.isRinging()))
             val S = PhraseSpotter.STEP
             val ring = ArrayDeque<ShortArray>() // oxirgi ~3 s, faqat xotirada
             // boshida jimlik bilan to'ldiramiz: model 2 s kutmasdan darhol eshitadi
@@ -105,6 +105,15 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             var music = false
             var zeros = 0
             var loudest = 0.0
+            // chaqirmasdan: oxirgi suhbatdan 60 s ichida yoki ish ketayotganda (musiqa, qo'ng'iroq, budilnik, yo'l)
+            val gap = ArrayList<ShortArray>()
+            var calm = 0
+            var tick = 0
+            var ish = Buyruq.Ish.YOQ
+            var partial = ""
+            var same = 0
+            fun free() = Prefs.free(ctx) && !Prefs.hush(ctx) && Stt.ready() && probe == null && (SystemClock.elapsedRealtime() < freeUntil || ish != Buyruq.Ish.YOQ)
+            fun clearFree() { gap.clear(); calm = 0; partial = ""; same = 0; stream?.reset() }
             while (loop === me && !paused) {
                 val b = ShortArray(S)
                 if (!mic.read(b)) throw IllegalStateException("mikrofon uzildi")
@@ -124,6 +133,32 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 val loud = level > maxOf(40.0, noise * 1.4)
                 noise = if (loud) noise * 0.997 + level * 0.003 else noise * 0.95 + level * 0.05
                 val was = hang > 0
+                if (tick++ % 12 == 0) ish = try { Holat.now(ctx) } catch (_: Exception) { Buyruq.Ish.YOQ }
+                if (free() && (loud || gap.isNotEmpty())) {
+                    if (gap.isEmpty()) { ring.takeLast(4).dropLast(1).forEach { gap += it } }
+                    gap += b
+                    calm = if (loud) 0 else calm + 1
+                    val st = stream ?: Stt.Stream().also { stream = it }
+                    val p = st.push(b)
+                    same = if (p == partial && p.isNotEmpty()) same + 1 else 0
+                    partial = p
+                    val win = SystemClock.elapsedRealtime() < freeUntil
+                    // jimlik kelsa — gap tugagan; musiqa ustidan esa jimlik bo'lmaydi: matn o'zgarmay qolsa tekshiriladi
+                    if (calm >= 5 || same == 5 || gap.size > 62) {
+                        val text = if (calm >= 5 || gap.size > 62) st.end() else p
+                        val w = text.split(" ")
+                        val x = if (calm >= 5) hear(text, ish, win) else (minOf(3, w.size) downTo 1).firstNotNullOfOrNull { hear(w.takeLast(it).joinToString(" "), ish, win) }
+                        if (x != null) {
+                            val pcm = ShortArray(gap.size * S); gap.forEachIndexed { i, a -> System.arraycopy(a, 0, pcm, i * S, S) }
+                            val cut = trim(if (calm >= 5) pcm else pcm.copyOfRange(maxOf(0, pcm.size - 16000 * 2), pcm.size))
+                            val sv = who.embed(cut)?.let { owner.rankLong(ctx, it) } ?: -9f
+                            val need = Owner.LONG[sens0()] + 0.1f // chaqirilmagan: chegara yumshatilmaydi
+                            Journal.add(ctx, (if (sv >= need) "chaqirmasdan: " else "chaqirmasdan rad etildi (begona ovoz): ") + "${x.act}, ovoz %.1f / %.1f".format(sv, need))
+                            if (sv >= need) { clearFree(); spot.reset(); hush(); hang = 0; freeUntil = maxOf(freeUntil, SystemClock.elapsedRealtime() + FREE); main.post { AresService.instance?.runFree(x) }; continue }
+                            clearFree()
+                        } else if (calm >= 5 || gap.size > 62) clearFree()
+                    }
+                } else if (gap.isNotEmpty()) clearFree()
                 if (loud) hang = 20 else if (hang > 0) hang--
                 if (loud && level > loudest) loudest = level
                 if (hang == 0) {
@@ -196,7 +231,18 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             main.postDelayed({ if (!paused && loop === me) { loop = null; listen() } }, 3000)
         } finally {
             mic?.close()
+            if (loop !== me) { stream?.close(); stream = null }
         }
+    }
+
+    private var stream: Stt.Stream? = null
+    private fun sens0() = Prefs.sens(ctx)
+
+    /** Chaqirilmagan gap: ish paytida — faqat qisqa ro'yxat; 60 soniya ichida — har qanday tushunarli buyruq */
+    private fun hear(text: String, ish: Buyruq.Ish, win: Boolean): Buyruq.Cmd? {
+        if (text.isBlank()) return null
+        Buyruq.near(text, ish, free = true)?.let { return it }
+        return if (win) Buyruq.parse(text, ish)?.takeIf { Buyruq.sure(it) && it.act !in setOf("power", "stop") } else null
     }
 
     /**
@@ -208,6 +254,10 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
         paused = true
         loop = null
         running = false
+        stream?.close(); stream = null
+        freeUntil = SystemClock.elapsedRealtime() + FREE
+        empty = false
+        if (Prefs.hush(ctx)) Prefs.setHush(ctx, false)
         main.post { Overlay.listening(ctx) } // darhol ko'rinsin
         AresService.instance?.woke(name, p) // javob beruvchi tayyorlanib tursin (ovoz yuborilmaydi)
         var cmd: Heard? = null
@@ -223,6 +273,14 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 if (gate.prob(b, 0) > 0.5f && i >= 4) talk++
             }
             if (talk >= 7) cmd = Recorder.record(ctx, mic, head, wake = said)
+            else if (!Sound.bt(ctx) && !Prefs.aha(ctx) && AresService.instance != null) {
+                // mikrofon yopilmaydi: signal chalinayotganda aytilgan gap ham kesilmaydi
+                empty = true
+                AresService.instance?.prelisten()
+                kotlin.concurrent.thread { Sound.chime(true) }
+                cmd = Recorder.record(ctx, mic, waitMs = 5500, wake = said, pre = head) { !AresService.listening }
+                if (cmd != null) Sound.chime(false)
+            }
         } catch (e: Exception) {
             Log.w(AresService.TAG, "fire: ${e.message}")
         }
@@ -260,6 +318,12 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
     class Event(val mine: Boolean, val phrase: String, val score: Float)
 
     companion object {
+        const val FREE = 60_000L
+        /** Shu vaqtgacha «Ares»siz tinglanadi; har buyruqdan keyin yangilanadi */
+        @Volatile var freeUntil = 0L
+        fun keep(ms: Long = FREE) { freeUntil = maxOf(freeUntil, SystemClock.elapsedRealtime() + ms) }
+        /** Yondi, lekin gapirilmadi (shu mikrofon bilan kutib bo'lingan) */
+        @Volatile var empty = false
         /** Sezgirlik 0..4: ibora ehtimoli chegarasi (o'lchov: juft.py, yolgiz.py). «Ares»: moslashgandan keyin 79 / 89 / ~91 / 97 / 98% eshitadi, begona nutqda soatiga 0 / 0 / 0 / 0,1 / 0,35 marta (ovoz egasi tekshiruvidan OLDIN) */
         val PHRASE = mapOf(
             "ares" to floatArrayOf(0.7f, 0.5f, 0.4f, 0.1f, 0.05f),
