@@ -97,7 +97,7 @@ object Stt {
         }.also { Log.i(AresService.TAG, "nutq (telefonda): «${mask(it)}» ${android.os.SystemClock.elapsedRealtime() - t} ms") }
     }
 
-    fun mask(t: String) = if (Regex("\\d{4,}").containsMatchIn(t) || Regex("parol|pin|kod").containsMatchIn(t)) "(yashirildi)" else t
+    fun mask(t: String) = if (Regex("\\d{4,}").containsMatchIn(t) || Buyruq.manyNumbers(t) || Regex("parol|pin|kod").containsMatchIn(t)) "(yashirildi)" else t
 
     private fun loud(a: ShortArray): ShortArray {
         var p = 1

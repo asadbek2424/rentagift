@@ -28,7 +28,7 @@ adb shell settings put secure accessibility_enabled 1
 sleep 4
 adb shell dumpsys activity services uz.ares.phone | grep -E "ServiceRecord|isForeground" | head -10 | tee smoke/services.txt
 adb logcat -d > smoke/logcat.txt
-if grep -E "FATAL EXCEPTION|AndroidRuntime: Process: uz.ares.phone" smoke/logcat.txt; then
+if grep -E "AndroidRuntime: Process: uz.ares.phone" smoke/logcat.txt; then
   echo "❌ ilova quladi"; grep -A30 "FATAL EXCEPTION" smoke/logcat.txt | head -60; exit 1
 fi
 pid=$(adb shell pidof uz.ares.phone || true)
@@ -49,7 +49,7 @@ sleep 10
 adb exec-out screencap -p > smoke/wake.png
 adb shell dumpsys activity services uz.ares.phone | grep -E "ServiceRecord|isForeground|foregroundServiceType" | head -20 | tee smoke/services2.txt
 adb logcat -d > smoke/logcat2.txt
-if grep -E "FATAL EXCEPTION" smoke/logcat2.txt; then
+if grep -E "AndroidRuntime: Process: uz.ares.phone" smoke/logcat2.txt; then
   echo "❌ tinglash yoqilganda quladi"; grep -A30 "FATAL EXCEPTION" smoke/logcat2.txt | head -60; exit 1
 fi
 # ovoz o'rgatilmagan: mikrofon tinglagichi yoqilmasligi kerak (tinglash server.mjs da o'rgatilgandan keyin sinaladi)
@@ -92,7 +92,7 @@ if grep -E "ANR in uz.ares.phone" smoke/logcat3.txt; then
   adb shell 'ls -la /data/anr; for f in /data/anr/anr_*; do grep -A45 "^\"main\"" $f; done' | head -120
   exit 1
 fi
-if grep -E "FATAL EXCEPTION" smoke/logcat3.txt; then
+if grep -E "AndroidRuntime: Process: uz.ares.phone" smoke/logcat3.txt; then
   echo "❌ sahifalarni almashtirganda quladi"; grep -A30 "FATAL EXCEPTION" smoke/logcat3.txt | head -60; exit 1
 fi
 echo "✅ sinov o'tdi (pid $pid)"

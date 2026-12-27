@@ -70,8 +70,7 @@ object Calls {
         if (ringing || active) {
             if (!ok(c, Manifest.permission.ANSWER_PHONE_CALLS)) throw SecurityException("«Telefon» ruxsati yo'q. Ruxsatlar bo'limida yoqing")
             if (Build.VERSION.SDK_INT >= 28 && @Suppress("DEPRECATION") c.getSystemService(TelecomManager::class.java).endCall()) return
-            Thread.sleep(500)
-            if (!ringing && !active) return // suhbatdosh o'zi qo'yib bo'lgan
+            for (i in 0 until 12) { Thread.sleep(200); if (!ringing && !active) return } // suhbatdosh o'zi qo'yib bo'lgan yoki endi tugadi
         }
         val n = appCall()
         if (n != null) { action(n, DOWN)?.actionIntent?.send() ?: throw IllegalStateException("Qo'ng'iroqni tugatib bo'lmadi"); return }
