@@ -63,11 +63,25 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
 
     init { reset() }
 
+    /** Jimlikdan keyingi tayyor holat: tovush boshlanganda 3 soniyani qayta hisoblamaymiz, telefon sekin bo'lsa ham ulguradi */
+    fun calmReset() {
+        val q = synchronized(Companion) {
+            calm ?: run {
+                reset()
+                val r = java.util.Random(1)
+                repeat(34) { push(ShortArray(STEP) { (r.nextGaussian() * 9).toInt().toShort() }, false) }
+                Calm(raw.copyOf(), mels.copyOf(), feats.copyOf(), warm).also { calm = it }
+            }
+        }
+        q.raw.copyInto(raw); q.mels.copyInto(mels); q.feats.copyInto(feats); warm = q.warm
+    }
+    private class Calm(val raw: FloatArray, val mels: FloatArray, val feats: FloatArray, val warm: Int)
+
     /** Oxirgi qadamda har ibora modelining 64 o'lchamli belgisi (moslash uchun) */
     val last = Array(phrases.size) { FloatArray(64) }
 
     /** Natija: eng yuqori ehtimol va iborasi. Yetarli ovoz yig'ilmaguncha 0. */
-    fun push(pcm: ShortArray): Pair<Float, String> {
+    fun push(pcm: ShortArray, judge: Boolean = true): Pair<Float, String> {
         System.arraycopy(raw, STEP, raw, 0, 480)
         for (i in 0 until STEP) raw[480 + i] = pcm[i].toFloat()
         val m = Models.run(mel, raw, 1, raw.size.toLong())
@@ -79,7 +93,7 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
         val e = Models.run(emb, mels, 1, 76, 32, 1)
         System.arraycopy(feats, 96, feats, 0, feats.size - 96)
         System.arraycopy(e, 0, feats, feats.size - 96, 96)
-        if (warm < 26) return 0f to ""
+        if (warm < 26 || !judge) return 0f to ""
         var best = 0f
         var rel = 0f
         var who = ""
@@ -106,6 +120,7 @@ class PhraseSpotter(c: Context, private val phrases: List<String>) {
 
     companion object {
         const val STEP = 1280
+        private var calm: Calm? = null
     }
 }
 
@@ -261,7 +276,8 @@ class Owner(val list: List<FloatArray>, private val cmds: List<FloatArray> = emp
         private var co: FloatArray? = null
         /** Sezgirlik 0..4: chegaralar (o'lchov: android/test/wake/yolgiz.py) */
         // «Ares»ning o'zi: begonalarning 0,3 / 0,5 / 1,6 / 2,5 / 5 foizi o'tadi, egasining 68 / 76 / 89 / 92 / 97 foizi
-        val SHORT = floatArrayOf(2.55f, 2.16f, 1.35f, 0.95f, 0.32f)
+        // Yonish uchun yumshoqroq: buyruqning o'zi baribir LONG bilan qattiq tekshiriladi, begona yoqsa ham hech narsa qila olmaydi
+        val SHORT = floatArrayOf(2.16f, 1.35f, 0.6f, 0.2f, -0.3f)
         // «Ares» + buyruq: begonalarning 0,1 / 0,3 / 0,5 / 1 / 2 foizi, egasining 88 / 95 / 97 / 98 / 100 foizi
         val LONG = floatArrayOf(2.61f, 2.14f, 1.88f, 1.45f, 0.93f)
 

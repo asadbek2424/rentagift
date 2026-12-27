@@ -43,6 +43,9 @@ def aniq(who,ts,want):
     print(who,want,'=>',best[2],round(best[0],2),n+1,'urinish');return best[1]
 for n,w,ts,want in(('keyin','irina',['кейингиси','кейингисини'],'keyingisi'),('toxtat','irina',['тухтат','тохтат','тўхтат'],'toxtat'),('keyin_b','dmitri',['кейингиси'],'keyingisi')):save(n,sil(1.2),aniq(w,ts,want),sil(6))
 for n,t in(('ares','арес'),('salom','салом арес')):save(n,sil(1.5),sure('irina',t,n),sil(2.2),say('irina',C),sil(8))
+# juda past mikrofon (eng baland nuqta 150/32767): uzoqdan yoki sekin gapirilgandagidek
+for n in('ares','salom'):
+    x=np.fromfile(f'{T}/{n}.pcm','<i2').astype(np.float32);x=x/np.abs(x).max()*150+H.standard_normal(len(x))*3;x.round().astype('<i2').tofile(f'{T}/{n}_past.pcm')
 save('birga',sil(1.5),sure('irina','арес','ares'),sil(.35),say('irina',C),sil(8))
 save('almashdi',sil(1.5),sure('irina','арес','ares'),sil(2.2),say('dmitri',C),sil(8)) # egasi uyg'otdi, buyruqni boshqa odam aytdi
 save('almashdi2',sil(1.5),sure('irina','салом арес','salom'),sil(.35),say('dfki','telefonu kapat hemen simdi'),sil(8))

@@ -10,7 +10,6 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AudioEffect
-import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.SystemClock
 import java.io.File
@@ -30,6 +29,20 @@ interface Mic {
         fun open(c: Context, headset: Boolean = false): Mic = (if (c.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) TestMic.make(c) else null) ?: Real(c, headset)
     }
 
+    /** Past ovozni kuchaytiradi; baland gapirilsa, o'zi pasayadi (buzilmaydi) */
+    class Boost(private val m: Mic, @Volatile var gain: Float) : Mic {
+        override fun read(b: ShortArray): Boolean {
+            if (!m.read(b)) return false
+            var p = 1
+            for (v in b) p = maxOf(p, kotlin.math.abs(v.toInt()))
+            if (p * gain > 26000f) gain = maxOf(1f, 26000f / p)
+            if (gain > 1.01f) for (i in b.indices) b[i] = (b[i] * gain).toInt().toShort()
+            return true
+        }
+        override fun close() = m.close()
+        override val silenced: Boolean get() = m.silenced
+    }
+
     @SuppressLint("MissingPermission")
     private class Real(c: Context, headset: Boolean) : Mic {
         private var routed: AudioManager? = null
@@ -39,10 +52,10 @@ interface Mic {
         init {
             if (headset) if (Build.VERSION.SDK_INT >= 31) route(c) else old(c)
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            ar = AudioRecord(if (routed != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2))
+            ar = AudioRecord(if (routed != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE * 2 * 6)) // 6 s zaxira: telefon ilovani sekinlashtirsa ham ovoz yo'qolmaydi
             if (ar.state != AudioRecord.STATE_INITIALIZED) { ar.release(); unroute(); throw IllegalStateException("mikrofon band") }
-            if (Prefs.echoGuard(c)) {
-                try { if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(ar.audioSessionId)?.let { it.enabled = true; fx += it } } catch (_: Exception) {}
+            // shovqin kesgich yoqilmaydi: u uzoqdagi past ovozni ham «shovqin» deb o'chirib yuboradi
+            if (Prefs.echoGuard(c) && Sound.loudHere(c)) {
                 try { if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(ar.audioSessionId)?.let { it.enabled = true; fx += it } } catch (_: Exception) {}
             }
             ar.startRecording()
