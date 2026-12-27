@@ -113,7 +113,12 @@ object Ijro {
         "toggle" -> { gate(c); val r = AresAccessibility.need().toggle(x.s("what"), x.a["on"] == true); q(if (r.optBoolean("changed", true)) DONE else "Allaqachon shunday") }
         "shot" -> { AresAccessibility.need().shot(); q("Saqladim") }
         "photo" -> { photo(c, x.a["front"] == true); q("Oldim") }
-        "open" -> { val r = Commands.run(c, "open_app", JSONObject().put("query", x.s("app")).put("fast", true)) as JSONObject; q(r.optString("opened")) }
+        "open" -> {
+            val names = ALIAS[x.s("app")] ?: listOf(x.s("app"))
+            var got: JSONObject? = null
+            for (n in names) try { got = Commands.run(c, "open_app", JSONObject().put("query", n).put("fast", true)) as JSONObject; break } catch (e: IllegalArgumentException) { if (n == names.last()) throw IllegalStateException("«${x.s("app")}» ilovasi topilmadi") }
+            q(got!!.optString("opened"))
+        }
         "close" -> { AresAccessibility.need().nav("home"); q() }
         "scroll" -> { AresAccessibility.need().scroll(x.s("dir")); q() }
         "nav" -> { AresAccessibility.need().nav(x.s("key")); q() }
@@ -163,6 +168,8 @@ object Ijro {
         else -> throw IllegalArgumentException("Bu buyruqni telefon o'zi bajarolmaydi")
     }
 
+    /** Ilova nomi telefon tiliga qarab boshqacha bo'ladi */
+    private val ALIAS = mapOf("Sozlamalar" to listOf("Sozlamalar", "Settings", "Настройки"), "Kamera" to listOf("Kamera", "Camera", "Камера"), "Galereya" to listOf("Galereya", "Gallery", "Галерея", "Photos"), "Maps" to listOf("Maps", "Xaritalar", "Карты"), "Kalkulyator" to listOf("Kalkulyator", "Calculator", "Калькулятор"), "Kontaktlar" to listOf("Kontaktlar", "Contacts", "Контакты"), "Soat" to listOf("Soat", "Clock", "Часы"), "Taqvim" to listOf("Taqvim", "Calendar", "Календарь"))
     @Volatile private var files: List<String> = emptyList()
 
     fun span(s: Int) = if (s % 3600 == 0) "${s / 3600} soat" else if (s % 60 == 0) "${s / 60} daqiqa" else "$s soniya"

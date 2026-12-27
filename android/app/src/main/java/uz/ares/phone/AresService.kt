@@ -742,7 +742,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         }
         WakeService.pause()
         listening = true
-        Log.i(TAG, "tinglash boshlandi (uyg'onish: $fromWake, davomi: $follow)")
+        if (!Hotword.empty) Log.i(TAG, "tinglash boshlandi (uyg'onish: $fromWake, davomi: $follow)")
+        Hotword.empty = false
         MainActivity.refresh()
         if (Prefs.holdMusic(this)) Sound.hold(this)
         main.removeCallbacks(calm)

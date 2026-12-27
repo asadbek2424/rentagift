@@ -152,7 +152,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                             val pcm = ShortArray(gap.size * S); gap.forEachIndexed { i, a -> System.arraycopy(a, 0, pcm, i * S, S) }
                             val cut = trim(if (calm >= 5) pcm else pcm.copyOfRange(maxOf(0, pcm.size - 16000 * 2), pcm.size))
                             val sv = who.embed(cut)?.let { owner.rankLong(ctx, it) } ?: -9f
-                            val need = Owner.LONG[sens0()] - if (cut.size < 16000) 0.6f else 0.2f
+                            val need = Owner.LONG[sens0()] + 0.1f // chaqirilmagan: chegara yumshatilmaydi
                             Journal.add(ctx, (if (sv >= need) "chaqirmasdan: " else "chaqirmasdan rad etildi (begona ovoz): ") + "${x.act}, ovoz %.1f / %.1f".format(sv, need))
                             if (sv >= need) { clearFree(); spot.reset(); hush(); hang = 0; freeUntil = maxOf(freeUntil, SystemClock.elapsedRealtime() + FREE); main.post { AresService.instance?.runFree(x) }; continue }
                             clearFree()

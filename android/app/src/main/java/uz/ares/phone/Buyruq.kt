@@ -23,10 +23,10 @@ object Buyruq {
         return b.toString()
     }
 
-    private class W(val raw: String, val f: String)
+    private class W(val raw: String, val f: String, val o: String = raw)
 
     private fun words(t: String): List<W> = t.trim().split(Regex("\\s+")).map { w ->
-        W(w.replace(Regex("^[^\\p{L}\\p{N}+]+|[^\\p{L}\\p{N}%]+$"), ""), flat(w).replace(Regex("[^a-z0-9%+:.]"), "").trim('.', ':'))
+        W(w.replace(Regex("^[^\\p{L}\\p{N}+]+|[^\\p{L}\\p{N}%]+$"), ""), flat(w).replace(Regex("[^a-z0-9%+:.]"), "").trim('.', ':'), w)
     }.filter { it.f.isNotEmpty() }
 
     private val ARES = Regex("ar[ei]s|oris|aras|arest|areis")
@@ -339,7 +339,7 @@ object Buyruq {
         play(l, s, f)?.let { return it }
 
         // ekran va ilovalar
-        Regex("^(bu yerga|shu yerga|maydonga|bu joyga|shu joyga) (yoz|yozib ber|yozgin|yozib qoy)( deb)? (.+)$").find(s)?.let { val k = l0.indexOfFirst { it.f.startsWith("yoz") }; return Cmd("type", mapOf("text" to l0.drop(k + 1).joinToString(" ") { it.raw })) }
+        Regex("^(bu yerga|shu yerga|maydonga|bu joyga|shu joyga) (yoz|yozib ber|yozgin|yozib qoy)( deb)? (.+)$").find(s)?.let { val k = l0.indexOfFirst { it.f.startsWith("yoz") }; return Cmd("type", mapOf("text" to l0.drop(k + 1).joinToString(" ") { it.o })) }
         Regex("^(.+?)( ilovasi| ilova| programma\\w*)?(dan|ni|ini)? (yop|yopib qoy|yopgin|chiq|chiqib ket)$").find(s)?.let { m ->
             val w = m.groupValues[1]
             if (f.size <= 4 && !NOAPP.matches(w)) return Cmd("close", mapOf("app" to (app(w) ?: l.first().raw)))
@@ -388,7 +388,7 @@ object Buyruq {
     private fun write(l: List<W>): Cmd? {
         val f = l.map { it.f }
         if (f.size < 3) return null
-        fun text(x: List<W>) = x.joinToString(" ") { it.raw }.trim().trim(':', '-', ',').trim().let { t -> t.replaceFirstChar { it.uppercase() } }
+        fun text(x: List<W>) = x.joinToString(" ") { it.o }.trim().trimEnd('»', '"').trimStart('«', '"').trim(':', '-', ',').trim().let { t -> t.replaceFirstChar { it.uppercase() } }
         val s = f.joinToString(" ")
         Regex("^((oxirgisiga|oxirgi xabarga|unga|shunga) )?javob (yoz|ber|yubor|yozib yubor)( deb)? (.+)$").find(s)?.let { m -> val k = f.indexOf("javob"); var d = k + 2; if (f.getOrNull(d) == "yubor" && f[k + 1] == "yozib") d++; val t = l.drop(d); if (t.isNotEmpty()) return Cmd("reply", mapOf("text" to text(t))) }
         Regex("^((oxirgisiga|oxirgi xabarga) )(.+) deb (javob )?(yoz|javob ber|yubor)$").find(s)?.let { val e = f.lastIndexOf("deb"); val st = if (f[0] == "oxirgisiga") 1 else 2; return Cmd("reply", mapOf("text" to text(l.subList(st, e)))) }
