@@ -269,6 +269,7 @@ object Buyruq {
         if (f.any { FAR.matches(it) }) return null
 
         // odam bilan bog'lanish (matn ichidagi so'zlar boshqa buyruqqa o'xshab qolmasin deb birinchi)
+        if (CLEAN.matches(s)) return Cmd("clean")
         write(l0)?.let { return it }
         call(l)?.let { return it }
         if (f.size > 12) return null
@@ -485,7 +486,8 @@ object Buyruq {
     /** Buyruqqa o'xshaydimi: oxirgi ikki so'zdan biri buyruq fe'li (suhbatdagi oddiy gap serverga ketmasin) */
     fun wish(t: String): Boolean { val l = flat(t).replace(Regex("[^a-z ]"), " ").trim().split(Regex("\\s+")); return l.size >= 2 && l.takeLast(2).any { VERB.matches(it) } }
 
-    private val PLAIN = setOf("answer", "hangup", "reject", "reject_text", "speaker", "mic", "read", "media", "volume", "sleep", "flash", "bright", "quiet", "battery", "time", "toggle", "shot", "photo", "close", "scroll", "nav", "tap_nth", "lock", "alarm", "timer", "ring_off", "ring_later", "map_off", "map_left", "scene", "mute", "stop", "similar", "mood", "set_home")
+    private val PLAIN = setOf("answer", "hangup", "reject", "reject_text", "speaker", "mic", "read", "media", "volume", "sleep", "flash", "bright", "quiet", "battery", "time", "toggle", "shot", "photo", "close", "scroll", "nav", "tap_nth", "lock", "alarm", "timer", "ring_off", "ring_later", "map_off", "map_left", "scene", "mute", "stop", "similar", "mood", "set_home", "clean")
+    private val CLEAN = Regex("^(telefon(im)?(ni|imni)? (tezlat|tezlashtir|tezroq qil|yengillat|yengillashtir)|telefon(im)? (qotyapti|qotib qoldi|qotayapti|sekin ishlayapti|sekinlashdi)|(telefon xotirasini|operativ xotirani|ramni|operativkani) (tozala|boshat)|(ortiqcha|keraksiz|fondagi) ilovalarni (yop|ochir|tozala))( ber)?$")
     /** Telefon ichidagi tanigich natijasi bilan darhol bajarsa bo'ladimi. Ism, matn va nomlar aniqroq (server) tanigichni kutadi. */
     fun sure(x: Cmd): Boolean = x.act in PLAIN || x.act == "call" && kin(x.s("who")) != null || x.act == "open" && APPS.any { it.first == x.s("app") } || x.act == "route" && x.a["home"] == true || x.act == "play" && x.s("query").isEmpty()
 

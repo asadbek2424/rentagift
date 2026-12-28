@@ -22,7 +22,9 @@ import java.util.concurrent.TimeUnit
 
 /** Server (ARES) buyruqlari. Har biri JSON qaytaradi yoki tushunarli xato tashlaydi. */
 object Commands {
-    fun run(c: Context, action: String, a: JSONObject): Any = UnlockActivity.need(c, action).let { Halt.check(); when (action) {
+    private val HANDS = setOf("tap", "type", "scroll", "nav", "open_app", "open_url", "settings", "toggle")
+
+    fun run(c: Context, action: String, a: JSONObject): Any = (if (action in HANDS && Calls.blocks()) throw IllegalStateException("Qo'ng'iroq ketyapti, ekranga tegmadim") else Unit).let { UnlockActivity.need(c, action) }.let { Halt.check(); when (action) {
         "info" -> info(c)
         "unlock" -> JSONObject().put("open", true) // qulf ochiqligi yuqorida tekshirildi
         "apps" -> apps(c, a.optString("query"))

@@ -25,10 +25,20 @@ object Stt {
     @Volatile var note = ""
         private set
     @Volatile private var busy = false
+    private var said = false
+    /** Model oxirgi marta ochilgan payt */
+    @Volatile var at = 0L
+        private set
 
     private fun dir(c: Context) = File(c.filesDir, "nutq")
     fun ready() = model != null
     fun has(c: Context) = File(dir(c), "tayyor").exists()
+
+    private val lock = Any()
+    private fun open(): Recognizer? = synchronized(lock) { model?.let { Recognizer(it, 16000f) } }
+
+    /** Xotira kam: model yopiladi, keyingi chaqiruvda qayta ochiladi */
+    fun free(): Boolean = synchronized(lock) { val m = model ?: return false; model = null; m.close(); true }
 
     /** Model bo'lsa ochadi, bo'lmasa fonda yuklab oladi */
     fun prepare(c: Context) {
@@ -39,10 +49,11 @@ object Stt {
                 if (!has(c)) load(c)
                 LibVosk.setLogLevel(LogLevel.WARNINGS)
                 val root = dir(c).listFiles()?.firstOrNull { it.isDirectory } ?: throw IllegalStateException("model papkasi yo'q")
-                model = Model(root.path)
+                val m = Model(root.path)
+                synchronized(lock) { model = m; at = android.os.SystemClock.elapsedRealtime() }
                 note = "Tayyor"
                 Log.i(AresService.TAG, "nutq modeli tayyor")
-                Journal.add(c, "internetsiz tanish tayyor")
+                if (!said) { said = true; Journal.add(c, "internetsiz tanish tayyor") }
             } catch (e: Throwable) {
                 note = "Yuklanmadi: ${e.message}"
                 Log.w(AresService.TAG, "nutq: ${e.message}")
@@ -89,9 +100,8 @@ object Stt {
 
     /** Butun gap → matn. Tayyor bo'lmasa null */
     fun text(pcm: ShortArray): String? {
-        val m = model ?: return null
         val t = android.os.SystemClock.elapsedRealtime()
-        return Recognizer(m, 16000f).use { r ->
+        return (open() ?: return null).use { r ->
             val x = loud(pcm)
             r.acceptWaveForm(x, x.size)
             JSONObject(r.finalResult).optString("text")
@@ -111,7 +121,7 @@ object Stt {
 
     /** Uzluksiz oqim: musiqa ustidan qisqa buyruqni tutish uchun */
     class Stream : AutoCloseable {
-        private val r = Recognizer(model, 16000f)
+        private val r = open() ?: throw IllegalStateException("model yopiq")
         private var n = 0
         fun push(b: ShortArray): String {
             r.acceptWaveForm(b, b.size)

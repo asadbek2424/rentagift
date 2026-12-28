@@ -25,6 +25,11 @@ object Calls {
         private set
     @Volatile var active = false
         private set
+    /** Qo'ng'iroq boshlangan payt */
+    @Volatile var since = 0L
+        private set
+    /** Qo'ng'iroqdan oldin boshlangan ish ekranni bosib yubormasin */
+    fun blocks() = (ringing || active) && AresService.askAt < since
     @Volatile private var number = ""
     @Volatile private var songPkg: String? = null
     private fun ok(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -38,6 +43,7 @@ object Calls {
                 TelephonyManager.EXTRA_STATE_OFFHOOK -> { ringing = false; active = true; if (!was.first && !was.second) songPkg = Device.playing(c)?.packageName ?: songPkg }
                 TelephonyManager.EXTRA_STATE_IDLE -> { ringing = false; active = false }
             }
+            if (!was.first && !was.second) since = android.os.SystemClock.elapsedRealtime()
             if (was != (ringing to active)) AresService.instance?.callChanged(was.first, was.second)
         }
     }

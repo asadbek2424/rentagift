@@ -173,8 +173,8 @@ class WakeService : Service() {
             val now = SystemClock.elapsedRealtime()
             if (h?.running == true && !deafNow) { Alive.ok(); if (now - beatAt > 60_000) { beatAt = now; Prefs.setBeat(this@WakeService) } }
             // tinglagich to'xtatib qo'yilgan, lekin hech kim mikrofon ishlatmayapti: uxlab qolgan, uyg'otamiz
-            val used = AresService.listening || AresService.talking || enrolling || AresService.pinning || h?.firing == true || FingerActivity.open
-            if (!used || h?.running == true) usedAt = now
+            val used = AresService.listening || AresService.talking || enrolling || AresService.pinning || h?.firing == true || FingerActivity.open || Himoya.mic
+            if (!used || h?.running == true || Himoya.mic) usedAt = now
             // «band» belgisi osilib qolgan (ovoz xizmati o'chib qolgan va h.k.): abadiy kutib turmaymiz
             val hung = used && now - usedAt > (if (AresService.talking) 150_000 else 75_000) && !enrolling && !FingerActivity.open
             if (hung) { Journal.add(this@WakeService, "band belgisi osilib qoldi, tozalandi"); AresService.instance?.unhang(); usedAt = now }
@@ -185,10 +185,12 @@ class WakeService : Service() {
                     doResume()
                 }
             } else asleep = 0
+            if (now - tidyAt > 60_000) { tidyAt = now; kotlin.concurrent.thread(name = "ares-xotira") { try { Xotira.tidy(this@WakeService) } catch (_: Exception) {} } }
             main.postDelayed(this, 4_000)
         }
     }
     private var asleep = 0
+    private var tidyAt = SystemClock.elapsedRealtime()
     private var beatAt = 0L
     private var usedAt = SystemClock.elapsedRealtime()
     @Volatile private var deafNow = false
