@@ -41,6 +41,7 @@ object Himoya : SensorEventListener {
     private var veil: View? = null
     private var veilAt = 0L
     private var bar = false
+    private var told = false
     /** Tinglagich qo'ng'iroq uchun vaqtincha to'xtatilgan */
     @Volatile var mic = false
         private set
@@ -90,10 +91,19 @@ object Himoya : SensorEventListener {
     override fun onSensorChanged(e: SensorEvent) {
         if (!running) return
         if (e.sensor.type == Sensor.TYPE_PROXIMITY) { near = e.values[0] < far; return }
-        for (i in 0..2) g[i] = if (first) e.values[i] else g[i] * 0.6f + e.values[i] * 0.4f
+        val v = fake() ?: e.values
+        for (i in 0..2) g[i] = if (first) v[i] else g[i] * 0.6f + v[i] * 0.4f
+        if (first) Log.i(AresService.TAG, "himoya: kuzatuv, og'ish %.1f %.1f %.1f, yaqin=$near".format(g[0], g[1], g[2]))
         first = false
         val on = pose.push(SystemClock.elapsedRealtime(), g[0], g[1], g[2], near)
         if (on && veil == null) { if (atEar()) cover() } else if (!on && veil != null) lift(true)
+    }
+
+    /** Emulyator sinovi: og'ish fayldan olinadi (faqat sinov yig'masida) */
+    private fun fake(): FloatArray? {
+        val c = AresApp.ctx ?: return null
+        if (c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return null
+        return try { java.io.File(c.filesDir, "ogish").readText().trim().split(":").map { it.toFloat() }.toFloatArray().takeIf { it.size == 3 } } catch (_: Exception) { null }
     }
 
     /** Ovoz telefonning quloq karnayidanmi (karnay yoki quloqchin emas) */
@@ -101,7 +111,9 @@ object Himoya : SensorEventListener {
         val c = AresApp.ctx ?: return false
         val am = c.getSystemService(AudioManager::class.java)
         @Suppress("DEPRECATION") val loud = am.isSpeakerphoneOn || Build.VERSION.SDK_INT >= 31 && am.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        return !loud && !Sound.headset(c)
+        val head = Sound.headset(c)
+        if (loud || head) { if (!told) { told = true; Log.i(AresService.TAG, "himoya: kerak emas (karnay=$loud, quloqchin=$head)") } } else told = false
+        return !loud && !head
     }
 
     @SuppressLint("ClickableViewAccessibility")
