@@ -55,7 +55,7 @@ object Ijro {
         return r
     }
 
-    private val OWN = setOf("answer", "hangup", "reject", "lock", "power", "battery", "time", "ring_off", "ring_later", "mute", "stop", "map_left", "set_home")
+    private val OWN = setOf("answer", "hangup", "reject", "lock", "power", "battery", "clean", "time", "ring_off", "ring_later", "mute", "stop", "map_left", "set_home")
     private const val DONE = "Bo'ldi"
     private fun q(t: String = DONE) = Res(t, silent = true)
 
@@ -113,6 +113,7 @@ object Ijro {
         "quiet" -> { gate(c); quiet(c, x.a["on"] == true); q() }
         "battery" -> { val b = c.getSystemService(android.os.BatteryManager::class.java); Res("${b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)} foiz" + if (b.isCharging) ", quvvat olyapti" else "", say = true) }
         "time" -> { val t = Calendar.getInstance(); Res("Soat ${t.get(Calendar.HOUR_OF_DAY)} dan ${t.get(Calendar.MINUTE)} daqiqa o'tdi", say = true) }
+        "clean" -> { val mb = Xotira.clean(c, 0); val r = Xotira.ram(c); Res((if (mb >= 50) "$mb megabayt bo'shatdim. " else "Yopadigan ortiqcha ilova qolmagan. ") + "Bo'sh joy: ${Xotira.gb(r.free)} gigabayt, jami ${Xotira.gb(r.total)}", say = true) }
         "toggle" -> { gate(c); val r = AresAccessibility.need().toggle(x.s("what"), x.a["on"] == true); q(if (r.optBoolean("changed", true)) DONE else "Allaqachon shunday") }
         "shot" -> { AresAccessibility.need().shot(); q("Saqladim") }
         "photo" -> { photo(c, x.a["front"] == true); q("Oldim") }

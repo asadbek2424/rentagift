@@ -621,6 +621,7 @@ class MainActivity : Activity() {
             knowCard()
             tgCard()
             powersCard()
+            speedCard()
             backgroundCard()
         }
         otherCard()
@@ -782,6 +783,26 @@ class MainActivity : Activity() {
         }
         switchRow(c, R.drawable.ic_phone, "Telefonni o'chirish va qayta yoqish", "«Ares, telefonni o'chirib qo'y»", Prefs.power(this)) { v -> Prefs.setPower(this, v) }
         if (AresAccessibility.instance == null) text(c, "Qulflash, o'chirish va sozlamalar uchun Ruxsatlar bo'limida «Maxsus imkoniyatlar»ni yoqing.", 13f, Color.parseColor("#ff8a65")).setPadding(0, dp(8), 0, 0)
+    }
+
+    private fun speedCard() {
+        val c = card()
+        text(c, "Telefon tezligi va qo'ng'iroq", 16f, GOLD, true)
+        switchRow(c, R.drawable.ic_phone, "Qo'ng'iroqda ekranni himoyalash", "Telefon quloqda bo'lsa, ekran bosilmaydi", Prefs.shield(this)) { v -> Prefs.setShield(this, v) }
+        if (AresAccessibility.instance == null) text(c, "Himoya uchun Ruxsatlar bo'limida «Maxsus imkoniyatlar»ni yoqing.", 13f, Color.parseColor("#ff8a65"))
+        switchRow(c, R.drawable.ic_tune, "Xotira kam qolsa, o'zi bo'shatsin", "30 daqiqadan beri ochilmagan ilovalar fondan yopiladi", Prefs.tidy(this)) { v -> Prefs.setTidy(this, v) }
+        val r = Xotira.ram(this)
+        row(c, "Tezkor xotira", "${Xotira.gb(r.free)} GB bo'sh, jami ${Xotira.gb(r.total)} GB", !r.tight)
+        val mine = text(c, "ARES'ning o'zi: …", 12f, DIM)
+        kotlin.concurrent.thread { val m = Xotira.own(); main.post { mine.text = "ARES'ning o'zi: $m MB" } }
+        val d = Xotira.disk()
+        if (d.first * 10 < d.second) row(c, "Ichki xotira", "${Xotira.gb(d.first)} GB qoldi. Joy kam bo'lsa telefon qotadi", false)
+        if (Xotira.killsAll(this)) row(c, "Sabab topildi", "«Amallarni saqlamaslik» yoqilgan: ilovalar chiqilgan zahoti yopiladi", false, "O'chirish") { open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
+        button(c, "Hozir bo'shatish") {
+            toastLike("Bo'shatyapman…")
+            kotlin.concurrent.thread { val mb = Xotira.clean(applicationContext, 0); main.post { toastLike(if (mb >= 50) "$mb MB bo'shadi" else "Yopadigan ortiqcha ilova yo'q"); render() } }
+        }
+        if (Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")) text(c, "Instagram qayta boshidan ochilmasligi uchun: oxirgi ilovalar oynasini oching, Instagram ustiga bosib turing va qulf belgisini bosing. Yana: Sozlamalar → Qo'shimcha sozlamalar → Xotirani kengaytirish.", 13f, DIM).setPadding(0, dp(8), 0, 0)
     }
 
     private fun otherCard() {

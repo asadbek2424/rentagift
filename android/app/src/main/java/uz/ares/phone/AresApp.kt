@@ -75,6 +75,12 @@ object Prefs {
     /** Telefonni o'chirish va qayta yoqish buyrug'i */
     fun power(c: Context) = p(c).getBoolean("can_power", true)
     fun setPower(c: Context, on: Boolean) = p(c).edit().putBoolean("can_power", on).apply()
+    /** Qo'ng'iroqda telefon quloqda bo'lsa, ekran bosilmaydi */
+    fun shield(c: Context) = p(c).getBoolean("shield", true)
+    fun setShield(c: Context, on: Boolean) = p(c).edit().putBoolean("shield", on).apply()
+    /** Xotira kam qolganda eski ilovalar fondan yopiladi */
+    fun tidy(c: Context) = p(c).getBoolean("tidy", true)
+    fun setTidy(c: Context, on: Boolean) = p(c).edit().putBoolean("tidy", on).apply()
     /** Ekran chetidagi nur va miya */
     fun glow(c: Context) = p(c).getBoolean("glow", true)
     fun setGlow(c: Context, on: Boolean) = p(c).edit().putBoolean("glow", on).apply()

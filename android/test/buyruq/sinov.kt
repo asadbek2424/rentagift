@@ -1,3 +1,4 @@
+import uz.ares.phone.Quloqda
 import uz.ares.phone.Buyruq
 import uz.ares.phone.Buyruq.Ish
 var bad = 0; var n = 0
@@ -29,5 +30,13 @@ fun main() {
     for (x in listOf("bugun havo juda yaxshi ekan", "keyin bozorga boramiz", "do'xtir", "uchun", "boda", "siz shuningdek boshqa hukumatlar", "ol", "xonani uchun", "men o'chirib qo'ydim uni", "ona")) k(x, "-", Ish.MUSIQA, true)
     for ((a, b) in listOf("onam" to "ona", "Мама" to "ona", "oyijon" to "ona", "dadam" to "dada", "Akmal" to null, "akam" to "aka")) { n++; if (Buyruq.kin(a) != b) { bad++; println("XATO kin $a ${Buyruq.kin(a)}") } }
     for ((a, b) in listOf("Onajonim ❤️" to "ona", "Oyijon" to "ona", "Akmal aka" to null, "Мама" to "ona")) { n++; if (Buyruq.kinName(a) != b) { bad++; println("XATO kinName $a ${Buyruq.kinName(a)}") } }
+    t("Telefonni tezlat", "clean"); t("telefon qotyapti", "clean"); t("ortiqcha ilovalarni yop", "clean"); t("telefonni o'chir", "power action=off")
+    // quloqdagi holat: og'ish (x, y, z) va yaqinlik
+    fun q(nom: String, want: Int, x: Float, y: Float, z: Float, near: Boolean = false) { n++; val g = Quloqda.look(x, y, z, near); if (g != want) { bad++; println("XATO quloq $nom: $g") } }
+    q("o'ng quloqda", 1, -4f, 8f, 1f); q("chap quloqda", 1, 5f, 7f, -2f); q("yotib quloqda", 1, 9.5f, 1f, 1f); q("yaqinlik sezdi", 1, 0.5f, 8.5f, 3f, true)
+    q("qo'lda qarab turibdi", -1, 0.5f, 7f, 6.5f); q("stolda", -1, 0f, 0f, 9.8f); q("tik, yuz oldida", -1, 0.3f, 9.7f, 0.8f); q("noaniq", 0, 1.5f, 8f, 4.5f)
+    run { n++; val z = Quloqda(); var t = 0L; fun go(ms: Int, x: Float, y: Float, zz: Float): Boolean { var r = z.on; repeat(ms / 50) { t += 50; r = z.push(t, x, y, zz, false) }; return r }
+        val a = go(600, 0.5f, 7f, 6.5f); val b = go(300, -4f, 8f, 1f); val c = go(400, -4f, 8f, 1f); z.open(); val d = go(2000, -4f, 8f, 1f); val e = go(600, 0.5f, 7f, 6.5f); val f = go(700, -4f, 8f, 1f)
+        if (listOf(a, b, c, d, e, f) != listOf(false, false, true, false, false, true)) { bad++; println("XATO quloq ketma-ketligi $a $b $c $d $e $f") } }
     println(if (bad == 0) "BUYRUQ HAMMASI OTDI $n" else "XATO $bad / $n"); if (bad > 0) kotlin.system.exitProcess(1)
 }

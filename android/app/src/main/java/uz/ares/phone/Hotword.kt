@@ -108,7 +108,10 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             // chaqirmasdan: oxirgi suhbatdan 60 s ichida yoki ish ketayotganda (musiqa, qo'ng'iroq, budilnik, yo'l)
             var tick = 0
             var ish = Buyruq.Ish.YOQ
-            fun free() = Prefs.free(ctx) && !Prefs.hush(ctx) && Stt.ready() && probe == null && (SystemClock.elapsedRealtime() < freeUntil || ish != Buyruq.Ish.YOQ)
+            // video ilovasi ekranda ochiq turibdi: barmoq bilan boshqariladi, og'ir tanish telefonni qotirmasin
+            var watching = false
+            var rest = 0
+            fun free() = Prefs.free(ctx) && !Prefs.hush(ctx) && Stt.ready() && probe == null && (SystemClock.elapsedRealtime() < freeUntil || ish != Buyruq.Ish.YOQ && !(ish == Buyruq.Ish.MUSIQA && watching))
             // kuchaytirish: past eshitilgan ovoz model o'rgangan balandlikka keltiriladi (o'lchov: android/test/wake/uzoq.py)
             val seg = ArrayDeque<ShortArray>()
             var gain = 0f
@@ -142,8 +145,11 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 val loud = level > maxOf(6.0, noise * 1.3)
                 noise = if (loud) noise * 0.997 + level * 0.003 else noise * 0.95 + level * 0.05
                 val was = hang > 0
-                if (tick++ % 12 == 0) ish = try { Holat.now(ctx) } catch (_: Exception) { Buyruq.Ish.YOQ }
-                if (free()) { val e = ear ?: Ear(owner).also { ear = it; it.start() }; e.offer(b, loud, ish) } else ear?.idle()
+                if (tick++ % 12 == 0) {
+                    ish = try { Holat.now(ctx) } catch (_: Exception) { Buyruq.Ish.YOQ }
+                    watching = ish == Buyruq.Ish.MUSIQA && !Sound.headset(ctx) && Device.playing(ctx)?.packageName == Xotira.front
+                }
+                if (free()) { rest = 0; val e = ear ?: Ear(owner).also { ear = it; it.start() }; e.offer(b, loud, ish) } else if (ear != null) { ear?.idle(); if (++rest > 375) { ear?.stop(); ear = null; rest = 0 } } // 30 s kerak bo'lmadi: xotira bo'shaydi
                 if (loud) hang = 20 else if (hang > 0) hang--
                 if (loud && level > loudest) loudest = level
                 if (hang == 0) {
@@ -316,7 +322,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
     private fun hear(text: String, ish: Buyruq.Ish, win: Boolean): Buyruq.Cmd? {
         if (text.isBlank()) return null
         Buyruq.near(text, ish, free = true)?.let { return it }
-        return if (win) Buyruq.parse(text, ish)?.takeIf { Buyruq.sure(it) && it.act !in setOf("power", "stop") } else null
+        return if (win && ish != Buyruq.Ish.QONGIROQ && ish != Buyruq.Ish.JIRINGLAYAPTI) Buyruq.parse(text, ish)?.takeIf { Buyruq.sure(it) && it.act !in setOf("power", "stop") } else null
     }
 
     /**

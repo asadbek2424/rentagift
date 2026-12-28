@@ -28,6 +28,7 @@ class AresAccessibility : AccessibilityService() {
     }
 
     private var lastCheck = 0L
+    private var callCheck = 0L
 
     /**
      * Telefon ishlatilayotganini shu yerda bilamiz: ARES xizmati yoki «ARES» tinglagichi o'lib qolgan bo'lsa — tiklaymiz.
@@ -35,6 +36,8 @@ class AresAccessibility : AccessibilityService() {
      */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val now = android.os.SystemClock.elapsedRealtime()
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) event.packageName?.let { try { Xotira.seen(this, it.toString()) } catch (_: Exception) {} }
+        if (now - callCheck > 1_500) { callCheck = now; Himoya.check(this) }
         if (now - lastCheck < 15_000) return
         lastCheck = now
         if (!Prefs.paired(this)) return

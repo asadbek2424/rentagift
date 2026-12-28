@@ -528,6 +528,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     /** 60 soniya ichida «Ares»siz aytilgan, telefon tushunmagan buyruq: AI'ga (faqat egasining ovozi) */
     fun freeAsk(pcm: ShortArray) {
+        askAt = android.os.SystemClock.elapsedRealtime()
         if (busy || listening || !connected) return
         lastAskVoice = true
         askAudio(Heard(Recorder.wav(listOf(pcm)), true, UUID.randomUUID().toString().take(8), false), "suhbat")
@@ -595,7 +596,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         if (Calls.ringing && !wasRinging && Sound.headset(this)) main.postDelayed({ if (Calls.ringing) pool.execute { val w = Calls.who(this); main.post { if (Calls.ringing) announce("$w qo'ng'iroq qilyapti") } } }, 900)
         if (!Calls.ringing && !Calls.active && (wasRinging || wasActive)) main.postDelayed({ Calls.resumeSong(this) }, 2000)
         // panel avval chiqsin: shundan keyin ochilgan mikrofon qo'ng'iroq paytida ham eshitadi
-        if (Calls.ringing || Calls.active) CallBar.show() else CallBar.hide()
+        if (Calls.ringing || Calls.active) { CallBar.show(); Stt.prepare(this) } else CallBar.hide()
+        Himoya.check(this)
         main.postDelayed({ WakeService.instance?.reloadAudio() }, 700)
         if (Calls.active) main.postDelayed({ if (Calls.active) Journal.add(this, if (WakeService.isDeaf()) "qo'ng'iroqda mikrofon berilmadi: «Qo'yish» tugmasi ishlaydi" else "qo'ng'iroqda ham eshityapman") }, 9_000)
     }
@@ -613,6 +615,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     }
 
     fun askText(text: String) {
+        askAt = android.os.SystemClock.elapsedRealtime()
         Buyruq.parse(text, Holat.now(this))?.takeIf { it.act != "unlock" }?.let { lastAskVoice = false; curRid = ""; runLocal(it, text); return }
         lastAsk = text
         lastAskVoice = false
@@ -627,6 +630,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     /** Ibora eshitildi (yoki tugma bosildi): server javob beruvchini tayyorlab turadi. Ovoz yuborilmaydi. */
     fun woke(phrase: String, p: Float) {
+        askAt = android.os.SystemClock.elapsedRealtime()
+        Stt.prepare(this) // xotira kam paytda yopilgan bo'lsa, qayta ochiladi
         send(JSONObject().put("type", "woke").put("phrase", phrase).put("p", p.toDouble()).put("locked", ListenActivity.locked(this)))
     }
 
@@ -1006,6 +1011,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     }
 
     companion object {
+        /** Egasi oxirgi marta buyruq bergan payt */
+        @Volatile var askAt = 0L
         const val TAG = "ARES"
         const val NOTIF_ID = 7
         const val ACTION_LISTEN = "uz.ares.LISTEN"

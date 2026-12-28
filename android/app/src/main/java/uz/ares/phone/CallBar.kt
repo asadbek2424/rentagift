@@ -46,6 +46,8 @@ object CallBar {
         box.postDelayed({ val l = IntArray(2); q.getLocationOnScreen(l); android.util.Log.i(AresService.TAG, "qoyish tugmasi ${l[0] + q.width / 2} ${l[1] + q.height / 2}") }, 500)
     }
 
+    fun shown() = v != null
+
     fun hide() {
         val x = v
         v = null
