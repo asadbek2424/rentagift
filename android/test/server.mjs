@@ -185,6 +185,12 @@ adb('emu','gsm','call','998904445566');await until(()=>/=1/.test(tel()),10000);a
 const xabar=async(k,m)=>{adb('shell',`am start -n uz.sinov.tube/.Main --es kim '${k}' --es matn '${m}'`);await zz(2500)};
 await xabar('Doniyor aka','Ertaga soat 9 da kel');r=await ayt('Xabarlarni o\'qi');tk('«Xabarlarni o\'qi»',yes(r,'read')&&/Doniyor aka: Ertaga soat 9 da kel/.test(r.data.text),r);
 r=await ayt('Javob yoz: xo\'p, boraman');await zz(1200);tk('«Javob yoz: …»: ekran ochilmay yuborildi',yes(r,'reply')&&/javob Doniyor aka: Xo'p, boraman/.test(sl()),{r,s:sl().slice(-300)});
+// begona chatga ketmasin: ilovada eski guruh ochiq turibdi
+{adb('install','-r',T+'uz.sinov.xabar.apk');adb('shell','am','start','-W','-n','uz.sinov.xabar/.Main');await zz(1500);adb('shell','input','keyevent','3');await zz(1000);const ch=()=>[...sl().matchAll(/chat \[(.*?)\] (.*)/g)].map(x=>x[1]+'|'+x[2]);
+r=await ayt("Telegramga kirib, onamga salom deb xabar yubor");await zz(1500);tk('guruh ochiq turganda «…onamga xabar yubor»: faqat onamga ketdi',yes(r,'message')&&ch().join()==='Onajonim|Salom',{r,ch:ch()});
+adb('shell','am','force-stop','uz.sinov.xabar');r=await ayt("Telegramga kirib, Doniyor akaga salom deb xabar yubor",90000);await zz(1000);ck('chat ochilmasa: guruhga yuborilmadi',!r.data?.done&&ch().length===1,{r,ch:ch()});adb('shell','input','keyevent','4');await zz(800);
+adb('shell','am','start','-W','-n','uz.sinov.xabar/.Main');await zz(1200);const f0=await cmd('tap',{text:'Send',to:'Onajonim',free:['send']});ck('AI begona chatda «Yuborish»ni bosolmaydi',!f0.ok&&/Sinfdoshlar/.test(f0.error)&&ch().length===1,{f0,ch:ch()});
+adb('shell','input','keyevent','3');adb('uninstall','uz.sinov.xabar');await zz(800)}
 r=await ayt('Doniyor akaga sms yubor: keldim');await zz(1500);tk('«…ga sms yubor»: SMS ketdi',yes(r,'message')&&/SMS/.test(r.data.text),r);
 await media('play');adb('shell',"am start -W -a android.intent.action.VIEW -d 'https://www.youtube.com/watch?v=AApL3GzB0PQ' uz.sinov.tube");await zz(2500);const mst=async()=>tube(await media('status'));
 r=await ayt('to\'xtat');tk('musiqada «to\'xtat»: to\'xtadi',yes(r,'media')&&(await mst())?.playing===false,r);r=await ayt('davom et');tk('«davom et»',yes(r,'media')&&(await mst())?.playing===true,r);

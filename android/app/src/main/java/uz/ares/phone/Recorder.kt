@@ -12,6 +12,8 @@ import kotlin.math.min
  */
 object Recorder {
     private const val F = 512 // 32 ms
+    /** Oxirgi so'z tugagan payt (tezlik o'lchovi) */
+    @Volatile var endAt = 0L
 
     /**
      * head — uyg'onish iborasidan keyin to'xtamay davom etgan gapning boshi (bo'lsa, gap boshlangan hisoblanadi).
@@ -37,7 +39,7 @@ object Recorder {
         val b = ShortArray(F)
         while (total < maxMs) {
             if (stop()) return null
-            if (asked && take.hit != null) break
+            if (asked && take.hit?.let { silent >= Buyruq.more(it) } == true) break
             if (Thread.currentThread().isInterrupted || !mic.read(b)) break
             total += 32
             var s = 0L
@@ -48,6 +50,7 @@ object Recorder {
             if (p > 0.5f || (p > 0.35f && silent == 0 && spoke > 0)) {
                 spoke += 32
                 silent = 0
+                endAt = android.os.SystemClock.elapsedRealtime()
                 if (asked) { asked = false; take.more() }
                 if (first < 0) first = out.size
             } else silent += 32

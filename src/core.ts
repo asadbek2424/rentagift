@@ -272,6 +272,7 @@ export function createCore(bot: Bot, workspace: string) {
                 `2. Eng qisqa yo'l: phone_do (telefonning tayyor buyruqlari: qo'ng'iroq, go'shak, xabar o'qish va javob, musiqa, budilnik, ovozsiz, yo'l, skrinshot…) yoki maxsus tool. Bo'lmasa ilovani och → phone_screen → phone_steps bilan bir necha qadamni birdan bajar.\n` +
                 `3. Har bosqichdan keyin yangi ekranga qarab natijani TEKSHIR. Matn yetmasa phone_screenshot bilan ko'r.\n` +
                 `4. Chiqmasa, sababini o'yla va BOSHQA yo'l bilan yana urin (qidiruv, menyu, sozlama, brauzer) — kamida 3 xil yo'l. Bir xil qadamni takrorlama. Oldin bajarib bo'lingan ishni (yuborilgan xabar, qilingan qo'ng'iroq) qayta qilma.\n` +
+                `XABAR: kontaktga yozish — faqat phone_message (chatni o'zi topadi va kimligini tekshiradi). Ochiq turgan chatga hech qachon ko'r-ko'rona yozma: ilova ochilganda oldingi chat turgan bo'ladi, avval sarlavhasini tekshir. Guruhga yoki kontaktda yo'q odamga — chatni ochib, sarlavha egasi aytgan nom bilan bir xil bo'lsa yoz. Xabar ketganiga ishonching bo'lmasa, qayta yuborma, egasiga ayt.\n` +
                 `5. Bir gapda bir necha ish aytilgan bo'lsa, hammasini tartib bilan bajar.\n` +
                 `SO'RAMA, bajar. Savol faqat uch holatda: bir xil mos ikki odam; hech narsa topilmadi yoki gap umuman tushunarsiz; pul o'tkazish yoki butunlay o'chirish (bitta «Ha»).\n` +
                 `Savolga javob kerak bo'lsa (kurs, ob-havo, yangilik, narx) — WebSearch bilan bir marta qidir. Oddiy bilimni qidirmay ayt.\n` +
@@ -281,6 +282,7 @@ export function createCore(bot: Bot, workspace: string) {
               ? `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu TELEFONDA bajariladigan qisqa buyruq: mcp__phone__* tool'lari bilan darhol bajar ` +
                 `(eslatma — mcp__reminders__reminder_add). Reja tuzma, boshqa agentlarga topshirma, ortiqcha savol berma. ` +
                 `Musiqa yoki video qo'yish — phone_play (qidirib qo'yib ham beradi, ekranni o'qish shart emas). Ekranda ishlash kerak bo'lsa — avval phone_screen. Bir gapda bir necha ish bo'lsa, hammasini bajar. Natijani 1 gapda ayt, "bajarildi" deb yolg'on yozma.\n` +
+                `Kontaktga xabar — faqat phone_message; ochiq turgan chatga yozma, u boshqa odamniki bo'lishi mumkin. ` +
                 `Maxsus tool bo'lmasa — phone_do. Ish ko'p qadamli chiqsa, tool xato bersa yoki 2 urinishda uddalamasang — faqat KATTA deb yoz: kuchliroq model davom ettiradi.\n`
               : `Sen ARES'san — Yusufbekning shaxsiy yordamchisi. Bu ODDIY savol: tez va to'g'ri javob ber.\n` +
             `Joriy/o'zgaruvchan ma'lumot (kurs, narx, ob-havo, yangilik, "hozir/bugun/eng yangi") kerak bo'lsa — WebSearch bilan BIR marta qidir, kerak bo'lsa WebFetch bilan bitta sahifani o'q, keyin javob ber. Ko'pi bilan 2 qidiruv.\n` +

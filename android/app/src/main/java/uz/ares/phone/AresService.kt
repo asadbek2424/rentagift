@@ -260,7 +260,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 pool.execute {
                     val had = Ijro.waiting()
                     val r = if (mineNow) try { Ijro.answerPending(this, text) } catch (_: InterruptedException) { null } else null
-                    val x = if (r == null && mineNow && !had) Buyruq.parse(text, Holat.now(this))?.takeIf { it.act != "unlock" } else null
+                    val x = if (r == null && mineNow && !had) Buyruq.parse(text, Holat.now(this)) else null
                     send(JSONObject().put("type", "tried").put("rid", rid).put("take", r != null || x != null || had))
                     if (r != null) main.post { finishLocal(r, text, "javob") }
                     else if (x != null) main.post { runLocal(x, text) }
@@ -534,7 +534,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         askAudio(Heard(Recorder.wav(listOf(pcm)), true, UUID.randomUUID().toString().take(8), false), "suhbat")
     }
 
-    private val MUTE_ACTS = setOf("call", "answer", "hangup", "reject", "speaker", "mic", "lock", "power", "type", "shot", "mute", "stop", "play")
+    private val MUTE_ACTS = setOf("call", "answer", "hangup", "reject", "speaker", "mic", "lock", "power", "type", "shot", "mute", "stop", "play", "media", "volume", "open", "unlock", "chain")
 
     private fun finishLocal(r: Ijro.Res, text: String, act: String) {
         busy = false
@@ -551,8 +551,9 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         when {
             r.say || !r.ok -> speak(r.text)
             act in MUTE_ACTS -> {}
-            Sound.headset(this) || Device.playing(this) != null || Sound.held != null || !lastAskVoice -> pool.execute { Sound.chime(false) }
-            else -> speak("Bo'ldi")
+            // bajardi: gapirmaydi. Musiqa yoki quloqchinda umuman jim, bo'lmasa qisqa signal
+            Sound.headset(this) || Device.playing(this) != null || Sound.held != null -> {}
+            else -> pool.execute { Sound.chime(false) }
         }
         if (Ijro.waiting() && lastAskVoice) main.postDelayed({ listenAfterTalk() }, 700)
     }
@@ -696,7 +697,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
                 val x = if (p == null) Buyruq.near(t, Holat.now(this), free = false) else null
                 main.post {
                     if (p != null) finishLocal(p, t, "javob")
-                    else if (x != null && x.act != "unlock") runLocal(x, t)
+                    else if (x != null) runLocal(x, t)
                     else finishLocal(Ijro.Res(if (!Stt.ready()) "Internet yo'q, oflayn tanish paketi hali yuklanmagan" else if (t.isBlank()) "Eshitmadim, qaytaring" else "Internet yo'q. Bu buyruqqa internet kerak", ok = false, say = true), t, "")
                 }
             }
@@ -719,6 +720,8 @@ class AresService : Service(), TextToSpeech.OnInitListener {
 
     /** «ARES» eshitildi yoki «Gapirish» bosildi: tinglash → yozish → yuborish */
     @Volatile private var lastAskVoice = false
+    /** Hozirgi ish egasining aniq tanilgan ovozi bilan buyurilganmi (ekran paroli faqat shunda ishlatiladi) */
+    fun byVoice() = busy && lastAskVoice && Take.margin >= 0.3f
     private var followCount = 0
 
     /** Javobdan keyin: ovozli suhbat bo'lsa — «ARES»siz yana tinglaymiz (sozlamada yoqilsa, ko'pi bilan 3 marta) */
@@ -763,6 +766,19 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         tts?.stop()
         pendingVoice = null
         stopVoice()
+        // telefon buyruqni gap tugashi bilan tushundi: signalsiz, musiqani to'xtatmasdan darhol bajaradi
+        if (fromWake && ready?.cmd != null && ready.mine && !Ijro.waiting()) {
+            Hotword.empty = false
+            Sound.release(this)
+            WakeService.resume()
+            WakeService.quiet(this, 1200, false)
+            lastAskVoice = true
+            curRid = ready.rid
+            val end = Recorder.endAt
+            Journal.add(this, "gapdan ${android.os.SystemClock.elapsedRealtime() - end} ms keyin boshladi: ${ready.cmd.act}")
+            Overlay.remove()
+            return runLocal(ready.cmd, ready.said)
+        }
         if (!micInFg) {
             // xizmat mikrofonsiz boshlangan — egasi bosgan paytda mikrofon turini qo'shib ko'ramiz
             try {

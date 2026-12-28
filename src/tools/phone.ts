@@ -121,8 +121,8 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
       ),
       tool(
         "phone_tap",
-        "Ekrandagi elementni bosish: ref (phone_screen'dan) yoki ko'rinib turgan matn. Egasi buyurgan ishdagi «Yuborish» kabi tugmani ham o'zing bos, so'rama (to'lov tugmasida telefon o'zi so'raydi). Natija — yangi ekran.",
-        { ref: z.number().int().min(0).optional(), text: z.string().max(120).optional(), long: z.boolean().optional() },
+        "Ekrandagi elementni bosish: ref (phone_screen'dan) yoki ko'rinib turgan matn. Egasi buyurgan ishdagi «Yuborish» kabi tugmani ham o'zing bos, so'rama (to'lov tugmasida telefon o'zi so'raydi). CHATDA «Yuborish»ni bosayotganda to — egasi aytgan odam yoki guruh nomi (majburiy): telefon ochiq chat o'shaniki ekanini tekshiradi. Natija — yangi ekran.",
+        { ref: z.number().int().min(0).optional(), text: z.string().max(120).optional(), long: z.boolean().optional(), to: z.string().max(100).optional() },
         async (a) => {
           if (a.ref === undefined && !a.text) return fail("ref yoki text kerak");
           try {
@@ -171,7 +171,7 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
       ),
       tool(
         "phone_steps",
-        "Ekranda BIR NECHA qadamni birdan bajarish (tez). Qadamlar ketma-ket: {do:'open',app}, {do:'tap',text|ref}, {do:'type',text}, {do:'scroll',dir}, {do:'nav',key}, {do:'wait',ms}. " +
+        "Ekranda BIR NECHA qadamni birdan bajarish (tez). Qadamlar ketma-ket: {do:'open',app}, {do:'tap',text|ref,to?} (chatda «Yuborish» uchun to — kimga), {do:'type',text}, {do:'scroll',dir}, {do:'nav',key}, {do:'wait',ms}. " +
           "ref faqat oxirgi ko'rilgan ekranga tegishli, ekran o'zgargach text bilan bos. Qadam chiqmasa, shu yerda to'xtaydi. Natija — oxirgi ekran.",
         {
           steps: z
@@ -181,6 +181,7 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
                 text: z.string().max(4000).optional(),
                 ref: z.number().int().min(0).optional(),
                 app: z.string().max(80).optional(),
+                to: z.string().max(100).optional(),
                 dir: z.enum(["down", "up"]).optional(),
                 key: z.enum(["back", "home", "recents", "notifications"]).optional(),
                 ms: z.number().int().min(100).max(5000).optional(),
@@ -195,7 +196,7 @@ export function createPhoneServer(workspace: string, ownerText: string | (() => 
           try {
             for (const s of steps) {
               if (s.do === "open") await phoneCommand("open_app", { query: s.app ?? s.text ?? "" }, 15_000), (last = null), await new Promise((r) => setTimeout(r, 900));
-              else if (s.do === "tap") last = await phoneCommand<Screen>("tap", { ...(s.ref !== undefined ? { ref: s.ref } : { text: s.text }), free: freeKinds(said()) }, 70_000);
+              else if (s.do === "tap") last = await phoneCommand<Screen>("tap", { ...(s.ref !== undefined ? { ref: s.ref } : { text: s.text }), ...(s.to ? { to: s.to } : {}), free: freeKinds(said()) }, 70_000);
               else if (s.do === "type") last = await phoneCommand<Screen>("type", { ...(s.ref !== undefined ? { ref: s.ref } : {}), text: s.text ?? "" }, 20_000);
               else if (s.do === "scroll") last = await phoneCommand<Screen>("scroll", { dir: s.dir ?? "down" }, 15_000);
               else if (s.do === "nav") last = await phoneCommand<Screen>("nav", { key: s.key ?? "back" }, 15_000);

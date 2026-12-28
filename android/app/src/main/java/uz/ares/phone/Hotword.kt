@@ -285,19 +285,20 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                     same = if (p == partial && p.isNotEmpty()) same + 1 else 0
                     partial = p
                     // jimlik kelsa — gap tugagan; musiqa ustidan esa jimlik bo'lmaydi: matn o'zgarmay qolsa tekshiriladi
-                    if (calm < 5 && same != 5 && gap.size <= 62) continue
+                    if (calm != 3 && calm < 5 && same != 3 && same != 5 && gap.size <= 62) continue
                     val win = SystemClock.elapsedRealtime() < freeUntil
                     val end = calm >= 5 || gap.size > 62
                     val text = if (end) st.end() else p
                     val w = text.split(" ")
-                    val x = if (calm >= 5) hear(text, ish, win) else (minOf(3, w.size) downTo 1).firstNotNullOfOrNull { hear(w.takeLast(it).joinToString(" "), ish, win) }
+                    val x = if (calm >= 3) hear(text, ish, win)?.takeIf { end || Buyruq.more(it) == 0 } else (minOf(3, w.size) downTo 1).firstNotNullOfOrNull { hear(w.takeLast(it).joinToString(" "), ish, win) }
                     if (x != null) {
                         val n = PhraseSpotter.STEP
                         val pcm = ShortArray(gap.size * n); gap.forEachIndexed { i, a -> System.arraycopy(boost(a, g), 0, pcm, i * n, n) }
-                        val cut = trim(if (calm >= 5) pcm else pcm.copyOfRange(maxOf(0, pcm.size - 16000 * 2), pcm.size))
+                        val cut = trim(if (calm >= 3) pcm else pcm.copyOfRange(maxOf(0, pcm.size - 16000 * 2), pcm.size))
                         val sv = who.embed(cut)?.let { owner.rankLong(ctx, it) } ?: -9f
                         val need = Owner.LONG[sens0()] + 0.1f // chaqirilmagan: chegara yumshatilmaydi
                         Journal.add(ctx, (if (sv >= need) "chaqirmasdan: " else "chaqirmasdan rad etildi (begona ovoz): ") + "${x.act}, ovoz %.1f / %.1f".format(sv, need))
+                        Take.margin = sv - need
                         if (sv >= need && on) { keep(); main.post { AresService.instance?.runFree(x) } }
                         clear()
                     } else if (end) {
@@ -360,7 +361,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 AresService.instance?.prelisten()
                 kotlin.concurrent.thread { Sound.chime(true) }
                 cmd = Recorder.record(ctx, mic, waitMs = 5500, wake = said, pre = head) { !AresService.listening }
-                if (cmd != null) Sound.chime(false)
+                if (cmd != null && cmd.cmd == null) Sound.chime(false)
             }
         } catch (e: Exception) {
             Log.w(AresService.TAG, "fire: ${e.message}")

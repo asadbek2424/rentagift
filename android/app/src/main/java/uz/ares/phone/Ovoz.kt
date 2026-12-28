@@ -31,9 +31,11 @@ class Take(private val c: Context, private val wake: ShortArray?) {
     fun pause(pcm: ShortArray, wav: () -> ByteArray) {
         val g = ++gen
         job = pool.submit(Callable {
+            // ovoz egasi va so'zlar bir vaqtda tekshiriladi
+            val tf = words.submit(Callable { Stt.text(Hotword.trim(pcm)) })
             val ok = mine(c, wake, pcm)
             if (ok) {
-                val t = Stt.text(Hotword.trim(pcm))
+                val t = try { tf.get(4, TimeUnit.SECONDS) } catch (_: Exception) { null }
                 val x = t?.let { Buyruq.near(it, Holat.now(c), free = false, strict = true) }?.takeIf { Buyruq.sure(it) }
                 if (g == gen) { said = t ?: ""; hit = x }
             }
@@ -52,6 +54,9 @@ class Take(private val c: Context, private val wake: ShortArray?) {
 
     companion object {
         private val pool = Executors.newSingleThreadExecutor()
+        private val words = Executors.newSingleThreadExecutor()
+        /** Oxirgi buyruqda ovoz chegaradan qancha yuqori: qulf paroli faqat aniq ovozda ishlatiladi */
+        @Volatile var margin = 0f
 
         fun mine(c: Context, wake: ShortArray?, pcm: ShortArray): Boolean {
             val o = Owner.load(c) ?: return false
@@ -66,6 +71,7 @@ class Take(private val c: Context, private val wake: ShortArray?) {
             val own = if (wake == null) s else SpeakerId(c).embed(if (cut.size > 16000 * 5) cut.copyOf(16000 * 5) else cut)?.let { o.rankLong(c, it) } ?: return false
             val low = need - if (cut.size < 16000) 0.9f else 0.4f // qisqa gapda o'lchov noaniqroq
             Log.i(AresService.TAG, "buyruq egasi=%.2f chegara=%.2f, o'zi=%.2f/%.2f (%.1f s, %d ms)".format(s, need, own, low, all.size / 16000f, android.os.SystemClock.elapsedRealtime() - t))
+            margin = s - need
             return s >= need && own >= low
         }
     }
