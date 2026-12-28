@@ -117,7 +117,7 @@ object Buyruq {
     private const val STOP = "(toxtat|toxtating|toxtatib qoy|toxtatib tur|toxta|toxtasin|pauza|pauza qil|pauzaga qoy|stop|jim)"
     private fun r(p: String) = Regex("^(?:$p)$")
 
-    private val NEXT = r("(musiqani |qoshiqni )?(keyingisi|keyingisini|keyingi|keyingisiga|keyingisiga ot|otkaz|otkazib yubor|otkazvor|boshqasini|boshqasi)( $PUT| ot)?|(keyingi|boshqa) (qoshiq|qoshiqni|qoshiqqa|musiqa|musiqani|musiqaga|trek|trekni|video|videoni)( $PUT| ot)?|(qoshiq|musiqa|qoshiqni|musiqani) (almashtir|otkaz|ozgartir|almashtirib ber)")
+    private val NEXT = r("(musiqani |qoshiqni )?(keyingisi|keyingisini|keyingi|keyingisiga|keyingisiga ot|otkaz|otkazib yubor|otkazvor|boshqasini|boshqasi)( $PUT| ot)?|(keyingi|boshqa) (qoshiq|qoshiqni|qoshiqqa|musiqa|musiqani|musiqaga|trek|trekni|video|videoni)( $PUT| ot)?|(qoshiq|musiqa|qoshiqni|musiqani) (almashtir|otkaz|ozgartir|almashtirib ber|ozgartirib ber|ozgartirvor|almashtirvor|ozgartirgin|almashtirgin|ozgartirib yubor)|(musiqani |qoshiqni )?(boshqasiga|keyingisiga) (ol|ot|otkaz|almashtir|ozgartir)|(boshqa|keyingi) (qoshiqqa|musiqaga|trekka|videoga) (ol|ot|otkaz|almashtir)")
     private val PREV = r("(oldingisi|oldingisini|avvalgisi|avvalgisini|oldingi|avvalgi)( (qoshiq|qoshiqni|musiqa|musiqani|trek|video|videoni))?( $PUT| qaytar| qayt)?")
     private val GO = r("(musiqani |qoshiqni |videoni )?(davom et|davom ettir|davom etsin|davom ettirib yubor|davom|davomini qoy|qaytadan qoy|play|qoyib yubor)")
     private val BEGIN = r("(qoshiqni |musiqani |videoni )?(boshidan|boshiga|boshidan boshla)( $PUT| boshla| qaytar| qayt)?")
@@ -258,7 +258,63 @@ object Buyruq {
         return null
     }
 
+    /** Bitta gap — bitta yoki bir nechta ish: «telefonni och, YouTube'ga kir, musiqa qo'y» → Cmd("chain") */
     fun parse(text: String, now: Ish = Ish.YOQ): Cmd? {
+        if (text.length > 400) return null
+        val l = strip(words(text))
+        val raw = if (l.size in 3..30) steps(l, now, null)?.takeIf { it.isNotEmpty() } else null
+        val c = raw?.let { fold(it) }
+        if (c != null && raw.first().act in FIRST) return pack(c)
+        one(text, now)?.let { return it }
+        return if (c != null && c.size > 1) pack(c) else null
+    }
+
+    private fun pack(l: List<Cmd>) = if (l.size == 1) l[0] else Cmd("chain", mapOf("list" to l))
+    @Suppress("UNCHECKED_CAST") fun list(x: Cmd): List<Cmd> = if (x.act == "chain") x.a["list"] as List<Cmd> else listOf(x)
+
+    private val FIRST = setOf("open", "unlock")
+    /** Ortidan yana ish kelishi mumkin bo'lganlar. Xabar matni esa gapning oxirigacha ketadi */
+    private val HEAD = setOf("open", "unlock", "volume", "media", "quiet", "toggle", "flash", "bright", "nav", "scroll", "tap_nth", "speaker", "play", "call", "hangup", "shot", "timer", "alarm", "close", "clean")
+    private val GLUE = Regex("va|keyin|song|undan|shundan|hamda|yana|endi|keyn")
+
+    private fun steps(l0: List<W>, now: Ish, app: String?): List<Cmd>? {
+        val l = l0.dropWhile { GLUE.matches(it.f) }
+        if (l.isEmpty() || l.all { FILL.matches(it.f) || it.f == "ber" }) return emptyList()
+        for (n in 1..l.size) {
+            val t = l.take(n).joinToString(" ") { it.o }
+            val c = one(t, now, true) ?: (if (n == l.size && app in PLAYERS) later(l, app!!) else null) ?: continue
+            if (n == l.size) return listOf(c)
+            if (c.act !in HEAD) continue
+            steps(l.drop(n), now, if (c.act == "open") c.s("app") else app)?.let { return listOf(c) + it }
+        }
+        return null
+    }
+
+    private val PLAYERS = mapOf("YouTube" to "youtube", "YouTube Music" to "ytmusic", "Spotify" to "spotify")
+    /** «YouTube'ga kirib, Yulduz Usmonova qo'y»: ilova oldinroq aytilgan */
+    private fun later(l: List<W>, app: String): Cmd? {
+        val m = Regex("^(.{2,60}?) $PUT$").find(l.joinToString(" ") { it.f }) ?: return null
+        return Cmd("play", mapOf("query" to l.take(m.groupValues[1].split(" ").size).joinToString(" ") { it.raw }.replace(Regex("(ning|ni)$"), ""), "app" to PLAYERS[app]!!))
+    }
+
+    /** «Telegramga kir, Aliga yoz…»: ilovani alohida ochish shart emas, ish o'sha ilovada bajariladi */
+    private fun fold(l: List<Cmd>): List<Cmd> {
+        val out = ArrayList<Cmd>()
+        for (x in l) {
+            val p = out.lastOrNull()
+            val w = if (p?.act == "open") p.s("app") else ""
+            val into = when {
+                x.act == "message" -> when (w) { "Telegram" -> "telegram"; "WhatsApp" -> "whatsapp"; "Xabarlar" -> "sms"; "Telefon", "Kontaktlar" -> ""; else -> null }
+                x.act == "call" -> when (w) { "Telegram" -> "telegram"; "WhatsApp" -> "whatsapp"; "Telefon", "Kontaktlar", "Xabarlar" -> ""; else -> null }
+                x.act == "play" -> PLAYERS[w]
+                else -> null
+            }
+            if (into != null) { out.removeAt(out.size - 1); out += if (into.isEmpty() || x.has("app")) x else x.copy(a = x.a + ("app" to into)) } else out += x
+        }
+        return out
+    }
+
+    private fun one(text: String, now: Ish = Ish.YOQ, mid: Boolean = false): Cmd? {
         if (text.length > 400) return null
         val l0 = strip(words(text))
         if (l0.isEmpty()) return null
@@ -343,6 +399,10 @@ object Buyruq {
         play(l, s, f)?.let { return it }
 
         // ekran va ilovalar
+        if (r("(qongiroqlar|qongiroqlarim|telefon kitobi)(ga|ni)? (kir|kirib|kirgin|och)").matches(s)) return Cmd("open", mapOf("app" to "Telefon"))
+        if (r("(xabarlar|xabarlarim|smslar|sms)(ga|ni)? (kir|kirib|kirgin|och)").matches(s)) return Cmd("open", mapOf("app" to "Xabarlar"))
+        // «Telegramga kir»: faqat tanish ilova nomi
+        Regex("^(.+?)(ga|ka|qa|ni)? (ilovasiga |ilovasini )?(kir|kirgin|kiring|kirib|ot" + (if (mid) "|ochib|ochgin" else "") + ")$").find(s)?.let { m -> if (f.size <= 4) app(m.groupValues[1])?.let { return Cmd("open", mapOf("app" to it)) } }
         Regex("^(bu yerga|shu yerga|maydonga|bu joyga|shu joyga) (yoz|yozib ber|yozgin|yozib qoy)( deb)? (.+)$").find(s)?.let { val k = l0.indexOfFirst { it.f.startsWith("yoz") }; return Cmd("type", mapOf("text" to l0.drop(k + 1).joinToString(" ") { it.o })) }
         Regex("^(.+?)( ilovasi| ilova| programma\\w*)?(dan|ni|ini)? (yop|yopib qoy|yopgin|chiq|chiqib ket)$").find(s)?.let { m ->
             val w = m.groupValues[1]
@@ -362,14 +422,20 @@ object Buyruq {
         Regex("^(.{2,60}?) (faylni|faylini|degan faylni|nomli faylni|hujjatni|hujjatini|fayl) (top|topib ber|izla|qidir|topgin)$").find(s)?.let { val k = f.indexOfFirst { w -> w.startsWith("fayl") || w.startsWith("hujjat") }; return Cmd("find_file", mapOf("q" to l.take(k).joinToString(" ") { it.raw }.replace(Regex(" (degan|nomli)$"), ""))) }
         Regex("^(shu |topilgan |oxirgi |bu )?(faylni|hujjatni|rasmni|skrinshotni) (.{2,40}?)(ga|ka|qa) (yubor|jonat|tashla|yuborib ber)$").find(s)?.let { return Cmd("send_file", mapOf("who" to it.groupValues[3])) }
         if (Regex("^(.+?)(ni) (bos|bosgin|bosing)$").matches(s) && f.size <= 5) return Cmd("tap", mapOf("text" to l.dropLast(1).joinToString(" ") { it.raw }.replace(Regex("['’]?ni$"), "")))
-        if (r("(telefonni|qulfni|ekranni|ekran qulfini|telefon qulfini|telefon) (och|ochib ber|yech|ochgin)").matches(s)) return Cmd("unlock")
+        if (r("(telefonni|qulfni|ekranni|ekran qulfini|telefon qulfini|telefon) (och|ochib ber|yech|ochgin|ochib)").matches(s)) return Cmd("unlock")
         Regex("^(.{2,30}?) (bu|degani|deganim) (.{2,40})$").find(s)?.let { m -> if (kin(m.groupValues[1]) != null || m.groupValues[2] != "bu") return Cmd("bind", mapOf("who" to m.groupValues[1], "to" to m.groupValues[3])) }
         if (STOPALL.matches(s) || r(STOP).matches(s)) return Cmd("stop")
         return null
     }
 
     private val CALLW = Regex("(qongiroq|qongiroqni|telefon|zvonok|tel|sim|qongir|pozvoni)")
-    private fun call(l: List<W>): Cmd? {
+    private fun call(l00: List<W>): Cmd? {
+        // «Aliga vatsapdan telefon qil»
+        val via = VIA.firstOrNull { v -> v.first != "sms" && l00.any { v.second.matches(it.f) } }
+        val l = if (via == null) l00 else l00.filter { !via.second.matches(it.f) }
+        return dial(l)?.let { if (via == null) it else it.copy(a = it.a + ("app" to via.first)) }
+    }
+    private fun dial(l: List<W>): Cmd? {
         val f = l.map { it.f }
         val s = f.joinToString(" ")
         if (f.size > 8) return null
@@ -397,7 +463,7 @@ object Buyruq {
         Regex("^((oxirgisiga|oxirgi xabarga|unga|shunga) )?javob (yoz|ber|yubor|yozib yubor)( deb)? (.+)$").find(s)?.let { m -> val k = f.indexOf("javob"); var d = k + 2; if (f.getOrNull(d) == "yubor" && f[k + 1] == "yozib") d++; val t = l.drop(d); if (t.isNotEmpty()) return Cmd("reply", mapOf("text" to text(t))) }
         Regex("^((oxirgisiga|oxirgi xabarga) )(.+) deb (javob )?(yoz|javob ber|yubor)$").find(s)?.let { val e = f.lastIndexOf("deb"); val st = if (f[0] == "oxirgisiga") 1 else 2; return Cmd("reply", mapOf("text" to text(l.subList(st, e)))) }
         // kimga: 4 so'z ichida «…ga» bilan tugagani
-        val k = (0..minOf(3, f.size - 2)).firstOrNull { Regex("\\w{2,}(ga|ka|qa)").matches(f[it]) && !Regex("(bu|shu|ertaga|yerga|kompyuterga|saytga|botga|soatga|menga|eslatmaga|xotiraga|orqaga|pastga|tepaga|uyga|ishga|maktabga)").matches(f[it]) } ?: return null
+        val k = (0..minOf(3, f.size - 2)).firstOrNull { Regex("\\w{2,}(ga|ka|qa)").matches(f[it]) && app(f[it]) == null && !Regex("(bu|shu|ertaga|yerga|kompyuterga|saytga|botga|soatga|menga|eslatmaga|xotiraga|orqaga|pastga|tepaga|uyga|ishga|maktabga)").matches(f[it]) } ?: return null
         val to = l.take(k + 1)
         var i = k + 1
         var via: String? = null
@@ -432,7 +498,7 @@ object Buyruq {
         val site = SITE.firstOrNull { it.second.containsMatchIn(body) }
         if (site != null) app = site.first
         val mus = x.any { MUS.matches(it.f) }
-        if (!mus && site == null) return null
+        if (!mus && site == null || x.any { WRITE.matches(it.f) }) return null
         if (Regex("\\b(top|topib ber)$").containsMatchIn(s) && site == null && !mus) return null
         val q = x.filterIndexed { i, w -> !MUS.matches(w.f) && !(site != null && SITE.any { it.second.matches(w.f) } || w.f == "muzik" || w.f == "music") && !Regex("kirib|kir|dan|ichidan|orqali|degan|nomli|biror|biron|bitta|boshqa|qandaydir|birorta").matches(w.f) && i >= 0 }
             .joinToString(" ") { it.raw }.replace(Regex("(ning|ни|нинг|ni)$"), "").trim()
@@ -488,8 +554,10 @@ object Buyruq {
 
     private val PLAIN = setOf("answer", "hangup", "reject", "reject_text", "speaker", "mic", "read", "media", "volume", "sleep", "flash", "bright", "quiet", "battery", "time", "toggle", "shot", "photo", "close", "scroll", "nav", "tap_nth", "lock", "alarm", "timer", "ring_off", "ring_later", "map_off", "map_left", "scene", "mute", "stop", "similar", "mood", "set_home", "clean")
     private val CLEAN = Regex("^(telefon(im)?(ni|imni)? (tezlat|tezlashtir|tezroq qil|yengillat|yengillashtir)|telefon(im)? (qotyapti|qotib qoldi|qotayapti|sekin ishlayapti|sekinlashdi)|(telefon xotirasini|operativ xotirani|ramni|operativkani) (tozala|boshat)|(ortiqcha|keraksiz|fondagi) ilovalarni (yop|ochir|tozala))( ber)?$")
+    /** Gap shu joyda tugamagan bo'lishi mumkin («telefonni och, …»): davomini biroz kutamiz (ms) */
+    fun more(x: Cmd): Int = if (list(x).last().act in FIRST) 800 else 0
     /** Telefon ichidagi tanigich natijasi bilan darhol bajarsa bo'ladimi. Ism, matn va nomlar aniqroq (server) tanigichni kutadi. */
-    fun sure(x: Cmd): Boolean = x.act in PLAIN || x.act == "call" && kin(x.s("who")) != null || x.act == "open" && APPS.any { it.first == x.s("app") } || x.act == "route" && x.a["home"] == true || x.act == "play" && x.s("query").isEmpty()
+    fun sure(x: Cmd): Boolean = if (x.act == "chain") list(x).all { sure(it) } else x.act == "unlock" || x.act in PLAIN || x.act == "call" && kin(x.s("who")) != null || x.act == "open" && APPS.any { it.first == x.s("app") } || x.act == "route" && x.a["home"] == true || x.act == "play" && x.s("query").isEmpty()
 
     // ------------------------------------------------------------ odamlar
     private val KIN = mapOf(

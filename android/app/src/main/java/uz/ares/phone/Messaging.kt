@@ -114,10 +114,11 @@ object Messaging {
     }
 
     // ------------------------------------------------------------ xabar yuborish
+    private val TEST = "uz.sinov.xabar" // faqat emulyator sinovi
     private val TG = listOf("org.telegram.messenger", "org.telegram.messenger.web", "org.telegram.plus", "org.thunderdog.challegram", "tw.nekomimi.nekogram")
     private val WA = listOf("com.whatsapp", "com.whatsapp.w4b")
 
-    private fun installed(c: Context, pkgs: List<String>) = pkgs.firstOrNull {
+    private fun installed(c: Context, pkgs: List<String>) = (if (pkgs === TG && c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) listOf(TEST) + pkgs else pkgs).firstOrNull {
         try {
             c.packageManager.getPackageInfo(it, 0); true
         } catch (e: Exception) {
@@ -157,9 +158,11 @@ object Messaging {
         val number: String
         if (explicit.length >= 7) {
             number = phone(explicit)
-            who = a.optString("to").ifBlank { "+$number" }
+            who = Odam.byPhone(c, number) ?: a.optString("to").ifBlank { "+$number" }
         } else {
-            val list = find(c, a.getString("to"))
+            // «ukam», «onam» va eslab qolingan odamlar ham
+            val one = try { Odam.find(c, a.getString("to"))?.let { Contact(it.name, listOf(Odam.phone(c, it)), 100) } } catch (_: Exception) { null }
+            val list = if (one != null) listOf(one) else find(c, a.getString("to"))
             if (list.isEmpty()) return JSONObject().put("sent", false).put("error", "«${a.getString("to")}» kontaktlarda topilmadi")
             val p = pick(list) ?: return JSONObject().put("sent", false).put("need_choice", contactsJson(list))
                 .put("note", "Bir nechta mos kontakt — egasidan qaysi biri ekanini so'rang, keyin phone bilan qayta chaqiring")
@@ -185,8 +188,35 @@ object Messaging {
         }
         acc.launch(intent)
 
-        // chat ochilishini kutamiz: yozish maydoni paydo bo'lsin
-        val input = waitInput(acc, pkg, 9000) ?: run {
+        // Ilova ochilganda ekranda hali ESKI chat turgan bo'lishi mumkin. Shu odamning chati ochilganini
+        // sarlavhasidan bilmaguncha hech narsa yozilmaydi va yuborilmaydi.
+        val alias = Baza.read(c) { it.optJSONObject("chat_nomi")?.optString(number) ?: "" }
+        val names = listOf(who, alias, number).filter { it.isNotEmpty() }
+        var asked: String? = null
+        if (app != "sms") {
+            val end = SystemClock.uptimeMillis() + 9_000
+            var seen = ""
+            var same = 0L
+            while (true) {
+                Halt.check()
+                val h = header(acc, pkg)
+                if (h != null && isOpen(h, names)) break
+                val now = SystemClock.uptimeMillis()
+                val t = h?.joinToString(" · ")?.take(80) ?: ""
+                if (t != seen) { seen = t; same = now }
+                if (now > end) {
+                    // guruh yoki kanal ochiq turibdi, yoki chat umuman ochilmadi
+                    if (h == null || h.isEmpty() || h.any { GROUP.containsMatchIn(it) } || now - same < 2_500) return JSONObject().put("sent", false).put("error", "$who bilan chat ochilganiga ishonch yo'q, xabar yuborilmadi")
+                    if (!confirm(c, "Chat nomi: «${h.first().take(40)}». Bu $who mi?", "«${text.take(200)}» yuborilsinmi?")) return JSONObject().put("sent", false).put("cancelled", true).put("error", "Egasi rad etdi, yuborilmadi")
+                    asked = h.first()
+                    Baza.edit(c) { Baza.obj(it, "chat_nomi").put(number, h.first()) }
+                    break
+                }
+                SystemClock.sleep(150)
+            }
+        }
+        val okNames = names + listOfNotNull(asked)
+        val input = waitInput(acc, pkg, if (app == "sms") 9000 else 4000, app != "sms") ?: run {
             val why = if (app.startsWith("t")) "Telegram'da bu raqam ($who) bilan chat ochilmadi — u Telegram'da bo'lmasligi yoki raqamini yashirgan bo'lishi mumkin"
             else "Chat ochilmadi"
             return JSONObject().put("sent", false).put("error", why).put("screen", acc.dump())
@@ -196,6 +226,7 @@ object Messaging {
         val cur = input.text?.toString()?.trim() ?: ""
         if (cur != text) {
             Halt.check()
+            if (app != "sms" && header(acc, pkg)?.let { isOpen(it, okNames) } != true) return JSONObject().put("sent", false).put("error", "Boshqa chat ochilib qoldi, xabar yozilmadi")
             input.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             val b = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
             if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) throw IllegalStateException("Matnni yozib bo'lmadi")
@@ -213,25 +244,67 @@ object Messaging {
 
         val btn = findSend(acc, chatPkg) ?: return JSONObject().put("sent", false).put("error", "«Yuborish» tugmasi topilmadi — matn yozib qo'yildi, egasi o'zi bossin").put("screen", acc.dump())
         Halt.check() // «To'xtat» bosilgan bo'lsa, yuborilmaydi
+        if (app != "sms" && header(acc, chatPkg)?.let { isOpen(it, okNames) } != true) return JSONObject().put("sent", false).put("error", "Boshqa chat ochilib qoldi, xabar yuborilmadi")
         val clicked = btn.performAction(AccessibilityNodeInfo.ACTION_CLICK) || acc.gestureTap(btn, false)
         if (!clicked) throw IllegalStateException("Yuborish tugmasini bosib bo'lmadi")
         SystemClock.sleep(1200)
         // tekshiruv: yozish maydoni bo'shadimi
-        val left = waitInput(acc, chatPkg, 1500)?.text?.toString()?.trim() ?: ""
+        val left = waitInput(acc, chatPkg, 1500, app != "sms")?.text?.toString()?.trim() ?: ""
         val sent = left != text
         return JSONObject().put("sent", sent).put("to", who).put("app", appName).put("phone", "+$number")
             .apply { if (!sent) put("note", "Bosildi, lekin matn maydonda qoldi — ekranni tekshiring") }
     }
 
+    private val GROUP = Regex("\\d[\\d\\s.,]*[km]? ?(members?|subscribers?|участник\\w*|подписчик\\w*|a.zo\\w*|obunachi\\w*|ishtirokchi\\w*)", RegexOption.IGNORE_CASE)
+
+    /** Ochiq chatning sarlavhasi: ekranning eng tepasidagi yozuvlar. null — bu ilova ochiq emas yoki yozish maydoni yo'q */
+    fun header(acc: AresAccessibility, pkg: String): List<String>? {
+        val root = acc.rootInActiveWindow ?: return null
+        if (pkg.isNotEmpty() && root.packageName?.toString() != pkg) return null
+        val h = acc.resources.displayMetrics.heightPixels
+        if (editable(root, h * 0.4f) == null) return null // chat emas: pastda yozish maydoni yo'q
+        val out = ArrayList<String>()
+        fun go(n: AccessibilityNodeInfo) {
+            if (!n.isVisibleToUser) return
+            val r = Rect(); n.getBoundsInScreen(r)
+            if (r.top > h * 0.17) return
+            if (r.centerY() < h * 0.17 && !n.isEditable) (n.text ?: n.contentDescription)?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
+            for (i in 0 until n.childCount) n.getChild(i)?.let { go(it) }
+        }
+        go(root)
+        return out
+    }
+
+    /** Sarlavhada aynan shu odamning nomi yoki raqami bormi. Guruh va kanal hech qachon mos kelmaydi */
+    fun isOpen(h: List<String>, names: List<String>): Boolean {
+        if (h.any { GROUP.containsMatchIn(it) }) return false
+        val parts = h.flatMap { it.split(',', '\n', '·', '•') + it }
+        return names.any { w ->
+            val k = norm(w)
+            val d = w.filter { it.isDigit() }
+            parts.any { p -> k.isNotEmpty() && norm(p) == k || k.isEmpty() && p.trim() == w.trim() || d.length >= 9 && p.filter { it.isDigit() } == d }
+        }
+    }
+
+    /** AI chatda «Yuborish»ni bosmoqchi: ochiq chat egasi aytgan odam (yoki guruh)nikimi. null — mumkin */
+    fun wrongChat(c: Context, acc: AresAccessibility, pkg: String, to: String): String? {
+        val h = header(acc, pkg) ?: return null
+        val now = h.firstOrNull { norm(it).length > 1 } ?: return null
+        if (to.isBlank()) return "Hozir ochiq chat: «${now.take(50)}». Yuborishdan oldin «to»da egasi aytgan odam yoki guruh nomini bering"
+        val real = try { Odam.find(c, to)?.name } catch (_: Exception) { null }
+        val ok = isOpen(h, listOfNotNull(to, real)) || h.any { p -> p.split(',', '\n').any { norm(it) == norm(to) } }
+        return if (ok) null else "Yuborilmadi: hozir «${now.take(50)}» chati ochiq, «${to.take(40)}» emas. Avval to'g'ri chatni oching"
+    }
+
     private fun confirm(c: Context, title: String, body: String): Boolean =
         FingerActivity.ask(c, title, body).also { if (it) SystemClock.sleep(700) }
 
-    private fun waitInput(acc: AresAccessibility, pkg: String, ms: Long): AccessibilityNodeInfo? {
+    private fun waitInput(acc: AresAccessibility, pkg: String, ms: Long, low: Boolean = false): AccessibilityNodeInfo? {
         val end = SystemClock.uptimeMillis() + ms
         while (SystemClock.uptimeMillis() < end) {
             val root = acc.rootInActiveWindow
             if (root != null && (pkg.isEmpty() || root.packageName?.toString() == pkg || pkg == "")) {
-                editable(root)?.let { return it }
+                editable(root, if (low) acc.resources.displayMetrics.heightPixels * 0.4f else 0f)?.let { return it }
             }
             SystemClock.sleep(300)
             Halt.check()
@@ -239,9 +312,9 @@ object Messaging {
         return null
     }
 
-    private fun editable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (n.isEditable && n.isVisibleToUser && !n.isPassword) return n
-        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> editable(c)?.let { return it } }
+    private fun editable(n: AccessibilityNodeInfo, minY: Float = 0f): AccessibilityNodeInfo? {
+        if (n.isEditable && n.isVisibleToUser && !n.isPassword && (minY == 0f || Rect().also { n.getBoundsInScreen(it) }.centerY() > minY)) return n
+        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> editable(c, minY)?.let { return it } }
         return null
     }
 

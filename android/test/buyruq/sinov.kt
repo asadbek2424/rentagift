@@ -30,6 +30,14 @@ fun main() {
     for (x in listOf("bugun havo juda yaxshi ekan", "keyin bozorga boramiz", "do'xtir", "uchun", "boda", "siz shuningdek boshqa hukumatlar", "ol", "xonani uchun", "men o'chirib qo'ydim uni", "ona")) k(x, "-", Ish.MUSIQA, true)
     for ((a, b) in listOf("onam" to "ona", "Мама" to "ona", "oyijon" to "ona", "dadam" to "dada", "Akmal" to null, "akam" to "aka")) { n++; if (Buyruq.kin(a) != b) { bad++; println("XATO kin $a ${Buyruq.kin(a)}") } }
     for ((a, b) in listOf("Onajonim ❤️" to "ona", "Oyijon" to "ona", "Akmal aka" to null, "Мама" to "ona")) { n++; if (Buyruq.kinName(a) != b) { bad++; println("XATO kinName $a ${Buyruq.kinName(a)}") } }
+    fun z(x: String, want: String, now: Ish = Ish.YOQ) { n++; val g = Buyruq.parse(x, now)?.let { Buyruq.list(it) }?.joinToString(" > ") { it.act + it.a.toSortedMap().entries.joinToString("") { e -> " ${e.key}=${e.value}" } } ?: "-"; if (g != want) { bad++; println("XATO «$x»: $g, kerak $want") } }
+    z("Ares telefonni och YouTube'ga kir musiqa qo'y", "unlock > play app=youtube query="); z("telefonni och, youtubega kirib Yulduz Usmonova qo'y", "unlock > play app=youtube query=Yulduz Usmonova")
+    z("Telegramga kirib, ukamga salom deb xabar yubor", "message app=telegram text=Salom who=ukam"); z("telefonni och telegramga kir ukamga yoz kechikaman va non olaman", "unlock > message app=telegram text=Kechikaman va non olaman who=ukam")
+    z("WhatsAppga kir Doniyor akaga telefon qil", "call app=whatsapp who=Doniyor aka"); z("Doniyor akaga vatsapdan telefon qil", "call app=whatsapp who=Doniyor aka"); z("qo'ng'iroqlarga kir onamga telefon qil", "call who=onam")
+    z("xabarlarga kirib Aliga sms yubor keldim", "message app=sms text=Keldim who=Ali"); z("musiqani o'zgartir", "media action=next", Ish.MUSIQA); z("Ares musiqani o'zgartirib ber", "media action=next"); z("boshqasiga ol", "media action=next", Ish.MUSIQA)
+    z("boshqa musiqaga ol", "media action=next"); z("musiqani o'zgartir va ovozini pasaytir", "media action=next > volume change=down"); z("wi-fini yoq va telegramni och", "toggle on=true what=wifi > open app=Telegram")
+    z("telegramga kir", "open app=Telegram"); z("telefonni och", "unlock"); z("telegramga kir ukamga yozib qo'y", "-"); z("keyingi qo'shiqni qo'y", "media action=next"); z("Aliga telefon qil va karnayga ol", "call who=Ali > speaker on=true")
+    z("bugun telegramga kir desam ham kirmadi", "-"); z("ishga kir", "-"); z("eshikni och", "-"); z("onamga telefon qil", "call who=onam"); z("Aliga yoz telegramni och", "message text=Telegramni och who=Ali")
     t("Telefonni tezlat", "clean"); t("telefon qotyapti", "clean"); t("ortiqcha ilovalarni yop", "clean"); t("telefonni o'chir", "power action=off")
     // quloqdagi holat: og'ish (x, y, z) va yaqinlik
     fun q(nom: String, want: Int, x: Float, y: Float, z: Float, near: Boolean = false) { n++; val g = Quloqda.look(x, y, z, near); if (g != want) { bad++; println("XATO quloq $nom: $g") } }

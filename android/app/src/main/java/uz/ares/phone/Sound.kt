@@ -44,9 +44,11 @@ object Sound {
     /** Musiqa jim bo'ladi; release() dan keyin o'zi davom etadi */
     fun hold(c: Context) {
         if (focus != null) return
+        // quloqchin yoki AUX: musiqa to'xtamaydi, faqat pasayib turadi
+        val duck = headset(c)
         mark()
         held = Device.controllers(c)?.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }?.packageName
-        val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(ATTR).setOnAudioFocusChangeListener { }.build()
+        val r = AudioFocusRequest.Builder(if (duck) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(ATTR).setOnAudioFocusChangeListener { }.build()
         if (c.getSystemService(AudioManager::class.java).requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) focus = r
     }
 

@@ -53,7 +53,7 @@ public class Main extends Activity{
   void in(Intent i){if(i.hasExtra("kim")){xabar(i.getStringExtra("kim"),i.getStringExtra("matn"));return;}if(i.getData()!=null){v=i.getData().getQueryParameter("v");n=1;}md();if(i.getData()!=null)go();}
   void go(){on=true;am.requestAudioFocus(fr);st(true);}
   void md(){s.setMetadata(new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,v+" "+n).putString(MediaMetadata.METADATA_KEY_ARTIST,"Sinov").build());setTitle(v+" "+n);}
-  void st(boolean p){try{if(p)t.play();else t.pause();}catch(Exception e){}s.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_SEEK_TO).addCustomAction("like","Like",android.R.drawable.star_on).setState(p?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,0,1f).build());}
+  void st(boolean p){android.util.Log.i("SINOV","holat "+p);try{if(p)t.play();else t.pause();}catch(Exception e){}s.setPlaybackState(new PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY|PlaybackState.ACTION_PAUSE|PlaybackState.ACTION_SKIP_TO_NEXT|PlaybackState.ACTION_SKIP_TO_PREVIOUS|PlaybackState.ACTION_SEEK_TO).addCustomAction("like","Like",android.R.drawable.star_on).setState(p?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,0,1f).build());}
   void xabar(String kim,String matn){android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);nm.createNotificationChannel(new android.app.NotificationChannel("x","x",4));
     android.app.PendingIntent pi=android.app.PendingIntent.getBroadcast(this,kim.hashCode(),new Intent(this,Rx.class).putExtra("kim",kim),android.app.PendingIntent.FLAG_MUTABLE|android.app.PendingIntent.FLAG_UPDATE_CURRENT);
     android.app.Notification.Action a=new android.app.Notification.Action.Builder(null,"Reply",pi).addRemoteInput(new android.app.RemoteInput.Builder("r").setLabel("r").build()).build();
@@ -80,6 +80,36 @@ javac -nowarn -source 8 -target 8 -bootclasspath "$PL" -d "$D/o" "$D/Main.java" 
 (cd "$D" && zip -q a.apk classes.dex)
 "$BT/zipalign" -f 4 "$D/a.apk" "$D/b.apk"
 "$BT/apksigner" sign --ks "$T/k.jks" --ks-pass pass:sinov123 --out "$T/uz.sinov.tube.apk" "$D/b.apk"
+# Telegram o'rnidagi sinov ilovasi: ochilganda ESKI chat (guruh) turadi, so'ralgan odamning chati 2 soniyadan keyin ochiladi
+D=$T/xabar; mkdir -p "$D/o"
+cat > "$D/Main.java" <<'X'
+package uz.sinov.xabar;
+import android.app.Activity;import android.content.Intent;import android.os.*;import android.view.*;import android.widget.*;
+public class Main extends Activity{
+  TextView t;EditText e;
+  public void onCreate(Bundle b){super.onCreate(b);requestWindowFeature(Window.FEATURE_NO_TITLE);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setFitsSystemWindows(true);
+    t=new TextView(this);t.setText("Sinfdoshlar guruhi");l.addView(t);View v=new View(this);l.addView(v,new LinearLayout.LayoutParams(-1,0,1));
+    LinearLayout r=new LinearLayout(this);e=new EditText(this);r.addView(e,new LinearLayout.LayoutParams(0,-2,1));Button s=new Button(this);s.setText("Send");r.addView(s);l.addView(r);setContentView(l);
+    s.setOnClickListener(new View.OnClickListener(){public void onClick(View x){android.util.Log.i("SINOV","chat ["+t.getText()+"] "+e.getText());e.setText("");}});in(getIntent());}
+  protected void onNewIntent(Intent i){in(i);}
+  void in(Intent i){if(i.getData()==null)return;final String p=""+i.getData().getQueryParameter("phone");new Handler().postDelayed(new Runnable(){public void run(){if(p.endsWith("1112233"))t.setText("Onajonim");}},2000);}
+}
+X
+cat > "$D/m.xml" <<'X'
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="uz.sinov.xabar" android:versionCode="1" android:versionName="1">
+<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+<application android:label="Sinov chat"><activity android:name=".Main" android:launchMode="singleTask" android:exported="true">
+<intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+<intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="tg" /></intent-filter>
+</activity></application></manifest>
+X
+javac -nowarn -source 8 -target 8 -bootclasspath "$PL" -d "$D/o" "$D/Main.java"
+"$BT/d8" --min-api 26 --lib "$PL" --output "$D" $(find "$D/o" -name '*.class')
+"$BT/aapt2" link -o "$D/a.apk" -I "$PL" --manifest "$D/m.xml"
+(cd "$D" && zip -q a.apk classes.dex)
+"$BT/zipalign" -f 4 "$D/a.apk" "$D/b.apk"
+"$BT/apksigner" sign --ks "$T/k.jks" --ks-pass pass:sinov123 --out "$T/uz.sinov.xabar.apk" "$D/b.apk"
 # sinov ovozlari: «egasi» (ayol), begona ikki kishi — o'rgatishda ishlatilmagan ovozlar
 V=$T/v; mkdir -p "$V"; B=https://huggingface.co/rhasspy/piper-voices/resolve/main
 for v in ru/ru_RU/irina/medium ru/ru_RU/dmitri/medium tr/tr_TR/dfki/medium; do IFS=/ read -r a b c d <<< "$v"; for e in onnx onnx.json; do curl -sSfLo "$V/$c.$e" "$B/$v/$b-$c-$d.$e"; done; done

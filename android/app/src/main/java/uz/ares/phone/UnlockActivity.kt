@@ -83,14 +83,17 @@ class UnlockActivity : Activity() {
             result = false
             latch = l
             try {
-                AresService.instance?.hold("Telefonni oching, davom etaman")
+                AresService.instance?.hold(if (Parol.has(c) && AresService.instance?.byVoice() == true) "Ochyapman…" else "Telefonni oching, davom etaman")
                 (AresAccessibility.instance ?: c).startActivity(Intent(c, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS or Intent.FLAG_ACTIVITY_NO_ANIMATION))
                 val end = SystemClock.elapsedRealtime() + 50_000
                 var pin = AresService.takePin()
                 val svc = AresService.instance
                 val acc = AresAccessibility.instance
+                // egasi ilovada kiritib qo'ygan parol: faqat o'z ovozi bilan aytilgan ishda
+                var stored = false
+                if (pin == null && acc != null && svc?.byVoice() == true && Parol.has(c)) { pin = Parol.get(c); stored = pin != null }
                 // ovozda PIN faqat shu telefondan gapirib so'ralgan ishda; botdan kelgan buyruqda mikrofon yoqilmaydi
-                var voice = Prefs.voicePin(c) && svc != null && acc != null && AresService.busy && wrong() < 3
+                var voice = (stored || Prefs.voicePin(c)) && svc != null && acc != null && AresService.busy && wrong() < 3
                 if (!voice && pin != null) why = if (wrong() >= 3) "PIN 3 marta noto'g'ri aytildi. Hozir barmoq izi bilan oching" else if (acc == null) "PIN'ni terish uchun «Maxsus imkoniyatlar»da ARES'ni yoqing" else ""
                 var hear: java.util.concurrent.Future<String?>? = null
                 var again = false
@@ -107,6 +110,7 @@ class UnlockActivity : Activity() {
                             while (SystemClock.elapsedRealtime() < t && ListenActivity.locked(c)) Thread.sleep(100)
                             if (!ListenActivity.locked(c)) break
                             fails += SystemClock.elapsedRealtime()
+                            if (stored) { stored = false; Parol.clear(c); Journal.add(c, "saqlangan ekran paroli to'g'ri kelmadi, o'chirildi"); why = "Saqlangan parol to'g'ri kelmadi, ilovada qayta kiriting"; if (!Prefs.voicePin(c)) voice = false; continue }
                             why = "PIN to'g'ri kelmadi"
                             again = true
                             if (wrong() >= 3) voice = false
@@ -132,7 +136,7 @@ class UnlockActivity : Activity() {
             }
             ListenActivity.close()
             AresService.instance?.hold("Ochildi, davom etyapman…")
-            Thread.sleep(700)
+            Thread.sleep(300)
             Halt.check()
         }
 

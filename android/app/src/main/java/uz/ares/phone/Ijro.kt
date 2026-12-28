@@ -37,25 +37,38 @@ object Ijro {
 
     fun run(c: Context, x: Buyruq.Cmd): Res {
         val t0 = SystemClock.elapsedRealtime()
+        val all = Buyruq.list(x)
+        var at = 0
         val r = try {
-            if (x.act in SCREEN || x.act in PRIVATE && !Sound.headset(c)) UnlockActivity.need(c, if (x.act == "read") "screen" else "tap")
-            act(c, x)
+            var last = q()
+            while (at < all.size) {
+                val y = all[at]
+                Halt.check()
+                if (y.act in SCREEN || y.act in PRIVATE && !Sound.headset(c)) UnlockActivity.need(c, if (y.act == "read") "screen" else "tap")
+                // qo'ng'iroq ulangach karnay
+                if (y.act == "speaker" && at > 0) { val e = SystemClock.elapsedRealtime() + 4_000; while (SystemClock.elapsedRealtime() < e && !Calls.isActive(c)) Thread.sleep(150) }
+                last = act(c, y)
+                if (!last.ok) break
+                at++
+            }
+            last
         } catch (e: Odam.Ask) {
-            pending = e to x
+            pending = e to (if (all.size - at == 1) all[at] else Buyruq.Cmd("chain", mapOf("list" to all.drop(at))))
             pendAt = SystemClock.elapsedRealtime()
             Res("Qaysi biri: " + e.list.joinToString(", ") { it.name }.replace(Regex(", ([^,]*)$"), " yoki $1") + "?", say = true)
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
             // ruxsat, qulf va qo'ng'iroq holati — egasi kerak; qolganini AI boshqa yo'l bilan bajarib ko'radi
-            val own = e is SecurityException || x.act in OWN || Regex("qulf|ochilmadi|ruxsat|To'xtat").containsMatchIn(e.message ?: "")
-            Res(e.message ?: "Bajarilmadi", ok = false, say = true, fix = !own)
+            val y = all.getOrNull(at) ?: x
+            val own = e is SecurityException || y.act in OWN || Regex("qulf|ochilmadi|ruxsat|To'xtat|rad etdi").containsMatchIn(e.message ?: "")
+            Res((if (at > 0) "Oldingi $at ta ish bajarildi. " else "") + (e.message ?: "Bajarilmadi"), ok = false, say = true, fix = !own)
         }
         Jadval.add(c, x.act, r.ok, SystemClock.elapsedRealtime() - t0, if (r.ok) "" else r.text)
         return r
     }
 
-    private val OWN = setOf("answer", "hangup", "reject", "lock", "power", "battery", "clean", "time", "ring_off", "ring_later", "mute", "stop", "map_left", "set_home")
+    private val OWN = setOf("unlock", "answer", "hangup", "reject", "lock", "power", "battery", "clean", "time", "ring_off", "ring_later", "mute", "stop", "map_left", "set_home")
     private const val DONE = "Bo'ldi"
     private fun q(t: String = DONE) = Res(t, silent = true)
 
@@ -64,7 +77,8 @@ object Ijro {
 
     private fun act(c: Context, x: Buyruq.Cmd): Res = when (x.act) {
         "call" -> {
-            if (x.has("phone")) { Calls.dial(c, Messaging.phone(x.s("phone"))); q("Teryapman: ${x.s("phone")}") }
+            if (x.s("app").isNotEmpty()) { val p = person(c, x.s("who")); UnlockActivity.need(c, "tap"); Calls.via(c, p.name, x.s("app")); q("${p.name}ga qo'ng'iroq, ${if (x.s("app") == "telegram") "Telegram" else "WhatsApp"}") }
+            else if (x.has("phone")) { Calls.dial(c, Messaging.phone(x.s("phone"))); q("Teryapman: ${x.s("phone")}") }
             else { val p = person(c, x.s("who")); Calls.dial(c, Odam.phone(c, p)); q("${p.name}ga qo'ng'iroq") }
         }
         "answer" -> { Calls.answer(c); q() }
@@ -118,16 +132,21 @@ object Ijro {
         "shot" -> { AresAccessibility.need().shot(); q("Saqladim") }
         "photo" -> { photo(c, x.a["front"] == true); q("Oldim") }
         "open" -> {
-            val names = ALIAS[x.s("app")] ?: listOf(x.s("app"))
+            val names = when (x.s("app")) {
+                "Telefon" -> listOfNotNull(c.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage)
+                "Xabarlar" -> listOfNotNull(android.provider.Telephony.Sms.getDefaultSmsPackage(c))
+                else -> ALIAS[x.s("app")] ?: listOf(x.s("app"))
+            }.ifEmpty { throw IllegalStateException("«${x.s("app")}» ilovasi topilmadi") }
             var got: JSONObject? = null
             for (n in names) try { got = Commands.run(c, "open_app", JSONObject().put("query", n).put("fast", true)) as JSONObject; break } catch (e: IllegalArgumentException) { if (n == names.last()) throw IllegalStateException("«${x.s("app")}» ilovasi topilmadi") }
             q(got!!.optString("opened"))
         }
+        "unlock" -> { UnlockActivity.need(c, "unlock"); q("Ochildi") }
         "close" -> { AresAccessibility.need().nav("home"); q() }
         "scroll" -> { AresAccessibility.need().scroll(x.s("dir")); q() }
         "nav" -> { AresAccessibility.need().nav(x.s("key")); q() }
         "tap_nth" -> { AresAccessibility.need().tapNth(x.n("n")); q() }
-        "tap" -> { AresAccessibility.need().tap(null, x.s("text"), false, setOf("send")); q() }
+        "tap" -> { AresAccessibility.need().tap(null, x.s("text"), false, setOf("send"), null); q() }
         "type" -> { AresAccessibility.need().type(null, x.s("text")); q() }
         "lock" -> { AresAccessibility.need().lockNow(); q() }
         "power" -> { Commands.run(c, "power", JSONObject().put("action", x.s("action"))); q() }

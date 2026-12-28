@@ -617,6 +617,7 @@ class MainActivity : Activity() {
         col.addView(chips)
         if (Prefs.paired(this)) {
             wakeCard()
+            lockCard()
             earCard()
             knowCard()
             tgCard()
@@ -783,6 +784,34 @@ class MainActivity : Activity() {
         }
         switchRow(c, R.drawable.ic_phone, "Telefonni o'chirish va qayta yoqish", "«Ares, telefonni o'chirib qo'y»", Prefs.power(this)) { v -> Prefs.setPower(this, v) }
         if (AresAccessibility.instance == null) text(c, "Qulflash, o'chirish va sozlamalar uchun Ruxsatlar bo'limida «Maxsus imkoniyatlar»ni yoqing.", 13f, Color.parseColor("#ff8a65")).setPadding(0, dp(8), 0, 0)
+    }
+
+    private fun lockCard() {
+        val c = card()
+        text(c, "Ekran paroli", 16f, GOLD, true)
+        val on = Parol.has(this)
+        text(c, if (on) "Saqlangan. «Ares, telefonni och» desangiz, o'zi ochadi" else "Kiritib qo'ysangiz, «Ares, telefonni och, YouTube'ga kir» deganda qulfni o'zi ochadi", 14f, if (on) CYAN else DIM)
+        text(c, "Shifrlangan holda faqat shu telefonda turadi, serverga va AI'ga bormaydi. Faqat sizning ovozingizda ishlaydi, lekin ovozingiz yozuvi yoki juda o'xshash ovoz ham ochib yuborishi mumkin. PIN yoki harfli parol bo'ladi, chizma (naqsh) emas.", 12f, DIM)
+        if (AresAccessibility.instance == null) text(c, "Ishlashi uchun «Maxsus imkoniyatlar»ni yoqing.", 13f, Color.parseColor("#ff8a65"))
+        button(c, if (on) "Parolni o'zgartirish" else "Parolni kiritish") { askLock() }
+        if (on) button(c, "O'chirish") { Parol.clear(this); render() }
+    }
+
+    private fun askLock() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(10), dp(22), 0) }
+        fun field(h: String) = EditText(this).apply { hint = h; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO; box.addView(this) }
+        val a = field("Ekran paroli")
+        val b = field("Yana bir marta")
+        val d = android.app.AlertDialog.Builder(this).setTitle("Ekran paroli").setView(box).setPositiveButton("Saqlash", null).setNegativeButton("Bekor", null).create()
+        d.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        d.setOnShowListener {
+            d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val x = a.text.toString()
+                if (x.length < 4) toastLike("Kamida 4 belgi") else if (x != b.text.toString()) toastLike("Ikkalasi bir xil emas")
+                else { Parol.set(this, x); a.text.clear(); b.text.clear(); d.dismiss(); toastLike("Saqlandi"); render() }
+            }
+        }
+        d.show()
     }
 
     private fun speedCard() {

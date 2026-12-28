@@ -139,11 +139,13 @@ class AresAccessibility : AccessibilityService() {
     }
 
     // ------------------------------------------------------------ amallar
-    fun tap(ref: Int?, text: String?, long: Boolean, free: Set<String> = emptySet()): JSONObject {
+    fun tap(ref: Int?, text: String?, long: Boolean, free: Set<String> = emptySet(), to: String? = ""): JSONObject {
         val n = node(ref, text)
         val target = clickableOf(n) ?: n
         val label = labelOf(target).trim()
         val pkg = rootInActiveWindow?.packageName?.toString() ?: ""
+        // xabar begona chatga ketmasin: ochiq chat kimniki ekani tekshiriladi (egasining o'zi «yuborishni bos» desa — to=null)
+        if (to != null && Xat.isChat(pkg) && Regex("send|yubor|jo'nat|отправ").containsMatchIn(label.lowercase())) Messaging.wrongChat(this, this, pkg, to)?.let { throw IllegalStateException(it) }
         if (SEND.containsMatchIn(label.lowercase()) && !allowed(label.lowercase(), free)) {
             val ok = FingerActivity.ask(this, "ARES «${label.take(60)}» tugmasini bosmoqchi", "Ilova: ${appName(pkg)}")
             if (!ok) throw SecurityException("Egasi rad etdi — bosilmadi")
@@ -188,7 +190,7 @@ class AresAccessibility : AccessibilityService() {
             val n = p[ch - '0'] ?: return false
             val b = clickableOf(n) ?: n
             if (!b.performAction(AccessibilityNodeInfo.ACTION_CLICK) && !gestureTap(b, false)) return false
-            Thread.sleep(70)
+            Thread.sleep(40)
         } else {
             val f = p[-1] ?: return false
             f.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, pin) })

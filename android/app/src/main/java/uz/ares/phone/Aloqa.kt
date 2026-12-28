@@ -96,6 +96,19 @@ object Calls {
         c.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", if (phone.length >= 11) "+$phone" else phone, null), Bundle())
     }
 
+    /** WhatsApp yoki Telegram orqali ovozli qo'ng'iroq: ilova kontaktga qo'shib qo'ygan yozuv orqali, ekranda qidirmasdan */
+    fun via(c: Context, name: String, app: String) {
+        val D = android.provider.ContactsContract.Data.CONTENT_URI
+        val types = if (app == "telegram") listOf("vnd.android.cursor.item/vnd.org.telegram.messenger.android.call") else listOf("vnd.android.cursor.item/vnd.com.whatsapp.voip.call", "vnd.android.cursor.item/vnd.com.whatsapp.w4b.voip.call")
+        for (t in types) c.contentResolver.query(D, arrayOf("_id"), "mimetype=? AND display_name=?", arrayOf(t, name), null)?.use {
+            if (it.moveToFirst()) {
+                AresAccessibility.need().launch(Intent(Intent.ACTION_VIEW).setDataAndType(android.content.ContentUris.withAppendedId(D, it.getLong(0)), t))
+                return
+            }
+        }
+        throw IllegalStateException("$name ${if (app == "telegram") "Telegram" else "WhatsApp"}'da qo'ng'iroq uchun topilmadi")
+    }
+
     @SuppressLint("MissingPermission")
     fun speaker(c: Context, on: Boolean) {
         if (!isActive(c)) throw IllegalStateException("Hozir qo'ng'iroq yo'q")

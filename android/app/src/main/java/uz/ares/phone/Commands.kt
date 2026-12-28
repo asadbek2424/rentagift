@@ -31,7 +31,7 @@ object Commands {
         "open_app" -> openApp(c, a.getString("query"), a.optBoolean("fast"))
         "open_url" -> openUrl(c, a.getString("url"))
         "screen" -> AresAccessibility.need().dump()
-        "tap" -> AresAccessibility.need().tap(if (a.has("ref")) a.getInt("ref") else null, a.optString("text").ifBlank { null }, a.optBoolean("long"), kinds(a))
+        "tap" -> AresAccessibility.need().tap(if (a.has("ref")) a.getInt("ref") else null, a.optString("text").ifBlank { null }, a.optBoolean("long"), kinds(a), a.optString("to"))
         "type" -> AresAccessibility.need().type(if (a.has("ref")) a.getInt("ref") else null, a.getString("text"))
         "scroll" -> AresAccessibility.need().scroll(a.optString("dir", "down"))
         "nav" -> AresAccessibility.need().nav(a.getString("key"))
