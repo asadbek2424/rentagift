@@ -599,7 +599,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         if (Calls.ringing || Calls.active) { CallBar.show(); Stt.prepare(this) } else CallBar.hide()
         Himoya.check(this)
         main.postDelayed({ WakeService.instance?.reloadAudio() }, 700)
-        if (Calls.active) main.postDelayed({ if (Calls.active) Journal.add(this, if (WakeService.isDeaf()) "qo'ng'iroqda mikrofon berilmadi: «Qo'yish» tugmasi ishlaydi" else "qo'ng'iroqda ham eshityapman") }, 9_000)
+        if (Calls.active) main.postDelayed({ if (Calls.active) Journal.add(this, if (Himoya.mic) "qo'ng'iroqda tinglash to'xtatilgan (telefon quloqda)" else if (WakeService.isDeaf()) "qo'ng'iroqda mikrofon berilmadi: «Qo'yish» tugmasi ishlaydi" else "qo'ng'iroqda ham eshityapman") }, 9_000)
     }
 
     private var lastMsg = ""
