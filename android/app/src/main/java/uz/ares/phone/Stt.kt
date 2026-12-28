@@ -26,6 +26,9 @@ object Stt {
         private set
     @Volatile private var busy = false
     private var said = false
+    /** Model oxirgi marta ochilgan payt */
+    @Volatile var at = 0L
+        private set
 
     private fun dir(c: Context) = File(c.filesDir, "nutq")
     fun ready() = model != null
@@ -47,7 +50,7 @@ object Stt {
                 LibVosk.setLogLevel(LogLevel.WARNINGS)
                 val root = dir(c).listFiles()?.firstOrNull { it.isDirectory } ?: throw IllegalStateException("model papkasi yo'q")
                 val m = Model(root.path)
-                synchronized(lock) { model = m }
+                synchronized(lock) { model = m; at = android.os.SystemClock.elapsedRealtime() }
                 note = "Tayyor"
                 Log.i(AresService.TAG, "nutq modeli tayyor")
                 if (!said) { said = true; Journal.add(c, "internetsiz tanish tayyor") }

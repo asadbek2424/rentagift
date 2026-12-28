@@ -148,6 +148,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 if (tick++ % 12 == 0) {
                     ish = try { Holat.now(ctx) } catch (_: Exception) { Buyruq.Ish.YOQ }
                     watching = ish == Buyruq.Ish.MUSIQA && !Sound.headset(ctx) && Device.playing(ctx)?.packageName == Xotira.front
+                    if (ish != Buyruq.Ish.YOQ && !watching && Prefs.free(ctx) && !Stt.ready() && Stt.has(ctx)) Stt.prepare(ctx)
                 }
                 if (free()) { rest = 0; val e = ear ?: Ear(owner).also { ear = it; it.start() }; e.offer(b, loud, ish) } else if (ear != null) { ear?.idle(); if (++rest > 375) { ear?.stop(); ear = null; rest = 0 } } // 30 s kerak bo'lmadi: xotira bo'shaydi
                 if (loud) hang = 20 else if (hang > 0) hang--

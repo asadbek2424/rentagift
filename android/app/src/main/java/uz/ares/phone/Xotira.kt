@@ -82,8 +82,11 @@ object Xotira {
         val now = SystemClock.elapsedRealtime()
         if (now < next) return
         next = now + 60_000
-        if (!ram(c).tight) return
-        if (now > Hotword.freeUntil + 60_000 && !AresService.busy && !AresService.listening && Stt.free()) Journal.add(c, "xotira kam: internetsiz tanish vaqtincha yopildi")
+        val tight = ram(c).tight
+        // ARES'ning o'zi yengil tursin: nutq modeli faqat kerak paytda ochiq (chaqirilganda, qo'ng'iroq va musiqada o'zi qayta ochiladi)
+        val calm = Holat.now(c) == Buyruq.Ish.YOQ
+        if (now > Hotword.freeUntil + (if (tight) 60_000 else 10 * 60_000) && (calm || tight) && !AresService.busy && !AresService.listening && now - Stt.at > 60_000) Stt.free()
+        if (!tight) return
         if (!Prefs.tidy(c) || Calls.isActive(c) || Calls.isRinging()) return
         val mb = clean(c, 30 * 60_000L)
         Journal.add(c, "telefon xotirasi kam edi, $mb MB bo'shatildi")

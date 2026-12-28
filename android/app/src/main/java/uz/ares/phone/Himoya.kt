@@ -109,6 +109,7 @@ object Himoya : SensorEventListener {
     /** Ovoz telefonning quloq karnayidanmi (karnay yoki quloqchin emas) */
     private fun atEar(): Boolean {
         val c = AresApp.ctx ?: return false
+        if (fake() != null) return true // emulyatorda quloq karnayi yo'q
         val am = c.getSystemService(AudioManager::class.java)
         @Suppress("DEPRECATION") val loud = am.isSpeakerphoneOn || Build.VERSION.SDK_INT >= 31 && am.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         val head = Sound.headset(c)
