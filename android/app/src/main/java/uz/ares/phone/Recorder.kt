@@ -21,6 +21,10 @@ object Recorder {
      */
     fun record(c: Context, mic: Mic, head: ShortArray? = null, waitMs: Int = 5000, maxMs: Int = 25_000, wake: ShortArray? = null, pre: ShortArray? = null, stop: () -> Boolean = { false }): Heard? {
         val take = Take(c, wake)
+        return try { go(c, mic, take, head, waitMs, maxMs, pre, stop) } finally { take.close() }
+    }
+
+    private fun go(c: Context, mic: Mic, take: Take, head: ShortArray?, waitMs: Int, maxMs: Int, pre: ShortArray?, stop: () -> Boolean): Heard? {
         var asked = false
         val gate = SpeechGate(c)
         val out = ArrayList<ShortArray>()
@@ -31,11 +35,13 @@ object Recorder {
         if (head != null) {
             var i = 0
             while (i + F <= head.size) { gate.prob(head, i); out += head.copyOfRange(i, i + F); i += F }
+            take.feed(head)
             spoke = 400
             first = 0
         }
         // signaldan oldingi ovoz ham saqlanadi: gapning boshi kesilmasin
         if (pre != null) { var i = 0; while (i + F <= pre.size) { gate.prob(pre, i); out += pre.copyOfRange(i, i + F); i += F } }
+        if (pre != null) take.feed(pre)
         val b = ShortArray(F)
         while (total < maxMs) {
             if (stop()) return null
@@ -46,6 +52,7 @@ object Recorder {
             for (v in b) s += abs(v.toInt())
             Fx.level = min(1f, s.toFloat() / F / 2600f)
             out += b.copyOf()
+            take.feed(b)
             val p = gate.prob(b, 0)
             if (p > 0.5f || (p > 0.35f && silent == 0 && spoke > 0)) {
                 spoke += 32
