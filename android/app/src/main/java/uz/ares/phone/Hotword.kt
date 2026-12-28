@@ -108,7 +108,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
             // chaqirmasdan: oxirgi suhbatdan 60 s ichida yoki ish ketayotganda (musiqa, qo'ng'iroq, budilnik, yo'l)
             var tick = 0
             var ish = Buyruq.Ish.YOQ
-            // video ilovasi ekranda ochiq turibdi: barmoq bilan boshqariladi, og'ir tanish telefonni qotirmasin
+            // Instagram, TikTok kabi lenta ekranda ochiq: barmoq bilan boshqariladi, og'ir tanish telefonni qotirmasin
             var watching = false
             var rest = 0
             fun free() = Prefs.free(ctx) && !Prefs.hush(ctx) && Stt.ready() && probe == null && (SystemClock.elapsedRealtime() < freeUntil || ish != Buyruq.Ish.YOQ && !(ish == Buyruq.Ish.MUSIQA && watching))
@@ -147,7 +147,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
                 val was = hang > 0
                 if (tick++ % 12 == 0) {
                     ish = try { Holat.now(ctx) } catch (_: Exception) { Buyruq.Ish.YOQ }
-                    watching = ish == Buyruq.Ish.MUSIQA && !Sound.headset(ctx) && Device.playing(ctx)?.packageName == Xotira.front
+                    watching = ish == Buyruq.Ish.MUSIQA && !Sound.headset(ctx) && FEED.containsMatchIn(Xotira.front)
                     if (ish != Buyruq.Ish.YOQ && !watching && Prefs.free(ctx) && !Stt.ready() && Stt.has(ctx)) Stt.prepare(ctx)
                 }
                 if (free()) { rest = 0; val e = ear ?: Ear(owner).also { ear = it; it.start() }; e.offer(b, loud, ish) } else if (ear != null) { ear?.idle(); if (++rest > 375) { ear?.stop(); ear = null; rest = 0 } } // 30 s kerak bo'lmadi: xotira bo'shaydi
@@ -403,6 +403,7 @@ class Hotword(private val ctx: Context, private val onWake: (cmd: Heard?, phrase
         /** Oxirgi yongandagi kuchaytirish: tugma bilan gapirilganda ham past ovoz eshitilsin */
         @Volatile var gain = 1f
         /** Shu vaqtgacha «Ares»siz tinglanadi; har buyruqdan keyin yangilanadi */
+        private val FEED = Regex("instagram|musically|trill|tiktok|snapchat|likee|facebook\\.katana")
         @Volatile var freeUntil = 0L
         fun keep(ms: Long = FREE) { freeUntil = maxOf(freeUntil, SystemClock.elapsedRealtime() + ms) }
         /** Yondi, lekin gapirilmadi (shu mikrofon bilan kutib bo'lingan) */
