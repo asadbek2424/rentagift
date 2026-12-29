@@ -163,7 +163,7 @@ export function mediaLinks(text: string): string[] {
 
 export type Got = { file: string; title: string; size: number; note: string; width: number; height: number; duration: number; track: string; artist: string; ms: { find: number; load: number } };
 
-export async function download(url: string, dir: string, o: { audio?: boolean | "best"; signal?: AbortSignal } = {}): Promise<Got> {
+export async function download(url: string, dir: string, o: { audio?: boolean | "best"; client?: string; signal?: AbortSignal } = {}): Promise<Got> {
   let u: URL;
   try {
     u = new URL(url.trim());
@@ -194,6 +194,7 @@ export async function download(url: string, dir: string, o: { audio?: boolean | 
       "-f", `bv*[vcodec~='^(avc|h264)'][height<=1920][width<=1920]${fit}+ba[ext=m4a]/b[vcodec~='^(avc|h264)']${fit}/bv*[height<=1920]${fit}+ba/b/bv*+ba`,
       "-S", "res:720", "--merge-output-format", "mp4"
     );
+  if (o.client && /youtu/.test(host)) args.push("--extractor-args", `youtube:player_client=${o.client}`);
   args.push("--", u.toString());
 
   const t0 = Date.now();

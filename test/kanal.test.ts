@@ -42,18 +42,33 @@ test("tayyor fayl: nom, kanal nomi, muqova; mp3 qayta siqilmaydi", async () => {
   fs.rmSync(d, { recursive: true });
 });
 
-const { pick, named } = await import("../src/media/find.js");
+const { rank, named, windows } = await import("../src/media/find.js");
 test("qidiruvdan aynan shu qo'shiq olinadi, boshqasi yuborilmaydi", () => {
   const x = (title: string, by: string, duration = 200) => ({ url: `https://youtu.be/${encodeURIComponent(title)}`, title, by, duration });
   const s = { title: "Yomg'ir", artist: "Yulduz Usmonova" };
-  assert.equal(pick([x("Yulduz Usmonova - Yomgʻir (Remix)", "DJ"), x("Yulduz Usmonova - Yomg‘ir", "Yulduz Usmonova"), x("Yomg'ir", "Boshqa odam")], s)?.title, "Yulduz Usmonova - Yomg‘ir");
-  assert.equal(pick([x("Yulduz Usmonova - Dunyo", "Yulduz Usmonova"), x("Yomg'ir", "Boshqa odam"), x("Yulduz Usmonova - Yomg'ir", "a", 30)], s), null);
-  assert.equal(pick([x("Imagine Dragons - Believer (Official Video)", "ImagineDragons")], { title: "Believer (feat. Lil Wayne)", artist: "Imagine Dragons" })?.duration, 200);
-  assert.equal(pick([x("Би-2 — Ночь", "Би-2")], { title: "Ночь", artist: "Би-2" })?.by, "Би-2");
+  assert.equal(rank([x("Yulduz Usmonova - Yomgʻir (Remix)", "DJ"), x("Yulduz Usmonova - Yomg‘ir", "Yulduz Usmonova"), x("Yomg'ir", "Boshqa odam")], s)[0]?.title, "Yulduz Usmonova - Yomg‘ir");
+  assert.equal(rank([x("Yulduz Usmonova - Dunyo", "Yulduz Usmonova"), x("Yomg'ir", "Boshqa odam"), x("Yulduz Usmonova - Yomg'ir", "a", 30)], s).length, 0);
+  assert.equal(rank([x("Imagine Dragons - Believer (Official Video)", "ImagineDragons")], { title: "Believer (feat. Lil Wayne)", artist: "Imagine Dragons" })[0]?.duration, 200);
+  assert.equal(rank([x("Би-2 — Ночь", "Би-2")], { title: "Ночь", artist: "Би-2" })[0]?.by, "Би-2");
 });
 test("«original sound» qo'shiq nomi emas", () => {
   assert.equal(named({ track: "original sound - ali", artist: "ali" }), null);
   assert.equal(named({ track: "оригинальный звук", artist: "x" }), null);
   assert.equal(named({ track: "", artist: "" }), null);
   assert.deepEqual(named({ track: "Lehanga", artist: "Jass Manak" }), { title: "Lehanga", artist: "Jass Manak" });
+});
+
+test("kirill va lotin nomlari bir xil, begona qo'shiq kirmaydi", () => {
+  const x = (title: string, by: string) => ({ url: "https://youtu.be/a", title, by, duration: 200 });
+  assert.equal(rank([x("Юлдуз Усмонова - Ёмғир", "Юлдуз Усмонова")], { title: "Yomg'ir", artist: "Yulduz Usmanova" }).length, 1);
+  assert.equal(rank([x("Шахзода - Ҳаёт", "x")], { title: "Hayot", artist: "Shahzoda" }).length, 1);
+  assert.equal(rank([x("Ali - Bahor", "Ali")], { title: "Hayot", artist: "Shahzoda" }).length, 0);
+  assert.equal(rank([x("Ozoda - Oshiqman", "Ozoda")], { title: "Ozoda Oshiqman", artist: "" }).length, 1);
+});
+test("bo'laklar video ichida qoladi, kamida ikkita", () => {
+  for (const d of [3, 7, 9, 12, 15, 16, 30, 61, 300]) {
+    const w = windows(d);
+    assert.ok(w.length >= 2, String(d));
+    for (const c of w) assert.ok(c.at >= 0 && c.len <= 12 && c.at + c.len <= d + 0.02, `${d}: ${JSON.stringify(c)}`);
+  }
 });
