@@ -90,7 +90,35 @@ async function job(source: string, chat: number, msg: number, signal: AbortSigna
 // ---------------------------------------------------------------- videodagi musiqa
 type Sound = { id: string; cap: string };
 const POST_KB = () => new InlineKeyboard().text("🎵 Ares musiqaga joylash", "mus:post");
-/** Qo'shiqni topib, to'liq yuboradi. Topilmasa — videodagi ovozning o'zi, buni ochiq aytib */
+/** Aniq qo'shiqni to'liq topib yuboradi. Topilmasa null va sababi — o'rniga boshqa ovoz yuborilmaydi */
+async function deliver(chat: number, msg: number, s: Song, dir: string, signal: AbortSignal): Promise<{ sound: Sound | null; found: boolean }> {
+  const f = await fullSong(s, dir, signal);
+  if (signal.aborted) return { sound: null, found: f.found };
+  if (!f.got) {
+    void logError("musiqa-yuklash", new Error(`${s.artist} — ${s.title}: ${f.why}`));
+    return { sound: null, found: f.found };
+  }
+  const label = { title: s.title.slice(0, 120), artist: s.artist.slice(0, 80) };
+  const p = await prepare(f.got.file, dir, label, label.artist, undefined, signal);
+  const cap = `🎧 <b>${esc(label.title)}</b>${label.artist ? `\n🎤 ${esc(label.artist)}` : ""}`;
+  const m = await send(
+    () =>
+      bot.api.sendAudio(chat, new InputFile(p.file, p.name), {
+        title: label.title,
+        performer: label.artist || undefined,
+        duration: p.duration || undefined,
+        thumbnail: new InputFile(p.thumb, "muqova.jpg"),
+        parse_mode: "HTML",
+        caption: cap,
+        reply_parameters: { message_id: msg, allow_sending_without_reply: true },
+        reply_markup: POST_KB(),
+      }),
+    signal
+  );
+  return { sound: { id: m.audio.file_id, cap }, found: true };
+}
+
+/** Videodagi qo'shiqning aslini topib, to'liq yuboradi. Videodagi ovoz musiqa o'rnida HECH QACHON yuborilmaydi */
 async function songFrom(chat: number, msg: number, file: string, info: { duration: number; track: string; artist: string }, dir: string, signal: AbortSignal): Promise<Sound | undefined> {
   const has = await run("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file], 20_000, signal);
   if (signal.aborted) return;
@@ -99,37 +127,36 @@ async function songFrom(chat: number, msg: number, file: string, info: { duratio
   beat();
   const timer = setInterval(beat, 4500);
   try {
-    const s =
-      named(info) ??
-      (await recognize(file, info.duration, dir, signal).catch((e) => {
+    let down = false;
+    const hear = () =>
+      recognize(file, info.duration, dir, signal).catch((e) => {
+        down = true;
         if (!signal.aborted) void logError("musiqa-tanish", e);
         return null;
-      }));
+      });
+    const site = named(info);
+    let s = site ?? (await hear());
+    let r = s && !signal.aborted ? await deliver(chat, msg, s, dir, signal) : null;
+    // sayt aytgan nom bilan topilmadi: ovozning o'zidan tanib, yana qidiriladi
+    if (site && r && !r.sound && !signal.aborted) {
+      const h = await hear();
+      if (h) {
+        s = h;
+        r = await deliver(chat, msg, h, dir, signal);
+      }
+    }
     if (signal.aborted) return;
-    const full = s ? await fullSong(s, dir, signal) : null;
-    if (signal.aborted) return;
-    const label = s ? { title: s.title.slice(0, 120), artist: s.artist.slice(0, 80) } : { title: "Videodagi ovoz", artist: "" };
-    const p = await prepare(full?.file ?? file, dir, label, label.artist, undefined, signal);
-    const m = await send(
-      () =>
-        bot.api.sendAudio(chat, new InputFile(p.file, p.name), {
-          title: label.title,
-          performer: label.artist || undefined,
-          duration: p.duration || undefined,
-          thumbnail: new InputFile(p.thumb, "muqova.jpg"),
-          parse_mode: "HTML",
-          caption: full
-            ? `🎧 <b>${esc(label.title)}</b>${label.artist ? `\n🎤 ${esc(label.artist)}` : ""}`
-            : s
-              ? `🎧 Bu qo'shiq: <b>${esc(label.title)}</b>${label.artist ? ` · ${esc(label.artist)}` : ""}\nTo'liq faylini yuklab bo'lmadi, bu videodagi qismi.`
-              : "🎧 Qo'shiqning nomini topolmadim, bu videodagi ovozning o'zi.\nKanalga joylash uchun shu xabarga <b>javob qilib</b> nomini yozing.",
-          reply_parameters: { message_id: msg, allow_sending_without_reply: true },
-          reply_markup: full ? POST_KB() : undefined,
-        }),
-      signal
+    if (r?.sound) return r.sound;
+    const m = await reply(
+      chat,
+      msg,
+      s
+        ? `🎵 Bu qo'shiq: <b>${esc(s.title)}</b>${s.artist ? ` · ${esc(s.artist)}` : ""}\n${r?.found ? "Topdim, lekin saytlar faylini bermadi. Birozdan keyin qayta tashlab ko'ring." : "To'liq faylini YouTube va SoundCloud'dan topolmadim."}`
+        : `🎵 ${down ? "Qo'shiq tanish xizmati hozir javob bermadi." : "Bu videodagi qo'shiqni taniy olmadim."} Nomini bilsangiz, shu xabarga <b>javob qilib</b> yozing (masalan: Ozoda - Oshiqman), to'lig'ini topib beraman.`
     );
-    if (!s) await askName(m.message_id, { file_id: m.audio.file_id, uid: m.audio.file_unique_id, size: m.audio.file_size ?? 0, msg: m.message_id });
-    return full ? { id: m.audio.file_id, cap: m.caption ?? "" } : undefined;
+    const asks = await kvGet<number[]>("song_ask", []);
+    await kvSet("song_ask", [...asks.slice(-99), m.message_id]);
+    return;
   } finally {
     clearInterval(timer);
   }
@@ -281,6 +308,18 @@ async function onPost(p: any): Promise<void> {
   }
   const q = p.reply_to_message?.message_id;
   if (q && text.trim()) {
+    if ((await kvGet<number[]>("song_ask", [])).includes(q) || /topolmadim, bu videodagi/.test(p.reply_to_message.caption ?? "")) {
+      const s = songOf({ file_name: text.trim().split("\n")[0] });
+      if (!s.title) return void (await reply(chat, p.message_id, "Nomini harflar bilan yozing.").catch(() => {}));
+      void react(chat, p.message_id, "👀");
+      return void slot(() =>
+        job("musiqa-nom", chat, p.message_id, signal, async (dir) => {
+          const r = await deliver(chat, p.message_id, s, dir, signal);
+          if (r.sound) void react(chat, p.message_id, "👌");
+          else if (!signal.aborted) await reply(chat, p.message_id, r.found ? "Topdim, lekin saytlar faylini bermadi. Birozdan keyin qayta yozib ko'ring." : "Bunday qo'shiqni topolmadim. «Ijrochi - Nomi» shaklida yozib ko'ring.");
+        })
+      );
+    }
     const ask = await kvGet<Record<string, Track>>("music_ask", {});
     const w = ask[q];
     if (w) {
