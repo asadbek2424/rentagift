@@ -16,6 +16,10 @@ RUN apt-get update \
 ADD https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp /usr/local/bin/yt-dlp
 RUN chmod a+rx /usr/local/bin/yt-dlp && yt-dlp --version
 
+# Tez yuklash (isitilgan yt-dlp) va videodagi qo'shiqni tanish — alohida muhitda (yuqoridagi pandas/numpy'ga tegmasin)
+RUN python3 -m venv /opt/topish && /opt/topish/bin/pip install --no-cache-dir "shazamio>=0.9,<1" "yt-dlp[default,curl-cffi]" \
+ && /opt/topish/bin/python -c "from shazamio import Shazam; import yt_dlp, curl_cffi"
+
 WORKDIR /app
 
 # 1) Backend bog'liqliklari
