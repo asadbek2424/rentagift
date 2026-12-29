@@ -14,9 +14,6 @@ import android.system.Os
 import android.system.OsConstants
 import android.system.StructPollfd
 import android.util.Log
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -33,7 +30,6 @@ class Reklama : VpnService() {
     private var stopPipe: Array<ParcelFileDescriptor>? = null
     private var cb: ConnectivityManager.NetworkCallback? = null
     @Volatile private var net: Network? = null
-    @Volatile private var servers: List<InetAddress> = emptyList()
     private val pool = ThreadPoolExecutor(1, 24, 20, TimeUnit.SECONDS, SynchronousQueue()) { r -> Thread(r, "ares-dns").apply { isDaemon = true } }
 
     override fun onStartCommand(i: Intent?, f: Int, id: Int): Int {
@@ -45,11 +41,12 @@ class Reklama : VpnService() {
     @Synchronized
     private fun up() {
         down()
+        if (Build.VERSION.SDK_INT < 29) { note = "Android 10 yoki yangirog'i kerak"; return }
         strict(this)?.let { note = it; return }
         val b = Builder().setSession("ARES: reklamasiz").setMtu(4096).addAddress("10.111.222.1", 32).addRoute(DNS, 32).addDnsServer(DNS)
             .allowFamily(OsConstants.AF_INET6).allowBypass().setBlocking(false)
             .setConfigureIntent(PendingIntent.getActivity(this, 51, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-        if (Build.VERSION.SDK_INT >= 29) b.setMetered(false)
+        b.setMetered(false)
         var n = 0
         for (p in apps(this)) try { b.addAllowedApplication(p); n++ } catch (_: Exception) {}
         // ro'yxat bo'sh bo'lsa Android HAMMA ilovani o'tkazadi: bunday yoqilmaydi
@@ -65,20 +62,19 @@ class Reklama : VpnService() {
         Log.i(AresService.TAG, "reklama: yoqildi, $n ilova")
     }
 
-    /** Hozirgi tarmoq (Wi-Fi yoki mobil) va uning DNS serverlari; o'zgarsa yangilanadi */
+    /** Hozirgi tarmoq (Wi-Fi yoki mobil) ; o'zgarsa yangilanadi */
     private fun watch() {
         val cm = getSystemService(ConnectivityManager::class.java)
         val c = object : ConnectivityManager.NetworkCallback() {
             override fun onLinkPropertiesChanged(n: Network, l: LinkProperties) {
                 net = n
-                servers = l.dnsServers
                 if (strict(this@Reklama) != null) { note = strict(this@Reklama)!!; down() }
             }
-            override fun onLost(n: Network) { if (net == n) { net = null; servers = emptyList() } }
+            override fun onLost(n: Network) { if (net == n) net = null }
         }
         cm.registerDefaultNetworkCallback(c)
         cb = c
-        cm.activeNetwork?.let { n -> net = n; servers = cm.getLinkProperties(n)?.dnsServers ?: emptyList() }
+        net = cm.activeNetwork
     }
 
     private fun loop(t: ParcelFileDescriptor, stop: ParcelFileDescriptor) {
@@ -112,7 +108,7 @@ class Reklama : VpnService() {
 
     private fun forward(q: DnsFiltr.Ask): ByteArray {
         val n = net
-        // Android 10+: tizimning o'z yo'li (keshi va himoyalangan DNS bilan)
+        // tizimning o'z yo'li: keshi va himoyalangan DNS bilan
         if (Build.VERSION.SDK_INT >= 29) try {
             val f = java.util.concurrent.CompletableFuture<ByteArray>()
             android.net.DnsResolver.getInstance().rawQuery(n, q.dns, android.net.DnsResolver.FLAG_EMPTY, { it.run() }, null, object : android.net.DnsResolver.Callback<ByteArray> {
@@ -122,22 +118,6 @@ class Reklama : VpnService() {
             val a = f.get(6, TimeUnit.SECONDS)
             if (a.size in 12..4060) { a[0] = q.dns[0]; a[1] = q.dns[1]; return a }
         } catch (e: Exception) { lost(e.cause ?: e) }
-        val l = servers.ifEmpty { listOf(InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))) }
-        val r = ByteArray(4060)
-        for (k in 0 until maxOf(2, l.size).coerceAtMost(4)) try {
-            DatagramSocket().use { s ->
-                protect(s)
-                n?.bindSocket(s)
-                s.soTimeout = 2500
-                s.connect(l[k % l.size], 53)
-                s.send(DatagramPacket(q.dns, q.dns.size))
-                val p = DatagramPacket(r, r.size)
-                while (true) {
-                    s.receive(p)
-                    if (p.length >= 12 && r[0] == q.dns[0] && r[1] == q.dns[1]) return r.copyOf(p.length)
-                }
-            }
-        } catch (e: Exception) { lost(e) }
         return DnsFiltr.fail(q)
     }
 
