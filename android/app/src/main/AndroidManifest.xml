@@ -158,6 +158,16 @@
                 android:resource="@xml/accessibility" />
         </service>
 
+        <service
+            android:name=".Reklama"
+            android:exported="false"
+            android:label="ARES: reklamasiz"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

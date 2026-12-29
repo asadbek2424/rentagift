@@ -623,6 +623,7 @@ class MainActivity : Activity() {
             tgCard()
             powersCard()
             speedCard()
+            adsCard()
             backgroundCard()
         }
         otherCard()
@@ -832,6 +833,64 @@ class MainActivity : Activity() {
             kotlin.concurrent.thread { val mb = Xotira.clean(applicationContext, 0); main.post { toastLike(if (mb >= 50) "$mb MB bo'shadi" else "Yopadigan ortiqcha ilova yo'q"); render() } }
         }
         if (Build.MANUFACTURER.lowercase() in setOf("xiaomi", "redmi", "poco")) text(c, "Instagram qayta boshidan ochilmasligi uchun: oxirgi ilovalar oynasini oching, Instagram ustiga bosib turing va qulf belgisini bosing. Yana: Sozlamalar → Qo'shimcha sozlamalar → Xotirani kengaytirish.", 13f, DIM).setPadding(0, dp(8), 0, 0)
+    }
+
+    private fun adsCard() {
+        val c = card()
+        text(c, "Reklamasiz ilovalar", 16f, GOLD, true)
+        val pick = Reklama.apps(this)
+        val names = Commands.menu(this).filter { it.second in pick }.map { it.first }
+        switchRow(c, R.drawable.ic_shield, "Reklamani yopish", if (names.isEmpty()) "Avval ilovalarni tanlang" else names.joinToString(", ").take(120), Reklama.isOn(this)) { v -> if (v) adsOn() else { Reklama.setOn(this, false); Reklama.start(this); render() } }
+        if (Reklama.isOn(this)) {
+            if (Reklama.running) text(c, "Ishlayapti. To'xtatilgan reklama so'rovlari: ${Reklama.stopped.get()}", 13f, CYAN)
+            else text(c, Reklama.note.ifEmpty { "Yoqilyapti…" }, 13f, Color.parseColor("#ff8a65"))
+        }
+        text(c, "Faqat tanlangan ilovalarda ishlaydi, faqat shu telefonda. Tepada kalit (VPN) belgisi turadi, lekin internetingiz hech qayerga burilmaydi. YouTube, Instagram, Telegram o'z reklamasini video va postlar bilan bitta serverdan beradi, ularniki yopilmaydi.", 12f, DIM)
+        button(c, if (pick.isEmpty()) "Ilovalarni tanlash" else "Ilovalarni o'zgartirish") { adsPick() }
+        if (Reklama.running) button(c, "Reklama hali chiqyaptimi?") { adsMore() }
+    }
+
+    private fun adsPick() {
+        val old = Reklama.apps(this)
+        val l = Commands.menu(this).filter { it.second != packageName }.sortedBy { it.second !in old }
+        val on = BooleanArray(l.size) { l[it].second in old }
+        android.app.AlertDialog.Builder(this).setTitle("Qaysi ilovalarda yopilsin?")
+            .setMultiChoiceItems(l.map { it.first }.toTypedArray(), on) { _, i, v -> on[i] = v }
+            .setPositiveButton("Saqlash") { _, _ ->
+                val s = l.filterIndexed { i, _ -> on[i] }.map { it.second }.toSet()
+                Reklama.setApps(this, s)
+                if (s.isEmpty()) { Reklama.setOn(this, false); Reklama.start(this); render() } else adsOn()
+            }.setNegativeButton("Bekor", null).show()
+    }
+
+    /** Android bir marta VPN ruxsatini so'raydi */
+    private fun adsOn() {
+        if (Reklama.apps(this).isEmpty()) { render(); return adsPick() }
+        Reklama.strict(this)?.let { toastLike(it); open(Intent(Settings.ACTION_WIRELESS_SETTINGS)); render(); return }
+        val i = android.net.VpnService.prepare(this)
+        if (i != null) { @Suppress("DEPRECATION") try { startActivityForResult(i, 61) } catch (_: Exception) { toastLike("Telefon VPN ruxsatini ocholmadi") }; return }
+        Reklama.setOn(this, true)
+        Reklama.start(this)
+        toastLike("Yoqildi. Ilovani yopib, qayta oching")
+        main.postDelayed({ render() }, 900)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(rq: Int, rc: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(rq, rc, data)
+        if (rq == 61) { if (rc == RESULT_OK) adsOn() else { toastLike("Ruxsatsiz ishlamaydi"); render() } }
+    }
+
+    /** Yangi reklama tarmog'i: tanlangan ilovalar so'ragan serverlar, bosilsa yopiladi yoki ochiladi */
+    private fun adsMore() {
+        val l = Reklama.recent()
+        if (l.isEmpty()) return toastLike("Avval o'sha ilovani ochib, reklama chiqqanda shu yerga qayting")
+        val x = Reklama.extra(this)
+        android.app.AlertDialog.Builder(this).setTitle("Oxirgi serverlar (bossangiz yopiladi)")
+            .setItems(l.map { (h, no) -> (if (h in x) "🚫 " else if (no) "✓ yopilgan: " else "") + h }.toTypedArray()) { _, i ->
+                val h = l[i].first
+                if (l[i].second && h !in x) toastLike("Bu allaqachon yopilgan") else { Reklama.toggle(this, h); toastLike(if (h in Reklama.extra(this)) "Yopildi: $h" else "Ochildi: $h") }
+            }.setNegativeButton("Yopish", null).show()
     }
 
     private fun otherCard() {

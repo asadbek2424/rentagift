@@ -1,3 +1,4 @@
+import uz.ares.phone.DnsFiltr
 import uz.ares.phone.Quloqda
 import uz.ares.phone.Buyruq
 import uz.ares.phone.Buyruq.Ish
@@ -46,5 +47,21 @@ fun main() {
     run { n++; val z = Quloqda(); var t = 0L; fun go(ms: Int, x: Float, y: Float, zz: Float): Boolean { var r = z.on; repeat(ms / 50) { t += 50; r = z.push(t, x, y, zz, false) }; return r }
         val a = go(600, 0.5f, 7f, 6.5f); val b = go(300, -4f, 8f, 1f); val c = go(400, -4f, 8f, 1f); z.open(); val d = go(2000, -4f, 8f, 1f); val e = go(600, 0.5f, 7f, 6.5f); val f = go(700, -4f, 8f, 1f)
         if (listOf(a, b, c, d, e, f) != listOf(false, false, true, false, false, true)) { bad++; println("XATO quloq ketma-ketligi $a $b $c $d $e $f") } }
+    run { // reklama filtri: ro'yxat va DNS paketlari
+        fun k(nom: String, v: Boolean) { n++; if (!v) { bad++; println("XATO reklama: $nom") } }
+        for (h in listOf("googleads.g.doubleclick.net", "pagead2.googlesyndication.com", "DOUBLECLICK.NET.", "ms.applovin.com", "an.facebook.com", "x.unityads.unity3d.com", "is.com")) k(h, DnsFiltr.blocked(h))
+        for (h in listOf("google.com", "firebase.googleapis.com", "graph.facebook.com", "this.com", "api.telegram.org", "config.uca.cloud.unity3d.com", "yandex.ru", "mail.ru", "com", "", "mydoubleclick.net", "repoly.pro")) k("ochiq $h", !DnsFiltr.blocked(h))
+        k("qo'shimcha", DnsFiltr.blocked("a.reklama.uz", setOf("reklama.uz")) && !DnsFiltr.blocked("uz", setOf("reklama.uz")))
+        fun pkt(host: String, type: Int): ByteArray { val q = java.io.ByteArrayOutputStream(); q.write(byteArrayOf(0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0)); host.split('.').forEach { q.write(it.length); q.write(it.toByteArray()) }; q.write(byteArrayOf(0, 0, type.toByte(), 0, 1)); val d = q.toByteArray(); val l = 28 + d.size
+            return byteArrayOf(0x45, 0, (l shr 8).toByte(), l.toByte(), 0, 0, 0x40, 0, 64, 17, 0, 0, 10, 111, -34, 1, 10, 111, -34, 2, 0x9c.toByte(), 0x40, 0, 53, 0, (8 + d.size).toByte(), 0, 0) + d }
+        val p = pkt("ads.example.com", 1); val a = DnsFiltr.parse(p, p.size)
+        k("o'qish", a != null && a.host == "ads.example.com" && a.type == 1 && a.port == 0x9c40)
+        val w = DnsFiltr.wrap(a!!, DnsFiltr.deny(a)); var s = 0; for (i in 0 until 20 step 2) s += ((w[i].toInt() and 255) shl 8) + (w[i + 1].toInt() and 255); while (s shr 16 != 0) s = (s and 0xffff) + (s shr 16)
+        k("paket yig'indisi va manzillar", s == 0xffff && w[15].toInt() == 2 && w[19].toInt() == 1 && w[21].toInt() == 53 && w[22] == 0x9c.toByte())
+        val r = w.copyOfRange(28, w.size); k("javob 0.0.0.0", r[0].toInt() == 0x12 && (r[2].toInt() and 0x80) != 0 && (r[3].toInt() and 15) == 0 && r[7].toInt() == 1 && r.takeLast(6) == listOf<Byte>(0, 4, 0, 0, 0, 0))
+        val a6 = DnsFiltr.parse(pkt("a.com", 28), 28 + 12 + 11)!!; k("AAAA", DnsFiltr.deny(a6).size == a6.end + 28); val tx = DnsFiltr.parse(pkt("a.com", 16), 51)!!; k("TXT bo'sh", DnsFiltr.deny(tx).size == tx.end && DnsFiltr.deny(tx)[7].toInt() == 0)
+        k("SERVFAIL", DnsFiltr.fail(a)[3].toInt() and 15 == 2)
+        val rnd = java.util.Random(7); var ok = true; repeat(20000) { val b = p.copyOf(); repeat(1 + rnd.nextInt(4)) { b[rnd.nextInt(b.size)] = rnd.nextInt(256).toByte() }; try { DnsFiltr.parse(b, 1 + rnd.nextInt(b.size))?.let { DnsFiltr.wrap(it, DnsFiltr.deny(it)); DnsFiltr.fail(it) } } catch (e: Exception) { ok = false; println(e) } }; k("buzuq paketlar", ok)
+    }
     println(if (bad == 0) "BUYRUQ HAMMASI OTDI $n" else "XATO $bad / $n"); if (bad > 0) kotlin.system.exitProcess(1)
 }

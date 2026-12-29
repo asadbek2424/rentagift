@@ -96,6 +96,9 @@ object Commands {
         return pm.queryIntentActivities(i, 0).map { App(it.loadLabel(pm).toString(), it.activityInfo.packageName) }.distinctBy { it.pkg }.sortedBy { it.label.lowercase() }
     }
 
+    /** Ochiladigan ilovalar: nomi va paketi */
+    fun menu(c: Context): List<Pair<String, String>> = launchable(c).map { it.label to it.pkg }
+
     private fun apps(c: Context, q: String): JSONArray {
         val all = launchable(c)
         val ql = q.trim().lowercase()

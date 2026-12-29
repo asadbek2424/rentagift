@@ -63,6 +63,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
         Stt.prepare(this)
         Calls.watch(this)
         Quloqchin.start(this)
+        Reklama.restore(this)
         if (Tg.linked(this)) pool.execute { Tg.start(this) }
     }
 
@@ -209,6 +210,7 @@ class AresService : Service(), TextToSpeech.OnInitListener {
     private val watchdog = object : Runnable {
         override fun run() {
             if (connected && System.currentTimeMillis() - lastServerMsg > 90_000) reconnect()
+            Reklama.restore(this@AresService) // tarmoq yoki sozlama o'zgarib to'xtagan bo'lsa, o'zi qaytadi
             main.postDelayed(this, 30_000)
         }
     }
