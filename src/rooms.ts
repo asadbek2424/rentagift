@@ -20,6 +20,8 @@ export const ROOMS = {
   pc: { icon: "💻", title: "Kompyuter", def: "ARES · Kompyuter" },
   stickers: { icon: "🎨", title: "Stiker", def: "ARES · Stiker" },
   cs2: { icon: "🎮", title: "CS2", def: "ARES · CS2" },
+  media: { icon: "🎬", title: "Yuklash", def: "ARES · Yuklash" },
+  music: { icon: "🎵", title: "Ares musiqa", def: "Ares musiqa" },
 } as const;
 export type RoomKind = keyof typeof ROOMS;
 type RoomConf = { id: number; title: string; connectedAt: string };
@@ -53,6 +55,12 @@ export const roomChatId = (kind: RoomKind) => rooms?.[kind]?.id ?? null;
 /** Bo'lim modullari kanal ochilganda qo'yiladigan (pin) panel matnini beradi */
 export function setRoomIntro(kind: RoomKind, f: () => Promise<{ html: string; kb?: InlineKeyboard }>) {
   intros.set(kind, f);
+}
+
+/** Kanal postini AI emas, bo'limning o'zi qabul qiladi (uzatilganlarini ham) */
+const posts = new Map<RoomKind, (post: any) => Promise<void>>();
+export function setRoomPost(kind: RoomKind, f: (post: any) => Promise<void>) {
+  posts.set(kind, f);
 }
 
 /** Kanalga xabar (bo'lim bildirishnomalari). Kanal yo'q bo'lsa false — chaqiruvchi egasiga shaxsan yuboradi. */
@@ -109,11 +117,12 @@ async function connect(kind: RoomKind, chatId: number, title: string) {
     const m = await botRef!.api.sendMessage(chatId, intro.html, { parse_mode: "HTML", reply_markup: intro.kb, link_preview_options: { is_disabled: true } }).catch(() => null);
     if (m) await botRef!.api.pinChatMessage(chatId, m.message_id, { disable_notification: true }).catch(() => {});
   }
-  const sec = await ownerOnly(chatId);
+  // musiqa kanali ommaviy bo'lishi mumkin: u yerda buyruq bajarilmaydi, boshqa adminlar xavfsiz
+  const sec = kind === "music" ? { ok: true, others: [] } : await ownerOnly(chatId);
   await botRef!.api
     .sendMessage(
       OWNER_ID,
-      `${ROOMS[kind].icon} <b>${ROOMS[kind].title} kanali ulandi:</b> ${esc(title)}\nEndi bu bo'lim bilan shu kanalda ishlaysiz.` +
+      `${ROOMS[kind].icon} <b>${ROOMS[kind].title} kanali ulandi:</b> ${esc(title)}\n${kind === "music" ? "Tayyor musiqalarni shu yerga joylayman." : "Endi bu bo'lim bilan shu kanalda ishlaysiz."}` +
         (sec.ok ? "" : `\n⚠️ Kanalda boshqa adminlar bor (${esc(sec.others.join(", "))}) — xavfsizlik uchun u yerdagi buyruqlar bajarilmaydi. Ularni adminlikdan oling.`),
       { parse_mode: "HTML" }
     )
@@ -135,7 +144,9 @@ export async function roomsMenu(): Promise<{ html: string; kb: InlineKeyboard }>
       `📢 <b>Ish kanallari</b> — har bo'lim alohida kanalda\n\n${lines.join("\n")}\n\n` +
       `💻 Kompyuter kanali: kompyuterlarni ulash/uzish, nom berish, «Noutbukda word och» kabi buyruqlar.\n` +
       `🎨 Stiker kanali: matn yozsangiz — animatsiyali emoji/stiker; rasm yoki tayyor stiker tashlasangiz — paketga.\n` +
-      `🎮 CS2 kanali: match hisobotlari, lahzalar jadvali va highlight video holati.`,
+      `🎮 CS2 kanali: match hisobotlari, lahzalar jadvali va highlight video holati.\n` +
+      `🎬 Yuklash kanali: TikTok/YouTube/Instagram havolasi — video; musiqa — «Ares musiqa»ga.\n` +
+      `🎵 Ares musiqa: tayyor musiqalar chiqadigan kanal (ommaviy bo'lishi mumkin).`,
     kb,
   };
 }
@@ -181,6 +192,7 @@ export function registerRoomsEarly(bot: Bot) {
     await load();
     const kind = roomOf(ctx.chat.id);
     if (!kind) return next();
+    if (kind === "music") return; // faqat chiqish kanali
     const sec = await ownerOnly(ctx.chat.id);
     if (!sec.ok) {
       const warned = adminCache.get(ctx.chat.id) as any;
@@ -191,6 +203,8 @@ export function registerRoomsEarly(bot: Bot) {
       return;
     }
     const post = ctx.channelPost as any;
+    const own = posts.get(kind);
+    if (own) return own(post).catch((e: any) => void console.error(`${kind} kanali:`, e?.message ?? e));
     // faqat boshqa joydan forward/inline bo'lsa tashlaymiz — oddiy kanal posti (sender_chat bo'lmasa ham) o'tadi
     if (post.via_bot || post.forward_origin || post.forward_from || post.forward_from_chat) return;
     try {
@@ -211,20 +225,21 @@ export function registerRoomsOwner(bot: Bot) {
     const m = await roomsMenu();
     await ctx.reply(m.html, { parse_mode: "HTML", reply_markup: m.kb });
   });
-  bot.callbackQuery(/^room:on:(pc|stickers)$/, async (ctx) => {
+  bot.callbackQuery(/^room:on:(pc|stickers|cs2|media|music)$/, async (ctx) => {
     const kind = ctx.match![1] as RoomKind;
     openRoomClaim(kind);
     await ctx.answerCallbackQuery();
     await ctx.reply(
       `${ROOMS[kind].icon} <b>${ROOMS[kind].title} kanalini ulash</b> (10 daqiqa ichida):\n\n` +
-        `1) Telegram → ✏️ → <b>Yangi kanal</b> → nomi, masalan «${ROOMS[kind].def}» → turi: <b>Maxfiy (Private)</b>\n` +
+        `1) Telegram → ✏️ → <b>Yangi kanal</b> → nomi, masalan «${ROOMS[kind].def}» → turi: <b>${kind === "music" ? "Ommaviy yoki maxfiy, o'zingiz tanlang" : "Maxfiy (Private)"}</b>\n` +
         `2) Kanal → Adminlar → Admin qo'shish → ARES botini tanlang (xabar yozish/tahrirlash/o'chirish huquqi bilan)\n\n` +
-        `Qo'shganingiz zahoti kanal tayyorlanadi va boshqaruv paneli tepaga qadab qo'yiladi.\n` +
-        `🛡 Kanalga boshqa admin qo'shmang — aks holda ARES u yerdagi buyruqlarni bajarmaydi.`,
+        (kind === "music"
+          ? `Qo'shganingiz zahoti ulanadi. Postlarda ijrochi o'rnida kanalning nomi chiqadi.`
+          : `Qo'shganingiz zahoti kanal tayyorlanadi va boshqaruv paneli tepaga qadab qo'yiladi.\n🛡 Kanalga boshqa admin qo'shmang — aks holda ARES u yerdagi buyruqlarni bajarmaydi.`),
       { parse_mode: "HTML" }
     );
   });
-  bot.callbackQuery(/^room:off:(pc|stickers)$/, async (ctx) => {
+  bot.callbackQuery(/^room:off:(pc|stickers|cs2|media|music)$/, async (ctx) => {
     const kind = ctx.match![1] as RoomKind;
     await disconnectRoom(kind);
     await ctx.answerCallbackQuery({ text: "Uzildi" });
