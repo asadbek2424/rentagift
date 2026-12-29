@@ -5,9 +5,10 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const YTDLP = process.env.YTDLP_PATH || "yt-dlp";
+export const YTDLP = process.env.YTDLP_PATH || "yt-dlp";
 /** Telegram bot 50 MB gacha fayl yubora oladi — zaxira bilan */
 const SEND_LIMIT = 48 * 1024 * 1024;
 export const HOSTS = [
@@ -44,11 +45,75 @@ export function run(bin: string, args: string[], timeout: number, signal?: Abort
   });
 }
 
+/** yt-dlp o'z muhitida (Dockerfile): ishga tushishi tez va isitib qo'yish mumkin */
+const VENV = process.env.YTDLP_PATH || !fs.existsSync("/opt/topish/bin/python") ? null : "/opt/topish/bin";
+const WARM = fileURLToPath(new URL("../../src/media/yt_kut.py", import.meta.url));
+const ENV = () => ({ PATH: `${process.env.PATH ?? ""}`, HOME: process.env.HOME ?? "/tmp", LANG: "C.UTF-8" });
+const spares: ChildProcess[] = [];
+let active = 0;
+
+/** Ikkita tayyor jarayon doim kutib turadi: havola kelganda ishga tushishga vaqt ketmaydi */
+export function warm() {
+  if (!VENV) return;
+  while (spares.length < 2) {
+    const p = spawn(`${VENV}/python`, [WARM], { env: ENV(), stdio: ["pipe", "pipe", "pipe"] });
+    p.on("error", () => {});
+    p.stdin!.on("error", () => {});
+    p.on("exit", () => {
+      const k = spares.indexOf(p);
+      if (k >= 0) spares.splice(k, 1);
+    });
+    spares.push(p);
+  }
+}
+
+/** yt-dlp'ni ishga tushiradi. firstMs — birinchi javobgacha (videoni topish) ketgan vaqt */
+export async function ytdlp(args: string[], timeout: number, signal?: AbortSignal): Promise<{ code: number; out: string; err: string; firstMs: number }> {
+  const t0 = Date.now();
+  active++;
+  try {
+    if (!VENV) return { ...(await run(YTDLP, args, timeout, signal)), firstMs: 0 };
+    warm();
+    const p = spares.shift()!;
+    setTimeout(warm, 3000).unref(); // yangisi hozirgi ishga xalaqit bermasin
+    return await new Promise((resolve) => {
+      let out = "", err = "", firstMs = 0, over = false;
+      const kill = () => p.kill("SIGKILL");
+      const timer = setTimeout(kill, timeout);
+      const end = (code: number) => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", kill);
+        resolve({ code, out, err, firstMs });
+      };
+      p.stdout!.setEncoding("utf8").on("data", (d: string) => {
+        firstMs ||= Date.now() - t0;
+        out += d;
+      });
+      p.stderr!.setEncoding("utf8").on("data", (d: string) => void (err = (err + d).slice(-100_000)));
+      p.on("error", (e) => ((err += String(e)), end(1)));
+      p.on("close", (c) => end(c ?? 1));
+      if (signal?.aborted) kill();
+      else signal?.addEventListener("abort", kill, { once: true });
+      if (p.exitCode !== null || p.signalCode !== null) end(1);
+      else p.stdin!.end(JSON.stringify(args) + "\n");
+    });
+  } finally {
+    active--;
+  }
+}
+
 let lastSelfUpdate = 0;
-export async function selfUpdate() {
-  if (Date.now() - lastSelfUpdate < 24 * 3600_000) return;
+/** Kuniga bir marta (yoki sayt o'zgarib xato chiqsa — 6 soatda bir). Yuklash ketayotganda tegmaydi */
+export async function selfUpdate(force = false) {
+  if (Date.now() - lastSelfUpdate < (force ? 6 : 24) * 3600_000 || active > 0) return false;
   lastSelfUpdate = Date.now();
-  await run(YTDLP, ["-U"], 90_000).catch(() => {});
+  if (!VENV) return (await run(YTDLP, ["-U"], 90_000)).code === 0;
+  const r = await run(`${VENV}/pip`, ["install", "-q", "-U", "--no-cache-dir", "yt-dlp[default,curl-cffi]"], 90_000);
+  for (const p of spares.splice(0)) p.kill();
+  warm();
+  return r.code === 0;
 }
 
 /** yt-dlp xatosini oddiy tilga o'giradi */
@@ -96,9 +161,9 @@ export function mediaLinks(text: string): string[] {
   return [...out];
 }
 
-export type Got = { file: string; title: string; size: number; note: string; width: number; height: number; duration: number };
+export type Got = { file: string; title: string; size: number; note: string; width: number; height: number; duration: number; track: string; artist: string; ms: { find: number; load: number } };
 
-export async function download(url: string, dir: string, o: { audio?: boolean; signal?: AbortSignal } = {}): Promise<Got> {
+export async function download(url: string, dir: string, o: { audio?: boolean | "best"; signal?: AbortSignal } = {}): Promise<Got> {
   let u: URL;
   try {
     u = new URL(url.trim());
@@ -119,28 +184,27 @@ export async function download(url: string, dir: string, o: { audio?: boolean; s
     "--max-filesize", "500M", "--socket-timeout", "20", "--retries", "3",
     "-N", "8",
     "-o", path.join(dir, `${stamp}_%(extractor)s_%(id).40s.%(ext)s`),
-    "--print", "after_move:%(.{filepath,title})j",
+    "--print", "before_dl:topildi",
+    "--print", "after_move:%(.{filepath,title,track,artist,artists,width,height,duration})j",
   ];
-  if (o.audio) args.push("-x", "--audio-format", "mp3", "--audio-quality", "0");
+  if (o.audio === "best") args.push("-f", "ba[ext=m4a]/ba[acodec^=mp3]/ba/b"); // qayta siqilmaydi: tez
+  else if (o.audio) args.push("-x", "--audio-format", "mp3", "--audio-quality", "0");
   else
     args.push(
       "-f", `bv*[vcodec~='^(avc|h264)'][height<=1920][width<=1920]${fit}+ba[ext=m4a]/b[vcodec~='^(avc|h264)']${fit}/bv*[height<=1920]${fit}+ba/b/bv*+ba`,
-      "-S", "res:1080", "--merge-output-format", "mp4"
+      "-S", "res:720", "--merge-output-format", "mp4"
     );
   args.push("--", u.toString());
 
-  // haftalik eskirgan yt-dlp ishlamay qoladi: kuniga bir marta yangilanadi, lekin yuklashni kuttirmaydi
-  const go = () => run(YTDLP, args, 6 * 60_000, o.signal);
+  const t0 = Date.now();
+  const go = () => ytdlp(args, 6 * 60_000, o.signal);
   let r = await go();
   if (o.signal?.aborted) throw new Error("To'xtatildi.");
-  if (r.code !== 0 && /unable to extract|extractor|http error 403|update|no such option/i.test(r.err)) {
-    lastSelfUpdate = 0;
-    await selfUpdate();
-    r = await go();
-  } else void selfUpdate();
+  // sayt o'zgargan bo'lishi mumkin: yangilab, yana bir marta
+  if (r.code !== 0 && /unable to extract|http error 403|no such option|please report this issue/i.test(r.err) && (await selfUpdate(true))) r = await go();
   if (o.signal?.aborted) throw new Error("To'xtatildi.");
   if (r.code !== 0) throw Object.assign(new Error(explain(r.err || r.out)), { raw: r.err.slice(-600) });
-  let info: { filepath?: string; title?: string } = {};
+  let info: { filepath?: string; title?: string; track?: string; artist?: string; artists?: string[]; width?: number; height?: number; duration?: number } = {};
   try {
     info = JSON.parse(r.out.trim().split("\n").filter(Boolean).pop() ?? "{}");
   } catch {}
@@ -156,11 +220,14 @@ export async function download(url: string, dir: string, o: { audio?: boolean; s
       note = "Telegram'ga sig'ishi uchun siqildi (720p atrofida).";
     } else note = "Fayl 48 MB dan katta va siqib bo'lmadi — Telegram bot yubora olmasligi mumkin.";
   }
+  const ms = { find: r.firstMs, load: Date.now() - t0 - r.firstMs };
+  const base = { file, title: String(info.title ?? "").trim(), size: fs.statSync(file).size, note, ms, track: String(info.track ?? ""), artist: String(info.artist ?? info.artists?.join(", ") ?? "") };
+  if (!note && info.width && info.height && info.duration) return { ...base, width: info.width, height: info.height, duration: Math.round(info.duration) };
   const p = await run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", file], 20_000);
   let j: any = {};
   try {
     j = JSON.parse(p.out);
   } catch {}
-  return { file, title: String(info.title ?? "").trim(), size: fs.statSync(file).size, note, width: j.streams?.[0]?.width ?? 0, height: j.streams?.[0]?.height ?? 0, duration: Math.round(Number(j.format?.duration) || 0) };
+  return { ...base, width: j.streams?.[0]?.width ?? 0, height: j.streams?.[0]?.height ?? 0, duration: Math.round(Number(j.format?.duration) || 0) };
 }
 export const tooBig = (size: number) => size > SEND_LIMIT;
