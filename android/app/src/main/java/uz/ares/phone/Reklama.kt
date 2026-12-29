@@ -106,8 +106,22 @@ class Reklama : VpnService() {
 
     private fun put(t: ParcelFileDescriptor, p: ByteArray) { if (tun === t && p.size <= 4096) try { Os.write(t.fileDescriptor, p, 0, p.size) } catch (_: Exception) {} }
 
+    /** Yo'llanmagan savol: sababi bir marta jurnalga (server nomi yozilmaydi) */
+    private var told = 0
+    private fun lost(e: Throwable) { if (told++ < 3) Log.w(AresService.TAG, "reklama: javob olinmadi: ${e.javaClass.simpleName} ${e.message?.take(120)}") }
+
     private fun forward(q: DnsFiltr.Ask): ByteArray {
         val n = net
+        // Android 10+: tizimning o'z yo'li (keshi va himoyalangan DNS bilan)
+        if (Build.VERSION.SDK_INT >= 29) try {
+            val f = java.util.concurrent.CompletableFuture<ByteArray>()
+            android.net.DnsResolver.getInstance().rawQuery(n, q.dns, android.net.DnsResolver.FLAG_EMPTY, { it.run() }, null, object : android.net.DnsResolver.Callback<ByteArray> {
+                override fun onAnswer(a: ByteArray, rc: Int) { f.complete(a) }
+                override fun onError(e: android.net.DnsResolver.DnsException) { f.completeExceptionally(e) }
+            })
+            val a = f.get(6, TimeUnit.SECONDS)
+            if (a.size in 12..4060) { a[0] = q.dns[0]; a[1] = q.dns[1]; return a }
+        } catch (e: Exception) { lost(e.cause ?: e) }
         val l = servers.ifEmpty { listOf(InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8))) }
         val r = ByteArray(4060)
         for (k in 0 until maxOf(2, l.size).coerceAtMost(4)) try {
@@ -123,7 +137,7 @@ class Reklama : VpnService() {
                     if (p.length >= 12 && r[0] == q.dns[0] && r[1] == q.dns[1]) return r.copyOf(p.length)
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) { lost(e) }
         return DnsFiltr.fail(q)
     }
 
