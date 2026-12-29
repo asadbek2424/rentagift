@@ -110,6 +110,33 @@ javac -nowarn -source 8 -target 8 -bootclasspath "$PL" -d "$D/o" "$D/Main.java"
 (cd "$D" && zip -q a.apk classes.dex)
 "$BT/zipalign" -f 4 "$D/a.apk" "$D/b.apk"
 "$BT/apksigner" sign --ks "$T/k.jks" --ks-pass pass:sinov123 --out "$T/uz.sinov.xabar.apk" "$D/b.apk"
+# reklama filtri sinovi: bir xil kodli ikkita ilova, bittasi tanlanadi, ikkinchisi yo'q
+for V in reklama oddiy; do
+D=$T/$V; mkdir -p "$D/o"
+cat > "$D/Main.java" <<X
+package uz.sinov.$V;
+import android.app.Activity;import android.os.*;import android.widget.*;import java.net.*;
+public class Main extends Activity{
+  public void onCreate(Bundle b){super.onCreate(b);TextView t=new TextView(this);t.setText("Sinov $V");setContentView(t);}
+  protected void onResume(){super.onResume();new Thread(new Runnable(){public void run(){StringBuilder s=new StringBuilder();
+    for(String h:new String[]{"googleads.g.doubleclick.net","example.com"}){try{s.append(h+"="+InetAddress.getByName(h).getHostAddress()+" ");}catch(Exception e){s.append(h+"=xato ");}}
+    try{HttpURLConnection c=(HttpURLConnection)new URL("https://example.com/").openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);s.append("sayt="+c.getResponseCode());}catch(Exception e){s.append("sayt="+e);}
+    android.util.Log.i("SINOV","tarmoq $V "+s);}}).start();}
+}
+X
+cat > "$D/m.xml" <<X
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="uz.sinov.$V" android:versionCode="1" android:versionName="1">
+<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" /><uses-permission android:name="android.permission.INTERNET" />
+<application android:label="Aa sinov $V"><activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity></application></manifest>
+X
+javac -nowarn -source 8 -target 8 -bootclasspath "$PL" -d "$D/o" "$D/Main.java"
+"$BT/d8" --min-api 26 --lib "$PL" --output "$D" $(find "$D/o" -name '*.class')
+"$BT/aapt2" link -o "$D/a.apk" -I "$PL" --manifest "$D/m.xml"
+(cd "$D" && zip -q a.apk classes.dex)
+"$BT/zipalign" -f 4 "$D/a.apk" "$D/b.apk"
+"$BT/apksigner" sign --ks "$T/k.jks" --ks-pass pass:sinov123 --out "$T/uz.sinov.$V.apk" "$D/b.apk"
+done
 # sinov ovozlari: «egasi» (ayol), begona ikki kishi — o'rgatishda ishlatilmagan ovozlar
 V=$T/v; mkdir -p "$V"; B=https://huggingface.co/rhasspy/piper-voices/resolve/main
 for v in ru/ru_RU/irina/medium ru/ru_RU/dmitri/medium tr/tr_TR/dfki/medium; do IFS=/ read -r a b c d <<< "$v"; for e in onnx onnx.json; do curl -sSfLo "$V/$c.$e" "$B/$v/$b-$c-$d.$e"; done; done
