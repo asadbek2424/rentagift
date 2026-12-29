@@ -125,16 +125,16 @@ export async function recentFiles(chatId: number): Promise<FileRef[]> {
   );
 }
 
-export const downloadTelegramFile = (bot: Bot, fileId: string) => download(bot, fileId);
+export const downloadTelegramFile = (bot: Bot, fileId: string, max?: number) => download(bot, fileId, max);
 
-async function download(bot: Bot, fileId: string): Promise<Buffer> {
+async function download(bot: Bot, fileId: string, max = MAX_DOWNLOAD): Promise<Buffer> {
   const f = await bot.api.getFile(fileId);
   if (!f.file_path) throw new Error("fayl yo'li yo'q");
-  if ((f.file_size ?? 0) > MAX_DOWNLOAD) throw new Error("fayl juda katta");
+  if ((f.file_size ?? 0) > max) throw new Error("fayl juda katta");
   const r = await fetch(`https://api.telegram.org/file/bot${bot.token}/${f.file_path}`);
   if (!r.ok) throw new Error(`yuklab bo'lmadi (${r.status})`);
   const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length > MAX_DOWNLOAD) throw new Error("fayl juda katta");
+  if (buf.length > max) throw new Error("fayl juda katta");
   return buf;
 }
 

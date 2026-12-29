@@ -79,6 +79,7 @@ import { migratePhone, startPhone } from "./phone/hub.js";
 import { registerPhoneOwner } from "./phone/telegram.js";
 import { registerWake } from "./phone/wake.js";
 import { registerRoomsEarly, registerRoomsOwner, roomOf } from "./rooms.js";
+import { registerMediaChannels, registerMediaOwner } from "./media/channels.js";
 import { startCs2 } from "./cs2/cs2.js";
 import { migrateNeural } from "./neural/model.js";
 import { registerNeuralApi } from "./neural/api.js";
@@ -216,6 +217,7 @@ registerDevChannel(bot, OWNER_ID, WORKSPACE, async (job, prompt, ghServer) => {
   await j.done;
   return out;
 });
+registerMediaChannels(bot); // «Yuklash» va «Ares musiqa» kanallari
 registerRoomsEarly(bot); // Ish kanallari (Kompyuter, Stiker) — eng oldin: kanal postlari egasining buyrug'i sifatida
 registerStudioEarly(bot); // Studio kanali — HQ'dan oldin (yangi kanal HQ deb olinib qolmasin)
 registerHq(bot, (chatId, text, msg) => enqueue(chatId, text, msg)); // HQ kanal + boshqaruv guruhi (oddiy guruhlardan oldin)
@@ -240,6 +242,7 @@ registerReports(bot);
 registerUserbotCommands(bot);
 registerMailCommands(bot);
 registerAbuseCommands(bot);
+registerMediaOwner(bot);
 registerRoomsOwner(bot); // /kanal — ish kanallarini ulash/uzish
 startCs2(bot); // CS2 Highlights AI: tugun, maxfiy kanal (bir marta), /cs2kanal
 registerStudioOwner(bot); // /studio, tasdiq tugmalari, botga yuborilgan gameplay
@@ -714,7 +717,7 @@ await bot.api.setMyCommands([
   { command: "uslub", description: "🎯 Stikerlar uchun yagona uslub" },
   { command: "kompyuter", description: "💻 Kompyuterni ulash va boshqarish" },
   { command: "telefon", description: "📱 Telefonni ulash (ARES ilovasi)" },
-  { command: "kanal", description: "📢 Ish kanallari: Kompyuter, Stiker, CS2" },
+  { command: "kanal", description: "📢 Kanallar: Yuklash, Ares musiqa, Kompyuter, Stiker" },
   { command: "cs2kanal", description: "🎮 CS2 kanalini yaratish (maxfiy)" },
   { command: "ochish", description: "💻 Kompyuterda ilova/sayt ochish" },
   { command: "ekran", description: "📸 Kompyuter ekrani" },
