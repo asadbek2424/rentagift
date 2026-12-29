@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 const { mediaLinks } = await import("../src/media/download.js");
-const { songOf, prepare, coverPng } = await import("../src/media/music.js");
+const { songOf, prepare } = await import("../src/media/music.js");
 
 test("havolalar matndan ajratiladi, begona sayt olinmaydi", () => {
   assert.deepEqual(mediaLinks("mana https://vm.tiktok.com/ZM1abc/ va https://youtu.be/abc?si=1. zo'r"), ["https://vm.tiktok.com/ZM1abc/", "https://youtu.be/abc?si=1"]);
@@ -30,14 +30,14 @@ test("tayyor fayl: nom, kanal nomi, muqova; mp3 qayta siqilmaydi", async () => {
   const src = path.join(d, "a.mp3");
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=440:d=2", "-b:a", "192k", "-metadata", "artist=Boshqa", "-metadata", "comment=@reklama", src]);
   const md5 = (f: string) => execFileSync("ffmpeg", ["-v", "error", "-i", f, "-map", "0:a", "-c", "copy", "-f", "md5", "-"]).toString();
-  const p = await prepare(src, d, { title: "Yomg'ir <&>", artist: "" }, "Ares musiqa", null);
+  const p = await prepare(src, d, { title: "Yomg'ir <&>", artist: "" }, "Ares musiqa");
   const j = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_format", "-show_streams", "-of", "json", p.file]).toString());
   assert.equal(j.format.tags.title, "Yomg'ir <&>");
   assert.equal(j.format.tags.artist, "Ares musiqa");
   assert.equal(JSON.stringify(j.format.tags).includes("reklama"), false);
   assert.ok(j.streams.some((s: any) => s.disposition?.attached_pic));
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-i", p.file, "-map", "0:v", "-c", "copy", "-update", "1", "/tmp/muq.jpg"]);
   assert.equal(md5(src), md5(p.file));
   assert.ok(fs.statSync(p.thumb).size < 200_000);
   fs.rmSync(d, { recursive: true });
-  assert.ok(coverPng("😀😀", "Ares musiqa").length > 1000);
 });

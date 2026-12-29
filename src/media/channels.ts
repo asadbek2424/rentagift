@@ -139,7 +139,7 @@ async function music(chat: number, t: Track, signal: AbortSignal, given?: Song) 
     const brand = (ch.title ?? "Ares musiqa").trim();
     const src = path.join(dir, "asl");
     fs.writeFileSync(src, await downloadTelegramFile(bot, t.file_id, 20 * 1024 * 1024));
-    const p = await prepare(src, dir, s, brand, fs.existsSync(COVER) ? COVER : null, signal);
+    const p = await prepare(src, dir, s, brand, fs.existsSync(COVER) ? COVER : undefined, signal);
     const link = ch.username ? `<a href="https://t.me/${ch.username}">${esc(brand)}</a>` : esc(brand);
     await send(
       () =>
@@ -182,7 +182,7 @@ async function onPost(p: any): Promise<void> {
       fs.writeFileSync(src, await downloadTelegramFile(bot, p.photo.at(-1).file_id));
       await squareJpg(src, path.join(dir, "k.jpg"), 800);
       fs.copyFileSync(path.join(dir, "k.jpg"), COVER);
-      await reply(chat, p.message_id, "🖼 Saqladim: endi hamma musiqa shu muqova bilan chiqadi.", new InlineKeyboard().text("Avtomatik muqovaga qaytarish", "mus:cover"));
+      await reply(chat, p.message_id, "🖼 Saqladim: endi hamma musiqa shu muqova bilan chiqadi.", new InlineKeyboard().text("ARES MUSIC muqovasiga qaytarish", "mus:cover"));
     });
   }
   const q = p.reply_to_message?.message_id;
@@ -208,7 +208,7 @@ export function registerMediaChannels(b: Bot) {
       `🎬 <b>Yuklash kanali</b>\n\n` +
       `🔗 TikTok, YouTube, Instagram havolasini tashlang: videoni shu yerga yuboraman.\n` +
       `🎵 Musiqa tashlang yoki uzating: tayyorlab, «Ares musiqa» kanaliga joylayman.\n` +
-      `🖼 Rasm tashlang: musiqalarning doimiy muqovasi bo'ladi.` +
+      `🖼 Muqova: «ARES MUSIC» rasmi. Boshqa rasm tashlasangiz, o'shanga almashadi.` +
       ((await getRooms()).music ? "" : `\n\n⚠️ «Ares musiqa» kanali hali ulanmagan: botda /kanal`),
   }));
 }
@@ -216,7 +216,7 @@ export function registerMediaChannels(b: Bot) {
 export function registerMediaOwner(b: Bot) {
   b.callbackQuery("mus:cover", async (ctx) => {
     fs.rmSync(COVER, { force: true });
-    await ctx.answerCallbackQuery({ text: "Avtomatik muqova yoqildi" });
-    await ctx.editMessageText("🖼 Avtomatik muqova yoqildi: har qo'shiqqa o'z nomi bilan chiziladi.").catch(() => {});
+    await ctx.answerCallbackQuery({ text: "ARES MUSIC muqovasi qaytdi" });
+    await ctx.editMessageText("🖼 ARES MUSIC muqovasi qaytdi: hamma musiqa shu bilan chiqadi.").catch(() => {});
   });
 }
